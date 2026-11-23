@@ -31,14 +31,15 @@ export function MemoryMap({
   const vm = useResource(read)
   const [layer, setLayer] = useState("")
   const [selected, setSelected] = useState(initialNode)
+  const [located, setLocated] = useState(initialNode)
   const [focus, setFocus] = useState("")
   const matching = useMemo(
     () => (vm.data ? focusGraph(vm.data, focus) : null),
     [vm.data, focus]
   )
   const filtered = useMemo(
-    () => (matching ? displayGraph(matching, limit) : null),
-    [matching, limit]
+    () => (matching ? displayGraph(matching, limit, located) : null),
+    [matching, limit, located]
   )
   const nodes = filtered?.nodes ?? []
   const current = nodes.find((n) => n.id === selected)
@@ -48,6 +49,7 @@ export function MemoryMap({
     setSelected(id)
   }
   const resetView = () => {
+    setLocated("")
     setSelected("")
     setLayer("")
     setFocus("")
@@ -111,6 +113,7 @@ export function MemoryMap({
                   value={limit}
                   onChange={(e) => {
                     setLimit(Number(e.target.value))
+                    setLocated("")
                     setSelected("")
                   }}
                 >

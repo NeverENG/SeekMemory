@@ -57,10 +57,15 @@ export function focusGraph(graph: GraphSnapshot, focus: string): GraphSnapshot {
 
 export function displayGraph(
   graph: GraphSnapshot,
-  limit: number
+  limit: number,
+  selected = ""
 ): GraphSnapshot {
   const bound = Math.min(120, Math.max(1, Math.floor(limit) || 80))
   const nodes = graph.nodes.slice(0, bound)
+  const target = graph.nodes.find((node) => node.id === selected)
+  // Explicit links can name a loaded node beyond the current display prefix.
+  if (target && !nodes.some((node) => node.id === target.id))
+    nodes.splice(nodes.length - 1, 1, target)
   const ids = new Set(nodes.map((node) => node.id))
   return {
     ...graph,

@@ -66,3 +66,26 @@ void test("display preserves server rank across display limits without dangling 
   }
   assert.equal(JSON.stringify(graph), before)
 })
+
+void test("explicit graph selection includes loaded targets while preserving the display cap and valid edges", () => {
+  const graph = { ...loadGraph(), nodes: loadGraph().nodes.slice(0, 120) }
+  for (const limit of [40, 80, 120]) {
+    for (const position of [79, 80, 119]) {
+      const target = graph.nodes[position]
+      assert.ok(target)
+      const result = displayGraph(graph, limit, target.id)
+      assert.equal(result.nodes.length, limit)
+      assert.ok(result.nodes.some((node) => node.id === target.id))
+      const ids = new Set(result.nodes.map((node) => node.id))
+      assert.ok(
+        result.edges.every(
+          (edge) => ids.has(edge.source) && ids.has(edge.target)
+        )
+      )
+    }
+    assert.deepEqual(
+      displayGraph(graph, limit, "missing"),
+      displayGraph(graph, limit)
+    )
+  }
+})
