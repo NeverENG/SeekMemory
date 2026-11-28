@@ -4,9 +4,10 @@
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 import datetime as dt
 from itertools import groupby
+import json
 
 from core.domain.memory.source import Source, make_source_id
 
@@ -74,6 +75,11 @@ def _source(key: str, scene: str, speaker: str, role: str, text: str,
     stamp = at.isoformat(timespec="seconds")
     identity = make_source_id(event_id=key, session_id=scene, speaker_id=speaker, role=role, text=text, at=stamp)
     return Source(identity, key, scene, speaker, role, text, stamp, parent)
+
+
+def fingerprint_row(source: Source) -> bytes:
+    """Encode Source consistently across replay modes / 为不同重放模式一致编码原话。"""
+    return json.dumps(asdict(source), ensure_ascii=False, sort_keys=True).encode("utf-8") + b"\n"
 
 
 def _author(cases: tuple[Case, ...]) -> tuple[dict[int, list[Source]], tuple[TimedProbe, ...]]:

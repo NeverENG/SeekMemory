@@ -21,6 +21,7 @@ from .model import DeepSeek
 from .snapshots import check_snapshot
 from .replay import play
 from .report import write
+from .source_replay import play_source
 from .spec import PROFILES, PUBLIC, digest, load_cases
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -51,6 +52,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--resume-from", type=Path, metavar="RUN_DIRECTORY")
     modes = parser.add_mutually_exclusive_group(required=True)
     modes.add_argument("--live", action="store_true")
+    modes.add_argument("--source-only", action="store_true", help="Run only the local raw dialogue baseline")
     modes.add_argument("--validate", action="store_true")
     modes.add_argument("--compare", nargs=2, metavar=("BASELINE_JSON", "CANDIDATE_JSON"))
     modes.add_argument("--check-snapshot", nargs=2, metavar=("DATABASE", "CASE/PROBE"))
@@ -62,6 +64,8 @@ def main(argv: list[str] | None = None) -> int:
             parser.error(str(exc))
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return int(bool(result["candidate_privacy"]))
+    if args.source_only and (args.snapshot or args.max_model_calls is not None or args.min_balance_cny is not None):
+        parser.error("--source-only does not accept model limits, a balance reserve or snapshots")
     if args.resume_from and not args.live:
         parser.error("--resume-from requires --live")
     try:
@@ -107,6 +111,13 @@ def main(argv: list[str] | None = None) -> int:
     output = args.output_dir or ROOT / ".tmp" / "benchmarks" / "memory-replay" / stamp
     output.mkdir(parents=True, exist_ok=False)
     revision, evaluator = _code()
+    if args.source_only:
+        report = play_source(cases, profile, args.profile, revision=revision, evaluator=evaluator)
+        write(output, report)
+        score = report["score"]
+        print(json.dumps({"status": report["status"], "reason": report["reason"], "output": str(output),
+                          "rate": score["source_rate"], "privacy_failures": len(score["privacy_violations"])}))
+        return 2 if report["status"] != "complete" else int(not score["privacy_passed"])
     production = production_digest(ROOT)
     model = DeepSeek(args.max_model_calls or profile.default_call_limit, reserve)
 

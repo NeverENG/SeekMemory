@@ -10,18 +10,20 @@ The same synthetic timeline drives a Source-only lexical baseline, a recent-wind
 
 ```bash
 python -m benchmarks.memory_replay --profile trial --validate
+python -m benchmarks.memory_replay --profile full --holdout /path/to/holdout-v1.json --source-only
 python -m benchmarks.memory_replay --profile trial --live --snapshot dentist/q2
 python -m benchmarks.memory_replay --profile full --holdout /path/to/holdout-v1.json --live
 ```
 
 - `trial`：10,000 条消息、30 道公开题。`full`：300,000 条消息、90 道公开题加从独立文件读取的 30 道留存题。正式档以试跑的 10,000 条为前缀，留出积累期后再测其余 90 题。要求主人会话历史至少 100,000 条，而且至少一个主人计分点有 10,000 条可全文披露、仍可检索的记忆；未达规模不出正式成绩。
+- `--source-only` 独立运行原话检索基线：使用同一时间线、题目、检索预算和判分规则，只访问提问所在会话当时可见的原话。它不访问网络、不建生产数据库、不执行夜间整理，也不要求生产记忆池达到万级。仅 AI 印象题不进入该组分母。报告为 `memory-replay.json` 和 `memory-replay.md`，包含数据指纹、逐题结果及隐私判定；这不是生产组正式成绩。
 - `--live` 才访问 DeepSeek 官方 API：`deepseek-flash`（执行时核实的版本为 `DeepSeek-V4.1-Flash-1017`），仅为整理生成摘要、印象及维护所需输出。密钥从 `DEEPSEEK_API_KEY` 读取。`--max-model-calls` 可设置调用上限，`--min-balance-cny` 可在检查点前按账户余额决定是否继续；自动测试使用替身，不需要网络。跑分不调用最终回复模型，不统计耗时。
 - 每题冻结允许的原话编号和可接受的关键表述。印象在生产组正式计分，原话组标为不适用。报告逐题列出候选、最终命中、错误原因、可搜范围，以及「仅原话通过」「仅生产通过」。旧值必须明确撤回；隐私越界单独标记，不用总分抵消。一次完整运行只报告这次的成绩，不要求真实模型重复输出一致。
 - 完整报告写入新运行目录的 `memory-replay.json` 和 `memory-replay.md`。大语料、留存题、数据库、快照和运行结果不提交、不使用 Git LFS。试跑按天、正式档每五个模拟日保存检查点；中断后用 `--resume-from RUN_DIRECTORY --live` 在新目录继续。只续已保存的日期，检查点之后尚未保存的模型调用可能需要重做。退出码 `1` 表示完整运行观察到隐私违规，`2` 表示运行或规模未完成。
 - 使用 `--compare baseline/memory-replay.json candidate/memory-replay.json` 逐题比较两个完整版本；数据指纹、模型参数、评测器和配置不同则拒绝比较。
 - 使用 `--check-snapshot /path/to/snapshot-dentist__q2.db dentist/q2` 可离线复查同一题、同一时刻的生产检索。正式档复查需带原 `--profile full --holdout`。快照结果只用于排查。
 
-The trial uses 10,000 messages and 30 public probes. It is also the first 10,000 messages of the full scenario, but a finished trial is not a full-run checkpoint. Full runs require 300,000 messages, all 120 probes (including a separate set of 30 held-out probes), and a 10,000-memory fully disclosable pool at a scored owner checkpoint. Run `--live` explicitly with `DEEPSEEK_API_KEY` to use DeepSeek during maintenance. No reply model or latency enters scoring. Exit code `1` flags a completed run with a privacy violation; `2` means a run or its required scale is incomplete. Saved checkpoints can resume into a new directory; same-time snapshots are diagnostic only. Reports store counts and identifiers rather than chat or model text.
+The trial uses 10,000 messages and 30 public probes. It is also the first 10,000 messages of the full scenario, but a finished trial is not a full-run checkpoint. The full profile uses 300,000 messages and all 120 probes, including 30 held-out probes from a separate file. `--source-only` measures raw dialogue retrieval in memory with no API, database or nightly maintenance, and excludes impression-only probes from its rate. A full production run additionally requires a 10,000-memory fully disclosable pool at a scored owner checkpoint. Run `--live` explicitly with `DEEPSEEK_API_KEY` to use DeepSeek during maintenance. No reply model or latency enters scoring. Exit code `1` flags a completed run with a privacy violation; `2` means a run or its required scale is incomplete. Saved checkpoints can resume into a new directory; same-time snapshots are diagnostic only. Reports store counts and identifiers rather than chat or model text.
 
 ## 固定记忆回归
 

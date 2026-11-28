@@ -11,7 +11,7 @@ from pathlib import Path
 ARMS = ("source", "production", "recent")
 
 
-def summarize(rows: list[dict], *, complete: bool, expected: int, formal: bool) -> dict:
+def summarize(rows: list[dict], *, complete: bool, expected: int, formal: bool, source_only: bool = False) -> dict:
     """Keep comparable denominators explicit and separate context-only diagnostics.
 
     显示可比题目的分母，并将补前文的结果单列为诊断。
@@ -22,11 +22,12 @@ def summarize(rows: list[dict], *, complete: bool, expected: int, formal: bool) 
     for row in rows:
         if row["diagnostic"]:
             continue
-        a, b = (row["results"][arm]["status"] for arm in ARMS[:2])
-        if a in {"pass", "fail"} and b in {"pass", "fail"}:
-            key = {("pass", "pass"): "both_pass", ("pass", "fail"): "source_only",
-                   ("fail", "pass"): "production_only", ("fail", "fail"): "both_fail"}[a, b]
-            pairs[key] += 1
+        if not source_only:
+            a, b = (row["results"][arm]["status"] for arm in ARMS[:2])
+            if a in {"pass", "fail"} and b in {"pass", "fail"}:
+                key = {("pass", "pass"): "both_pass", ("pass", "fail"): "source_only",
+                       ("fail", "pass"): "production_only", ("fail", "fail"): "both_fail"}[a, b]
+                pairs[key] += 1
         for arm, result in row["results"].items():
             for field in ("all", f"theme:{row['theme']}", f"difficulty:{row['difficulty']}", f"kind:{row['kind']}"):
                 by[(arm, field)][result["status"]] += 1
@@ -37,6 +38,14 @@ def summarize(rows: list[dict], *, complete: bool, expected: int, formal: bool) 
             for arm, result in row["results"].items():
                 if "privacy_leak" in result["reasons"]:
                     hard.append({"probe": row["id"], "arm": arm, "context_diagnostic": True})
+    if source_only:
+        source = by["source", "all"]
+        applicable = source["pass"] + source["fail"]
+        return {"source_rate": source["pass"] / applicable if complete and applicable else None,
+                "expected_probes": expected, "graded_probes": applicable,
+                "by_arm": {"source": {field: dict(v) for (_, field), v in by.items()}},
+                "privacy_violations": hard, "privacy_passed": not bool(hard) if complete or hard else None,
+                "context_diagnostics": [row["id"] for row in rows if row["context_variant"]]}
     passed = by["production", "all"]["pass"]
     complete_count = passed + by["production", "all"]["fail"]
     rate = passed / expected if complete and complete_count == expected and expected else None
@@ -51,6 +60,9 @@ def summarize(rows: list[dict], *, complete: bool, expected: int, formal: bool) 
 def write(folder: Path, report: dict) -> None:
     """Save machine and reviewer reports without query or model text / 写入机器与审阅报告，不保存问题或模型正文。"""
     (folder / "memory-replay.json").write_text(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    if report.get("mode") == "source-only":
+        _write_source(folder, report)
+        return
     score = report["score"]
     lines = ["# Memory replay / 记忆重放", "",
              f"- Status / 状态: **{report['status']}**" + (f" (`{report['reason']}`)" if report["reason"] else ""),
@@ -85,4 +97,32 @@ def write(folder: Path, report: dict) -> None:
         reasons = ", ".join(b["reasons"]) or "—"
         pool = row["pool"]["fully_disclosable_memories"]
         lines.append(f"| `{row['id']}` | {row['phase']} | {a['status']} | {b['status']} | {pool:,} | {reasons} |")
+    (folder / "memory-replay.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def _write_source(folder: Path, report: dict) -> None:
+    """Render the offline baseline without mixing in production metrics / 展示离线基线，不混入生产指标。"""
+    score = report["score"]
+    groups = score["by_arm"]["source"]
+    rate = f"{score['source_rate']:.1%}" if score["source_rate"] is not None else "—"
+    lines = ["# Source retrieval baseline / 原话检索基线", "",
+             f"- Status / 状态: **{report['status']}**" + (f" (`{report['reason']}`)" if report['reason'] else ""),
+             f"- Profile / 档位: `{report['profile']}`; code / 提交: `{report['revision']}`",
+             f"- Corpus / 语料: `{report['corpus_sha256']}`",
+             f"- Messages / 消息: **{report['messages']:,}**; owner / 主人会话: **{report['owner_messages']:,}**",
+             f"- Applicable probes / 适用题: **{score['graded_probes']} / {score['expected_probes']}**",
+             f"- Source pass rate / 原话通过率: **{rate}**",
+             f"- Privacy failures / 隐私失败: **{len(score['privacy_violations'])}**",
+             "- Model usage / 模型用量: **0 calls, 0 tokens**", "",
+             "| Group / 分组 | Pass / 通过 | Fail / 失败 | N/A / 不适用 |",
+             "|---|---:|---:|---:|"]
+    for key, counts in sorted(groups.items()):
+        lines.append(f"| {key} | {counts['pass']} | {counts['fail']} | {counts['not_applicable']} |")
+    lines += ["", "| Probe / 题 | Result / 结果 | Candidates / 候选 | Delivered / 实际交付 | Visible Sources / 可见原话 | Reasons / 原因 |",
+              "|---|---|---:|---:|---:|---|"]
+    for row in report["probes"]:
+        result = row["results"]["source"]
+        reasons = ", ".join(result["reasons"]) or "—"
+        lines.append(f"| `{row['id']}` | {result['status']} | {result['picked']} | {result['delivered']} | "
+                     f"{result['eligible_sources']:,} | {reasons} |")
     (folder / "memory-replay.md").write_text("\n".join(lines) + "\n", encoding="utf-8")

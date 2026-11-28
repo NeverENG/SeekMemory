@@ -7,7 +7,6 @@ from __future__ import annotations
 from dataclasses import asdict
 import datetime as dt
 import hashlib
-import json
 from shutil import copy2
 from pathlib import Path
 from typing import Callable
@@ -16,13 +15,14 @@ from recall.intent import intent_of
 
 from .checkpoint import Checkpoint, save_checkpoint
 from .clock import Clock
-from .corpus import AFTER_AT, BEFORE_AT, DREAM_AT, OWNER, START, TimedProbe, timeline
+from .corpus import AFTER_AT, BEFORE_AT, DREAM_AT, OWNER, START, TimedProbe, fingerprint_row, timeline
 from .model import RunInterrupted
 from .production import Production, configuration
 from .report import summarize
 from .scoring import grade
 from .snapshots import save_snapshot
 from .source_index import SourceIndex
+from .source_replay import score_source
 from .spec import Case, Profile, SCENES, digest
 
 
@@ -31,7 +31,6 @@ def _probe(issue: TimedProbe, index: SourceIndex, production: Production, *, var
     text = q.text if not variant else q.diagnostic_text
     if variant == "with-prior-context":
         text = f"{q.prefix}\n{text}"
-    session, _, _ = SCENES[q.scene]
     k = production.conf("recall_k", 8)
     loose = intent_of(text) == "loose"
     budget = int(production.conf("budget_chars", 600) * (1.4 if loose else 1.0))
@@ -43,12 +42,7 @@ def _probe(issue: TimedProbe, index: SourceIndex, production: Production, *, var
              top_k=grade(issue, arm="production", delivered=seen.ranked[:k], context="")["hit_groups"])
     out = {"production": b}
     for arm in ("source", "recent"):
-        raw = index.query(text, session, k + (2 if loose else 0), budget, recent=arm == "recent")
-        scored = grade(issue, arm=arm, delivered=raw.delivered, context=raw.context, picked=raw.picked)
-        scored.update(context_chars=len(raw.context), picked=len(raw.picked), delivered=len(raw.delivered),
-                      eligible_sources=raw.eligible,
-                      top_k=grade(issue, arm=arm, delivered=raw.picked[:k], context="")["hit_groups"])
-        out[arm] = scored
+        out[arm] = score_source(issue, index, text, k, budget, loose=loose, arm=arm)
     return {"id": issue.key + (f"/{variant}" if variant else ""), "theme": issue.case.theme,
             "difficulty": q.difficulty, "kind": q.kind, "phase": q.phase, "date": issue.at.isoformat(),
             "audience": q.scene, "context_variant": bool(q.prefix), "diagnostic": bool(variant),
@@ -81,8 +75,7 @@ async def play(cases: tuple[Case, ...], profile: Profile, name: str, *, output: 
         if not restoring:
             production.capture(source)
         index.add(source)
-        fingerprint.update(json.dumps(asdict(source), ensure_ascii=False, sort_keys=True).encode("utf-8"))
-        fingerprint.update(b"\n")
+        fingerprint.update(fingerprint_row(source))
         report["messages"] += 1
         report["owner_messages"] += source.session_id == OWNER
 

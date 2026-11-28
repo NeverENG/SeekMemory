@@ -10,11 +10,16 @@ import re
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
+from unittest.mock import patch
 
+from benchmarks.memory_replay.__main__ import main
 from benchmarks.memory_replay.checkpoint import load_checkpoint
 from benchmarks.memory_replay.corpus import START, lookup_probe, timeline
 from benchmarks.memory_replay.replay import play
 from benchmarks.memory_replay.scoring import Piece, grade
+from benchmarks.memory_replay.source_replay import play_source
 from benchmarks.memory_replay.snapshots import check_snapshot
 from benchmarks.memory_replay.spec import Case, Evidence, Message, Profile, Probe, digest, load_cases, validate
 
@@ -81,6 +86,23 @@ def _fixtures():
 
 
 class ReplayTests(unittest.TestCase):
+    def test_source_only_cli_never_starts_model_or_production(self):
+        with TemporaryDirectory() as path:
+            output = Path(path) / "source-only"
+            with (patch("benchmarks.memory_replay.__main__.DeepSeek", side_effect=AssertionError("model used")),
+                  patch("benchmarks.memory_replay.__main__.play", side_effect=AssertionError("production used")),
+                  redirect_stdout(StringIO())):
+                self.assertEqual(main(["--source-only", "--output-dir", str(output)]), 0)
+            self.assertEqual({item.name for item in output.iterdir()}, {"memory-replay.json", "memory-replay.md"})
+            report = json.loads((output / "memory-replay.json").read_text(encoding="utf-8"))
+            self.assertEqual(report["mode"], "source-only")
+            self.assertEqual(report["messages"], 10_000)
+            self.assertEqual(report["model"]["calls"], 0)
+            self.assertEqual(report["score"]["expected_probes"], 30)
+            self.assertEqual(report["score"]["graded_probes"], 28)
+            self.assertTrue(all(set(row["results"]) == {"source"} for row in report["probes"]))
+
+
     def test_replay_distinguishes_raw_before_night_and_derived_after_night(self):
         cases, profile = _fixtures()
         validate(cases, profile.days)
@@ -94,6 +116,10 @@ class ReplayTests(unittest.TestCase):
             self.assertEqual(report["stored_source_rows"], 4)
             self.assertEqual(report["score"]["graded_probes"], 3)
             self.assertIsNone(report["score"]["formal_rate"])
+            source = play_source(cases, profile, "test", revision="test", evaluator="test")
+            self.assertEqual(source["corpus_sha256"], report["corpus_sha256"])
+            self.assertEqual({row["id"]: row["results"]["source"] for row in source["probes"]},
+                             {row["id"]: row["results"]["source"] for row in report["probes"]})
             rows = {row["id"]: row["results"] for row in report["probes"]}
             self.assertEqual(rows["change/before"]["production"]["reasons"], ["no_current_memory"])
             self.assertEqual(rows["change/before"]["source"]["status"], "pass")

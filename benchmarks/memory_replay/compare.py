@@ -11,7 +11,7 @@ def compare(baseline: dict, candidate: dict) -> dict:
 
     返回生产组逐题变化，并独立保留隐私判定。
     """
-    if any(run["status"] != "complete" or run["score"]["production_rate"] is None for run in (baseline, candidate)):
+    if any(run["status"] != "complete" or run["score"].get("production_rate") is None for run in (baseline, candidate)):
         raise ValueError("compare requires two completed live runs")
     for key in _IDENTITY:
         if baseline[key] != candidate[key]:
