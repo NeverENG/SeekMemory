@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, replace
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -103,6 +104,10 @@ class CheckpointManager:
                     self._dirty.pop(entity, None)
                     continue
                 stamp = now or delta.at
+                # Persist the commit-time use marker so the existing thirty-minute
+                # ranking penalty has data to read; the event keeps the hit time.
+                # 落盘提交时刻的使用标记，供既有三十分钟排序惩罚读取；事件仍保留命中时间。
+                last_used_at = now or datetime.now().isoformat(timespec="microseconds")
                 event = StateEvent(
                     id=f"ev_{time.time_ns()}_{entity}", entity_id=entity,
                     revision_seen=art.header.revision, op="reinforce",
@@ -110,7 +115,9 @@ class CheckpointManager:
                 old = art.header.strength
                 strength = replace(old, hits=int(old.hits or 0) + delta.hits,
                                    weight=min(MAX_WEIGHT, float(old.weight) + HIT_STEP * delta.hits))
-                new = revise(art, strength=strength)
+                payload = dict(art.payload)
+                payload["last_used"] = last_used_at
+                new = revise(art, payload=payload, strength=strength)
                 self.artifacts.commit(new, expected_revision=art.header.revision,
                                       op="reinforce", reason="checkpoint",
                                       source_ids=tuple(art.header.lineage.sources),

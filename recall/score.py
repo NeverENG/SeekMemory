@@ -8,16 +8,18 @@ from __future__ import annotations
 import math
 import random
 from collections import OrderedDict
-from datetime import date
+from datetime import date, datetime
 
 try:  # Plugin namespace / 插件命名空间。
     from ..core.domain.memory.artifact import Artifact
     from ..core.domain.memory.retrieval import RetrievalCandidate
+    from ..core.domain.memory.strength import hit_cooldown_ok
     from . import gate as gate_mod
     from .seed import bigrams, dice, signals_of
 except ImportError:  # Top-level package / 顶层包。
     from core.domain.memory.artifact import Artifact
     from core.domain.memory.retrieval import RetrievalCandidate
+    from core.domain.memory.strength import hit_cooldown_ok
     from recall import gate as gate_mod
     from recall.seed import bigrams, dice, signals_of
 
@@ -130,15 +132,27 @@ def _freshness(created: str, now_days: float) -> float:
     return value
 
 
-def _recently_used(art: Artifact) -> float:
-    """Read used markers and strength hits for the existing penalty / 读取已用标记及强度命中次数以计算既有惩罚。"""
+def _now() -> str:
+    """Read the current local timestamp used by the cooldown window / 读取冷却窗口使用的当前本地时间。"""
+    return datetime.now().isoformat(timespec="microseconds")
+
+
+def _recently_used(art: Artifact, now: str | None = None) -> float:
+    """Apply the existing penalty only inside the thirty-minute hit cooldown.
+
+    仅在三十分钟命中冷却窗口内应用既有惩罚；过期或无法解析的旧标记不再永久降权。
+    """
     try:
         hits = int(art.header.strength.hits)
     except (TypeError, ValueError):
         hits = 0
-    payload = art.payload
+    if hits <= 0:
+        return 0.0
+    payload = art.payload if isinstance(art.payload, dict) else {}
     last = payload.get("last_used") or payload.get("hot_until") or payload.get("used_at")
-    return 1.0 if hits > 0 and last else 0.0
+    if not last:
+        return 0.0
+    return 0.0 if hit_cooldown_ok(str(last), now or _now()) else 1.0
 
 
 def _static(art: Artifact) -> tuple:
@@ -152,7 +166,7 @@ def _static(art: Artifact) -> tuple:
     entry = (
         art, grams, tags, strength.weight,
         max(0.0, min(1.0, strength.arousal)), strength.valence, strength.funny,
-        art.header.time.created, _recently_used(art),
+        art.header.time.created,
     )
     _STATIC_CACHE[key] = entry
     if len(_STATIC_CACHE) > STATIC_CACHE_LIMIT:
@@ -162,7 +176,8 @@ def _static(art: Artifact) -> tuple:
 
 def score(art: Artifact, text: str, activation: float, now_days: float) -> float:
     """Combine existing lexical, tag, emotion, strength, age and activation weights / 组合既有字面、标签、情绪、强度、年龄及激活权重。"""
-    _, grams, tags, weight, arousal, valence, funny, created, recent = _static(art)
+    _, grams, tags, weight, arousal, valence, funny, created = _static(art)
+    recent = _recently_used(art, _now())
     text_grams, total, low, pos, neg, smile = _text_stats(text)
     return (
         3.0 * dice(text_grams, total, grams)
@@ -209,6 +224,7 @@ def select(
     plain = not pos and not neg
     polarity = 0 if plain else (1 if pos > neg else -1 if neg > pos else 0)
     fresh: dict[str, float] = {}
+    now = _now()
     scored: list[tuple[float, str, int, Artifact, float]] = []
     append = scored.append
     cache = _STATIC_CACHE
@@ -216,7 +232,8 @@ def select(
         entry = cache.get(id(art))
         if entry is None:
             entry = _static(art)
-        _, grams, tags, weight, arousal, valence, funny, created, recent = entry
+        _, grams, tags, weight, arousal, valence, funny, created = entry
+        recent = _recently_used(art, now)
         value = 0.0
         evidence = 0.0
         if total and grams:

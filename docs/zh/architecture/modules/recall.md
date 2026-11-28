@@ -10,7 +10,7 @@ recall 负责从 active Artifact 候选中取出与当前输入相关、可以�
 2. scope.visible 排除 family=secret；designated 只能由归属会话读取。普通 memory 的 private、shared、shadow 不按来源会话做硬过滤；scope 会影响后续披露强度。private 不代表跨会话正文必然可见。
 3. 有效期和显式时间查询先过滤过期/不在日期窗内的 memory。designated 还要求私聊、触发词命中且没有给过。
 4. 有记忆意图时由 Retriever 产出候选：GraphRetriever 用字符二元组种子和图激活；HybridRetriever 在原激活分数上加本地 BM25 lexical 分数。BM25 正文与 tags 分开索引，仅用本次可见池统计，不产生模型、网络或 SQL 调用。
-5. select 先以字面、标签、情绪、激活和 lexical 计算相关性证据，通过绝对与相对 evidence gate，再用 weight、新鲜度和最近使用情况排序。先验权重不能单独让无关候选过闸。
+5. select 先以字面、标签、情绪、激活和 lexical 计算相关性证据，通过绝对与相对 evidence gate，再用 weight、新鲜度和最近使用情况（仅命中后 30 分钟内）排序。先验权重不能单独让无关候选过闸。
 6. 显式 profile/topic 回忆可走近期记忆 fallback；没有候选时，有限场景可触发一次确定性主动浮现。
 7. 当普通选中不足 min(2, recall_k)，且查询有记忆意图时，Source fallback 查询时间/数量受限的近期 Source。它只用 Source IDs 经 artifact_evidence 找 active Artifact，并再次执行可见性、有效期与披露；Source 正文不会被组装。
 8. 统一披露后由 assemble 按 persona、impression、scene、detail、fact 和 example 等顺序组织文本，在预算内裁剪并返回 final_ids / dropped_ids。
@@ -46,10 +46,10 @@ family=secret 完全不会进入普通候选。scope=shadow 的 memory 只允许
 | `disclosure.py` | 应用共享隐私决策及安全措辞替换 | 中：渲染前唯一披露阶段 |
 | `context_recording.py`、`designated.py` | 明确上下文包含记录及既有私聊、触发词条件 | 中：版本写入与查询分开 |
 | `retriever.py`、`bm25.py`、`seed.py`、`tokenizer.py`、`spread.py` | 派生字面及图信号、索引失效及有限扩展 | 中：不调用模型或网络，不写业务状态 |
-| `score.py`、`gate.py`、`intent.py`、`temporal.py` | 既有评分、证据、意图及日期规则 | 中：公式、阈值及时间行为不变 |
-| `assemble.py`、`history.py`、`drift.py`、`scope.py` | 叙述预算、可选印象历史、偶然浮现及明确候选访问 | 中：调用方提供候选和资源 |
+| `score.py`、`gate.py`、`intent.py`、`temporal.py` | 既有评分、证据、意图及日期规则 | 中：公式、证据与日期规则不变；最近使用惩罚仅在 30 分钟冷却窗口内生效 |
+| `assemble.py`、`history.py`、`drift.py`、`scope.py` | 叙述预算、可选印象历史、偶然浮现及明确候选访问 | 中：调用方提供候选和资源；偶然浮现的已用冷却同样按 30 分钟窗口 |
 
-`tests/test_recall_context_integration.py` 覆盖纯读取、兼容默认写入、明确重复记录、预算丢弃正文及模型或发送失败时机。`tests/test_recall_interface_contract.py` 验证明确导出及可选通用运行时能力；全新导入检查覆盖顶层及插件命名空间。既有隐私、范围及冻结 BM25 验收仍需执行，这些测试不是真实模型质量证据。
+`tests/test_recall_context_integration.py` 覆盖纯读取、兼容默认写入、明确重复记录、预算丢弃正文及模型或发送失败时机。`tests/test_recall_interface_contract.py` 验证明确导出及可选通用运行时能力；全新导入检查覆盖顶层及插件命名空间。`tests/test_recall_cooldown.py` 覆盖 checkpoint 落盘 `last_used`、30 分钟最近使用窗口、旧标记不再永久降权，以及 `drift` 的同一冷却窗口。既有隐私、范围及冻结 BM25 验收仍需执行，这些测试不是真实模型质量证据。
 
 ## 上下文记录恢复
 
