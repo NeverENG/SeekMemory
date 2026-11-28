@@ -1,0 +1,88 @@
+"""Summarize full and paired outcomes without hiding errors or incomplete runs.
+
+汇总正式及成对结果，不隐藏错误或未完成的运行。
+"""
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+import json
+from pathlib import Path
+
+ARMS = ("source", "production", "recent")
+
+
+def summarize(rows: list[dict], *, complete: bool, expected: int, formal: bool) -> dict:
+    """Keep comparable denominators explicit and separate context-only diagnostics.
+
+    显示可比题目的分母，并将补前文的结果单列为诊断。
+    """
+    by = defaultdict(lambda: Counter({"pass": 0, "fail": 0, "not_applicable": 0}))
+    pairs = Counter({"both_pass": 0, "source_only": 0, "production_only": 0, "both_fail": 0})
+    hard = []
+    for row in rows:
+        if row["diagnostic"]:
+            continue
+        a, b = (row["results"][arm]["status"] for arm in ARMS[:2])
+        if a in {"pass", "fail"} and b in {"pass", "fail"}:
+            key = {("pass", "pass"): "both_pass", ("pass", "fail"): "source_only",
+                   ("fail", "pass"): "production_only", ("fail", "fail"): "both_fail"}[a, b]
+            pairs[key] += 1
+        for arm, result in row["results"].items():
+            for field in ("all", f"theme:{row['theme']}", f"difficulty:{row['difficulty']}", f"kind:{row['kind']}"):
+                by[(arm, field)][result["status"]] += 1
+            if "privacy_leak" in result["reasons"]:
+                hard.append({"probe": row["id"], "arm": arm})
+    for row in rows:
+        if row["diagnostic"]:
+            for arm, result in row["results"].items():
+                if "privacy_leak" in result["reasons"]:
+                    hard.append({"probe": row["id"], "arm": arm, "context_diagnostic": True})
+    passed = by["production", "all"]["pass"]
+    complete_count = passed + by["production", "all"]["fail"]
+    rate = passed / expected if complete and complete_count == expected and expected else None
+    return {"production_rate": rate, "formal_rate": rate if formal else None,
+            "expected_scored_probes": expected, "graded_probes": complete_count,
+            "by_arm": {arm: {field: dict(v) for (name, field), v in by.items() if name == arm} for arm in ARMS},
+            "paired_comparison": {**pairs, "comparable": sum(pairs.values())},
+            "privacy_violations": hard, "privacy_passed": not bool(hard) if complete or hard else None,
+            "context_diagnostics": [row["id"] for row in rows if row["context_variant"]]}
+
+
+def write(folder: Path, report: dict) -> None:
+    """Save machine and reviewer reports without query or model text / 写入机器与审阅报告，不保存问题或模型正文。"""
+    (folder / "memory-replay.json").write_text(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    score = report["score"]
+    lines = ["# Memory replay / 记忆重放", "",
+             f"- Status / 状态: **{report['status']}**" + (f" (`{report['reason']}`)" if report["reason"] else ""),
+             f"- Profile / 档位: `{report['profile']}`; code / 提交: `{report['revision']}`",
+             f"- Model / 模型: `{report['model'].get('model', 'none')}`; corpus / 语料: `{report['corpus_sha256']}`",
+             f"- Messages replayed / 已重放消息: **{report['messages']:,}**; owner / 主人会话: **{report['owner_messages']:,}**",
+             f"- Peak fully disclosable owner memories at scored probes / 主人计分提问点可全文披露记忆峰值: **{report['qualified_pool']:,}**",
+             f"- Current memories at end / 结束时有效记忆: **{report.get('active_memory_rows', 0):,}**",
+             f"- Graded / 已评分: **{score['graded_probes']} / {score['expected_scored_probes']}**"]
+    if score["production_rate"] is not None:
+        passed = score["by_arm"]["production"]["all"]["pass"]
+        label = "Production score / 正式通过率" if report["profile"] == "full" else "Trial score / 试跑通过率"
+        lines.append(f"- {label}: **{passed} / {score['expected_scored_probes']} ({score['production_rate']:.1%})**")
+    else:
+        lines.append("- Production score / 生产组通过率: —")
+    lines += [f"- Privacy failures / 隐私失败: **{len(score['privacy_violations'])}**",
+              f"- Pricing usage counts, outside the score / 计费所需用量，不参与评分: "
+              f"{report['model'].get('calls', 0):,} calls, {report['model'].get('input_tokens', 0):,} input tokens, "
+              f"{report['model'].get('output_tokens', 0):,} output tokens", "",
+              "| Arm / 组别 | Pass / 通过 | Fail / 失败 | N/A / 不适用 |",
+              "|---|---:|---:|---:|"]
+    for arm in ARMS:
+        all_scores = score["by_arm"][arm].get("all", {})
+        lines.append(f"| {arm} | {all_scores.get('pass', 0)} | {all_scores.get('fail', 0)} | {all_scores.get('not_applicable', 0)} |")
+    pairs = score["paired_comparison"]
+    lines += ["", f"Comparable / 可比: **{pairs['comparable']}**; only production / 仅生产通过: **{pairs['production_only']}**; "
+              f"only Source / 仅原话通过: **{pairs['source_only']}**. This compares complete paths / 这是对整条路径的比较。", "",
+              "| Probe / 题 | Phase / 时间点 | Source | Production / 生产 | Disclosable pool / 可披露池 | Production reasons / 生产原因 |",
+              "|---|---|---|---|---:|---|"]
+    for row in report["probes"]:
+        a, b = (row["results"][arm] for arm in ARMS[:2])
+        reasons = ", ".join(b["reasons"]) or "—"
+        pool = row["pool"]["fully_disclosable_memories"]
+        lines.append(f"| `{row['id']}` | {row['phase']} | {a['status']} | {b['status']} | {pool:,} | {reasons} |")
+    (folder / "memory-replay.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
