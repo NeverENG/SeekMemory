@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass
 import math
 import heapq
@@ -84,14 +85,19 @@ class SourceIndex:
             rows = [scope.rows[key] for key in islice(reversed(scope.rows), k)]
         else:
             rows = scope.rank(text, k)
-        picked = tuple(Piece(frozenset({row.id}), row.text) for row in rows)
-        kept = []
-        remaining = budget
-        for row, piece in zip(rows, picked):
-            # Use explicit dates without consulting future records / 使用明确日期，不读取未来记录。
-            body = f"[{row.at[:10]}] {row.text}"
-            extra = int(bool(kept))
-            if len(body) + extra <= remaining:
-                kept.append((body, piece))
-                remaining -= len(body) + extra
-        return RawResult("\n".join(body for body, _ in kept), picked, tuple(piece for _, piece in kept), len(scope.rows))
+        return render_raw(rows, budget, len(scope.rows))
+
+
+def render_raw(rows: Sequence[Source], budget: int, eligible: int) -> RawResult:
+    """Apply the same whole-message limit after any ranking / 在任何排序之后应用同一完整原话预算。"""
+    picked = tuple(Piece(frozenset({row.id}), row.text) for row in rows)
+    kept = []
+    remaining = budget
+    for row, piece in zip(rows, picked):
+        # Use explicit dates without consulting future records / 使用明确日期，不读取未来记录。
+        body = f"[{row.at[:10]}] {row.text}"
+        extra = int(bool(kept))
+        if len(body) + extra <= remaining:
+            kept.append((body, piece))
+            remaining -= len(body) + extra
+    return RawResult("\n".join(body for body, _ in kept), picked, tuple(piece for _, piece in kept), eligible)

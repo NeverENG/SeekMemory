@@ -60,6 +60,9 @@ def summarize(rows: list[dict], *, complete: bool, expected: int, formal: bool, 
 def write(folder: Path, report: dict) -> None:
     """Save machine and reviewer reports without query or model text / 写入机器与审阅报告，不保存问题或模型正文。"""
     (folder / "memory-replay.json").write_text(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    if report.get("mode") == "vector":
+        _write_vector(folder, report)
+        return
     if report.get("mode") == "source-only":
         _write_source(folder, report)
         return
@@ -125,4 +128,35 @@ def _write_source(folder: Path, report: dict) -> None:
         reasons = ", ".join(result["reasons"]) or "—"
         lines.append(f"| `{row['id']}` | {result['status']} | {result['picked']} | {result['delivered']} | "
                      f"{result['eligible_sources']:,} | {reasons} |")
+    (folder / "memory-replay.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+
+def _write_vector(folder: Path, report: dict) -> None:
+    score = report["score"]
+    model = report["model"]
+    applicable = score["applicable"]
+    lines = ["# Vector retrieval control / 向量检索对照", "",
+             f"- Profile / 档位: `{report['profile']}`; code / 提交: `{report['revision']}`",
+             f"- Model / 模型: `{model['model']}` (`{model['quantization']}`); Ollama `{model['ollama']}`",
+             f"- Model digest / 权重指纹: `{model['digest']}`",
+             f"- Corpus / 语料: `{report['corpus_sha256']}`",
+             f"- Messages / 消息: **{report['messages']:,}**; applicable / 适用题: **{applicable}/{score['expected_probes']}**",
+             f"- Privacy failures / 隐私失败: **{len(score['privacy_violations'])}**", "",
+             "| Group / 分组 | BM25 | Vector / 向量 |",
+             "|---|---:|---:|"]
+    for group, counts in sorted(score["counts"].items()):
+        cells = []
+        for arm in ("bm25", "vector"):
+            passed = counts.get(f"{arm}_pass", 0)
+            total = passed + counts.get(f"{arm}_fail", 0)
+            cells.append(f"{passed}/{total} ({passed / total:.1%})" if total else "—")
+        lines.append(f"| {group} | {' | '.join(cells)} |")
+    lines += ["", f"Only vector / 仅向量通过: **{len(score['changed']['vector_only'])}**; "
+              f"only BM25 / 仅 BM25 通过: **{len(score['changed']['bm25_only'])}**.", "",
+              "| Probe / 题 | BM25 | Vector / 向量 | Vector reasons / 向量原因 |",
+              "|---|---|---|---|"]
+    for row in report["probes"]:
+        old, new = (row["results"][arm] for arm in ("bm25", "vector"))
+        lines.append(f"| `{row['id']}` | {old['status']} | {new['status']} | {', '.join(new['reasons']) or '—'} |")
     (folder / "memory-replay.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
