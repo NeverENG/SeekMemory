@@ -51,7 +51,7 @@ For capability-specific core checks, see [core verification entry points and evi
 
 Tests cannot establish real-model extraction quality by themselves. Host behavior also needs an AstrBot environment. Benchmarks measure different things from tests: fixed memory regression uses one evaluator and a frozen baseline to reject per-query regressions with nonzero status; the historical composite is not a gate, and BM25 has separate frozen acceptance checks. Character counts are not tokens or cost. Definitions and limits are in [benchmarks/README.md](../../../benchmarks/README.md).
 
-The large raw-dialogue replay can also use `--vector` to compare BM25 and local Qwen embeddings on the same timeline and visibility scope. NumPy is a development-only option; Ollama and model weights are not part of the plugin runtime.
+The large raw-dialogue replay can also use `--vector` to compare BM25 and local Qwen embeddings on the same timeline and visibility scope. NumPy is a development-only option; Ollama and model weights are not part of the plugin runtime. Reports show the share of invalid delivered pieces separately from the probe pass rate.
 
 ## Offline scripts and artifacts
 

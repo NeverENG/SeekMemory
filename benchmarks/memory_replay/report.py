@@ -8,7 +8,32 @@ from collections import Counter, defaultdict
 import json
 from pathlib import Path
 
+from .scoring import context_errors
+
 ARMS = ("source", "production", "recent")
+
+
+def summarize_context_errors(rows: list[dict]) -> dict[str, dict]:
+    """Pool delivered pieces across applicable main probes, independent of pass/fail.
+
+    汇总适用的计分题实际送达的片段，与题目是否通过无关。
+    """
+    totals: dict[str, Counter] = defaultdict(Counter)
+    for row in rows:
+        if row["diagnostic"]:
+            continue
+        for arm, result in row["results"].items():
+            metric = result["context_errors"]
+            total = totals[arm]
+            if metric is not None:
+                total.update(invalid=metric["invalid_pieces"], delivered=metric["delivered_pieces"])
+    return {arm: context_errors(total["invalid"], total["delivered"]) for arm, total in totals.items()}
+
+
+def _format_context_errors(metric: dict | None) -> str:
+    if metric is None or metric["rate"] is None:
+        return "—"
+    return f"{metric['invalid_pieces']:,}/{metric['delivered_pieces']:,} ({metric['rate']:.1%})"
 
 
 def summarize(rows: list[dict], *, complete: bool, expected: int, formal: bool, source_only: bool = False) -> dict:
@@ -38,11 +63,12 @@ def summarize(rows: list[dict], *, complete: bool, expected: int, formal: bool, 
             for arm, result in row["results"].items():
                 if "privacy_leak" in result["reasons"]:
                     hard.append({"probe": row["id"], "arm": arm, "context_diagnostic": True})
+    errors = summarize_context_errors(rows)
     if source_only:
         source = by["source", "all"]
         applicable = source["pass"] + source["fail"]
         return {"source_rate": source["pass"] / applicable if complete and applicable else None,
-                "expected_probes": expected, "graded_probes": applicable,
+                "expected_probes": expected, "graded_probes": applicable, "context_errors": errors,
                 "by_arm": {"source": {field: dict(v) for (_, field), v in by.items()}},
                 "privacy_violations": hard, "privacy_passed": not bool(hard) if complete or hard else None,
                 "context_diagnostics": [row["id"] for row in rows if row["context_variant"]]}
@@ -50,7 +76,7 @@ def summarize(rows: list[dict], *, complete: bool, expected: int, formal: bool, 
     complete_count = passed + by["production", "all"]["fail"]
     rate = passed / expected if complete and complete_count == expected and expected else None
     return {"production_rate": rate, "formal_rate": rate if formal else None,
-            "expected_scored_probes": expected, "graded_probes": complete_count,
+            "expected_scored_probes": expected, "graded_probes": complete_count, "context_errors": errors,
             "by_arm": {arm: {field: dict(v) for (name, field), v in by.items() if name == arm} for arm in ARMS},
             "paired_comparison": {**pairs, "comparable": sum(pairs.values())},
             "privacy_violations": hard, "privacy_passed": not bool(hard) if complete or hard else None,
@@ -85,21 +111,26 @@ def write(folder: Path, report: dict) -> None:
               f"- Pricing usage counts, outside the score / 计费所需用量，不参与评分: "
               f"{report['model'].get('calls', 0):,} calls, {report['model'].get('input_tokens', 0):,} input tokens, "
               f"{report['model'].get('output_tokens', 0):,} output tokens", "",
-              "| Arm / 组别 | Pass / 通过 | Fail / 失败 | N/A / 不适用 |",
-              "|---|---:|---:|---:|"]
+              "| Arm / 组别 | Pass / 通过 | Fail / 失败 | N/A / 不适用 | Invalid context / 无效上下文 |",
+              "|---|---:|---:|---:|---:|"]
     for arm in ARMS:
         all_scores = score["by_arm"][arm].get("all", {})
-        lines.append(f"| {arm} | {all_scores.get('pass', 0)} | {all_scores.get('fail', 0)} | {all_scores.get('not_applicable', 0)} |")
+        errors = _format_context_errors(score["context_errors"].get(arm))
+        lines.append(f"| {arm} | {all_scores.get('pass', 0)} | {all_scores.get('fail', 0)} | "
+                     f"{all_scores.get('not_applicable', 0)} | {errors} |")
     pairs = score["paired_comparison"]
     lines += ["", f"Comparable / 可比: **{pairs['comparable']}**; only production / 仅生产通过: **{pairs['production_only']}**; "
               f"only Source / 仅原话通过: **{pairs['source_only']}**. This compares complete paths / 这是对整条路径的比较。", "",
-              "| Probe / 题 | Phase / 时间点 | Source | Production / 生产 | Disclosable pool / 可披露池 | Production reasons / 生产原因 |",
-              "|---|---|---|---|---:|---|"]
+              "| Probe / 题 | Phase / 时间点 | Source | Production / 生产 | Source invalid / 原话无效 | "
+              "Production invalid / 生产无效 | Disclosable pool / 可披露池 | Production reasons / 生产原因 |",
+              "|---|---|---|---|---:|---:|---:|---|"]
     for row in report["probes"]:
         a, b = (row["results"][arm] for arm in ARMS[:2])
         reasons = ", ".join(b["reasons"]) or "—"
         pool = row["pool"]["fully_disclosable_memories"]
-        lines.append(f"| `{row['id']}` | {row['phase']} | {a['status']} | {b['status']} | {pool:,} | {reasons} |")
+        lines.append(f"| `{row['id']}` | {row['phase']} | {a['status']} | {b['status']} | "
+                     f"{_format_context_errors(a['context_errors'])} | {_format_context_errors(b['context_errors'])} | "
+                     f"{pool:,} | {reasons} |")
     (folder / "memory-replay.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -115,19 +146,21 @@ def _write_source(folder: Path, report: dict) -> None:
              f"- Messages / 消息: **{report['messages']:,}**; owner / 主人会话: **{report['owner_messages']:,}**",
              f"- Applicable probes / 适用题: **{score['graded_probes']} / {score['expected_probes']}**",
              f"- Source pass rate / 原话通过率: **{rate}**",
+             f"- Invalid context / 无效上下文: **{_format_context_errors(score['context_errors'].get('source'))}**",
              f"- Privacy failures / 隐私失败: **{len(score['privacy_violations'])}**",
              "- Model usage / 模型用量: **0 calls, 0 tokens**", "",
              "| Group / 分组 | Pass / 通过 | Fail / 失败 | N/A / 不适用 |",
              "|---|---:|---:|---:|"]
     for key, counts in sorted(groups.items()):
         lines.append(f"| {key} | {counts['pass']} | {counts['fail']} | {counts['not_applicable']} |")
-    lines += ["", "| Probe / 题 | Result / 结果 | Candidates / 候选 | Delivered / 实际交付 | Visible Sources / 可见原话 | Reasons / 原因 |",
-              "|---|---|---:|---:|---:|---|"]
+    lines += ["", "| Probe / 题 | Result / 结果 | Candidates / 候选 | Delivered / 实际交付 | "
+              "Invalid context / 无效上下文 | Visible Sources / 可见原话 | Reasons / 原因 |",
+              "|---|---|---:|---:|---:|---:|---|"]
     for row in report["probes"]:
         result = row["results"]["source"]
         reasons = ", ".join(result["reasons"]) or "—"
         lines.append(f"| `{row['id']}` | {result['status']} | {result['picked']} | {result['delivered']} | "
-                     f"{result['eligible_sources']:,} | {reasons} |")
+                     f"{_format_context_errors(result['context_errors'])} | {result['eligible_sources']:,} | {reasons} |")
     (folder / "memory-replay.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -142,7 +175,9 @@ def _write_vector(folder: Path, report: dict) -> None:
              f"- Model digest / 权重指纹: `{model['digest']}`",
              f"- Corpus / 语料: `{report['corpus_sha256']}`",
              f"- Messages / 消息: **{report['messages']:,}**; applicable / 适用题: **{applicable}/{score['expected_probes']}**",
-             f"- Privacy failures / 隐私失败: **{len(score['privacy_violations'])}**", "",
+             f"- Privacy failures / 隐私失败: **{len(score['privacy_violations'])}**",
+             f"- Invalid context / 无效上下文: BM25 **{_format_context_errors(score['context_errors'].get('bm25'))}**; "
+             f"Vector / 向量 **{_format_context_errors(score['context_errors'].get('vector'))}**", "",
              "| Group / 分组 | BM25 | Vector / 向量 |",
              "|---|---:|---:|"]
     for group, counts in sorted(score["counts"].items()):
@@ -154,9 +189,11 @@ def _write_vector(folder: Path, report: dict) -> None:
         lines.append(f"| {group} | {' | '.join(cells)} |")
     lines += ["", f"Only vector / 仅向量通过: **{len(score['changed']['vector_only'])}**; "
               f"only BM25 / 仅 BM25 通过: **{len(score['changed']['bm25_only'])}**.", "",
-              "| Probe / 题 | BM25 | Vector / 向量 | Vector reasons / 向量原因 |",
-              "|---|---|---|---|"]
+              "| Probe / 题 | BM25 | Vector / 向量 | BM25 invalid / 无效 | Vector invalid / 无效 | Vector reasons / 向量原因 |",
+              "|---|---|---|---:|---:|---|"]
     for row in report["probes"]:
         old, new = (row["results"][arm] for arm in ("bm25", "vector"))
-        lines.append(f"| `{row['id']}` | {old['status']} | {new['status']} | {', '.join(new['reasons']) or '—'} |")
+        lines.append(f"| `{row['id']}` | {old['status']} | {new['status']} | "
+                     f"{_format_context_errors(old['context_errors'])} | {_format_context_errors(new['context_errors'])} | "
+                     f"{', '.join(new['reasons']) or '—'} |")
     (folder / "memory-replay.md").write_text("\n".join(lines) + "\n", encoding="utf-8")

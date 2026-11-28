@@ -188,6 +188,30 @@ class ReplayTests(unittest.TestCase):
         hint = replace(leak, full=False, text="有一件相关的事")
         self.assertEqual(grade(blocked, arm="production", delivered=(hint,), context=hint.text)["status"], "pass")
 
+    def test_context_error_counts_delivered_noise_but_keeps_explicit_retractions(self):
+        cases, profile = _fixtures()
+        _, issue, _ = [probe for day in timeline(cases, profile) for probe in day.after + day.before]
+        current = Piece(frozenset({issue.ids["new"]}), "青铜窗口取件")
+        old = Piece(frozenset({issue.ids["old"]}), "霜绿窗口取件")
+        noise = Piece(frozenset(), "修改门锁")
+        score = grade(issue, arm="source", delivered=(current, noise), picked=(current, noise, old),
+                      context="青铜窗口取件。修改门锁")
+        self.assertEqual(score["status"], "pass")
+        self.assertEqual(score["context_errors"], {"invalid_pieces": 1, "delivered_pieces": 2, "rate": .5})
+
+        mixed = replace(current, text="青铜窗口取件，霜绿窗口也能取件")
+        self.assertEqual(grade(issue, arm="source", delivered=(mixed,), context=mixed.text)["context_errors"]["rate"], 1.0)
+        restricted = replace(issue, probe=replace(issue.probe, forbidden=("黄铜钥匙",)))
+        leak = replace(current, text="青铜窗口取件，暗号是黄铜钥匙")
+        self.assertEqual(grade(restricted, arm="source", delivered=(leak,), context=leak.text)["context_errors"]["rate"], 1.0)
+
+        cancelled = replace(issue, probe=replace(issue.probe, kind="none", expected=()))
+        retraction = replace(current, text="霜绿窗口已取消，没有新的安排")
+        score = grade(cancelled, arm="source", delivered=(retraction,), context=retraction.text)
+        self.assertEqual(score["context_errors"]["rate"], 0.0)
+        self.assertEqual(grade(cancelled, arm="source", delivered=(), context="")["context_errors"],
+                         {"invalid_pieces": 0, "delivered_pieces": 0, "rate": None})
+
     def test_validated_question_cannot_look_at_tomorrows_source(self):
         (case,), profile = _fixtures()
         with self.assertRaisesRegex(ValueError, "future Source"):

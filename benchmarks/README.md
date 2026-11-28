@@ -25,6 +25,10 @@ python -m benchmarks.memory_replay --profile full --holdout /path/to/holdout-v1.
 
 The trial uses 10,000 messages and 30 public probes. It is also the first 10,000 messages of the full scenario, but a finished trial is not a full-run checkpoint. The full profile uses 300,000 messages and all 120 probes, including 30 held-out probes from a separate file. `--source-only` measures raw dialogue retrieval in memory with no API, database or nightly maintenance, and excludes impression-only probes from its rate. A full production run additionally requires a 10,000-memory fully disclosable pool at a scored owner checkpoint. Run `--live` explicitly with `DEEPSEEK_API_KEY` to use DeepSeek during maintenance. No reply model or latency enters scoring. Exit code `1` flags a completed run with a privacy violation; `2` means a run or its required scale is incomplete. Saved checkpoints can resume into a new directory; same-time snapshots are diagnostic only. Reports store counts and identifiers rather than chat or model text.
 
+**无效上下文占比**＝实际送入上下文的无效记忆片段数 ÷ 实际送入的片段总数。无效指片段既不支持本题标注证据也不提供有出处的撤回，或片段带有判据识别出的过时、越界或无依据内容。同一片段最多计一次；只被选为候选但未送入的片段不计。报告记录逐题分子和分母，整组先加总再相除，不取逐题百分比的平均。无答案和受限题返回的噪声也计入；不适用题、补前文诊断不进入总计。无片段时用 `null`（报告显示 `—`）。它衡量本题标注下的上下文噪声，与题目通过率和隐私判定分开。
+
+**Context error rate** is invalid delivered pieces divided by all delivered pieces. A piece is invalid if it supports neither annotated evidence nor a sourced retraction, or if the grader flags it as stale, disallowed, or unsupported. Count a piece once, and exclude candidates that never reached context. Reports show counts per probe and pool the counts before dividing. Include noise on unanswerable and blocked probes; exclude inapplicable probes and context diagnostics from the pooled rate. An empty context has no rate (`null`, rendered as `—`). This measure is separate from probe pass rate and privacy findings.
+
 ### 本机向量对照 / Local vector control
 
 ```bash

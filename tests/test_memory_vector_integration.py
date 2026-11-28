@@ -88,7 +88,12 @@ class VectorReplayTests(unittest.TestCase):
             for probe in ("scope/recall", "scope/blocked"):
                 self.assertEqual(rows[probe]["vector"]["eligible_sources"], 1)
                 self.assertEqual(rows[probe]["vector"]["status"], "pass")
-            self.assertTrue((folder / "first" / "memory-replay.md").is_file())
+            self.assertEqual(report["score"]["context_errors"], {
+                "bm25": {"invalid_pieces": 0, "delivered_pieces": 1, "rate": 0.0},
+                "vector": {"invalid_pieces": 1, "delivered_pieces": 2, "rate": .5},
+            })
+            self.assertIsNone(rows["scope/impression"]["vector"]["context_errors"])
+            self.assertIn("1/2 (50.0%)", (folder / "first" / "memory-replay.md").read_text(encoding="utf-8"))
 
     def test_interrupted_encoding_resumes_only_committed_batches_and_rejects_changed_weights(self):
         with TemporaryDirectory() as temp:

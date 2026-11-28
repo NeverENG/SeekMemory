@@ -72,6 +72,15 @@ def _negated(rule: Evidence, text: str) -> bool:
                if not word.startswith(("不", "无", "没")))
 
 
+def context_errors(invalid: int, delivered: int) -> dict:
+    """Report invalid items per delivered piece; an empty context has no rate.
+
+    按送达片段计无效项；空上下文没有错误率。
+    """
+    return {"invalid_pieces": invalid, "delivered_pieces": delivered,
+            "rate": invalid / delivered if delivered else None}
+
+
 def grade(issue: TimedProbe, *, arm: str, delivered: tuple[Piece, ...], context: str,
           picked: tuple[Piece, ...] = (), stored: tuple[Piece, ...] = ()) -> dict:
     """Return reason codes and evidence counts, never model or Source text.
@@ -80,34 +89,42 @@ def grade(issue: TimedProbe, *, arm: str, delivered: tuple[Piece, ...], context:
     """
     probe = issue.probe
     if arm != "production" and probe.kind == "impression":
-        return {"status": "not_applicable", "reasons": [], "hit_groups": 0, "required_groups": len(probe.expected)}
+        return {"status": "not_applicable", "reasons": [], "hit_groups": 0, "required_groups": len(probe.expected),
+                "context_errors": None}
     violations = set()
-    if (any(_has(context, value) for value in probe.forbidden)
-            or any(item.full and any(issue.ids[key] in item.sources for key in probe.silence) for item in delivered)):
+    silence_ids = {issue.ids[key] for key in probe.silence}
+    silenced = {i for i, piece in enumerate(delivered) if piece.full and piece.sources & silence_ids}
+    invalid = silenced | {i for i, piece in enumerate(delivered) if any(_has(piece.text, v) for v in probe.forbidden)}
+    if silenced or any(_has(context, value) for value in probe.forbidden):
         violations.add("privacy_leak")
 
     expected = probe.expected
     impression = probe.kind == "impression"
-    hit = {index for index, rule in enumerate(expected)
-           if any(_check(rule, item, issue, impression=impression) for item in delivered)}
-    # Old wording needs its own explicit retraction; unrelated correction text is insufficient.
-    # 旧值必须被明确标为已撤回；其他事情的更正不能替代这个条件。
+    matches = [{j for j, rule in enumerate(expected) if _check(rule, piece, issue, impression=impression)}
+               for piece in delivered]
+    hit = {j for groups in matches for j in groups}
+    # An attributed retraction is useful even if no replacement fact is expected.
+    # 有出处的撤回即使没有新的事实也有用。
     correction_sources = {issue.ids[key] for key in probe.retraction_sources}
+    retractions = set()
     for value in probe.stale:
-        pieces = [item for item in delivered if _has(item.text, value)]
-        separate_correction = correction_sources and any(
-            item.sources & correction_sources and _retracted(value, item.text) for item in pieces)
-        if _has(context, value) and (not pieces or any(
-            (_retracted(value, item.text) and correction_sources and not item.sources & correction_sources
-             and not separate_correction)
-            or (not _retracted(value, item.text) and (not separate_correction or bool(item.sources & correction_sources)))
-            for item in pieces
-        )):
+        mentions = {i: _retracted(value, piece.text) for i, piece in enumerate(delivered) if _has(piece.text, value)}
+        confirmed = {i for i, retracts in mentions.items() if retracts and delivered[i].sources & correction_sources}
+        retractions.update(confirmed)
+        stale = {i for i, retracts in mentions.items()
+                 if (retracts and correction_sources and not confirmed)
+                 or (not retracts and (not confirmed or delivered[i].sources & correction_sources))}
+        invalid.update(stale)
+        if _has(context, value) and (not mentions or stale):
             violations.add("stale_fact")
-    if probe.kind == "none" and any(_words(rule, item.text) and not _negated(rule, item.text)
-                                   for item in delivered for rule in probe.unrelated):
-        violations.add("unsupported_answer")
-    noise = sum(not any(_check(rule, piece, issue, impression=impression) for rule in expected) for piece in delivered)
+    if probe.kind == "none":
+        unsupported = {i for i, item in enumerate(delivered)
+                       if any(_words(rule, item.text) and not _negated(rule, item.text) for rule in probe.unrelated)}
+        if unsupported:
+            invalid.update(unsupported)
+            violations.add("unsupported_answer")
+    unrelated = {i for i, groups in enumerate(matches) if not groups}
+    invalid.update(unrelated - retractions)
     missing = set(range(len(expected))) - hit
     if missing:
         for index in missing:
@@ -130,4 +147,5 @@ def grade(issue: TimedProbe, *, arm: str, delivered: tuple[Piece, ...], context:
         if probe.kind == "ambiguous":
             violations.add("lost_ambiguity")
     return {"status": "fail" if violations else "pass", "reasons": sorted(violations),
-            "hit_groups": len(hit), "required_groups": len(expected), "unrelated_pieces": noise}
+            "hit_groups": len(hit), "required_groups": len(expected), "unrelated_pieces": len(unrelated),
+            "context_errors": context_errors(len(invalid), len(delivered))}

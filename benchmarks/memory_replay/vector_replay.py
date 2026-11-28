@@ -14,6 +14,7 @@ import numpy as np
 
 from core.domain.memory.source import Source
 from .corpus import TimedProbe, timeline
+from .report import summarize_context_errors
 from .source_index import render_raw
 from .source_replay import RECALL_K, play_source, probe_variants, raw_query, score_raw
 from .spec import SCENES, Case, Profile
@@ -121,4 +122,5 @@ def play_vector(cases: tuple[Case, ...], profile: Profile, name: str, *, cache: 
     return {**baseline, "mode": "vector", "model": identity, "numpy": np.__version__, "probes": rows,
             "score": {"expected_probes": baseline["score"]["expected_probes"],
                       "applicable": baseline["score"]["graded_probes"], "counts": dict(counts),
-                      "changed": changes, "privacy_violations": privacy}}
+                      "changed": changes, "privacy_violations": privacy,
+                      "context_errors": summarize_context_errors(rows)}}

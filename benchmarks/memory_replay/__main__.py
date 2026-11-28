@@ -136,14 +136,16 @@ def main(argv: list[str] | None = None) -> int:
         write(output, report)
         score = report["score"]
         print(json.dumps({"status": report["status"], "output": str(output), "applicable": score["applicable"],
-                          "counts": score["counts"]["all"], "privacy_failures": len(score["privacy_violations"])}))
+                          "counts": score["counts"]["all"], "context_errors": score["context_errors"],
+                          "privacy_failures": len(score["privacy_violations"])}))
         return int(bool(score["privacy_violations"]))
     if args.source_only:
         report = play_source(cases, profile, args.profile, revision=revision, evaluator=evaluator)
         write(output, report)
         score = report["score"]
         print(json.dumps({"status": report["status"], "reason": report["reason"], "output": str(output),
-                          "rate": score["source_rate"], "privacy_failures": len(score["privacy_violations"])}))
+                          "rate": score["source_rate"], "context_errors": score["context_errors"],
+                          "privacy_failures": len(score["privacy_violations"])}))
         return 2 if report["status"] != "complete" else int(not score["privacy_passed"])
     production = production_digest(ROOT)
     model = DeepSeek(args.max_model_calls or profile.default_call_limit, reserve)
