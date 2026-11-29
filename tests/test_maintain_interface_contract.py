@@ -19,6 +19,8 @@ EXPORTS = {
     "consolidate_relationships": "relationship", "link_new": "link", "persist": "link",
     "signals": "reflect", "should_reflect": "reflect", "promote_candidates": "promote",
     "RevisionWrite": "plans", "RevisionPlan": "plans", "MaintenanceWriter": "writer",
+    "ParentReview": "dream_reconstruction", "ReconstructionResult": "dream_reconstruction",
+    "prepare_reconstruction": "dream_reconstruction",
 }
 
 
