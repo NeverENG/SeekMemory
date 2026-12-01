@@ -53,6 +53,8 @@
 
 独立的「像人」评测通过 `python -m benchmarks.human_likeness timing --output-dir .tmp/human-likeness/timing-01` 重放固定场景的接话决策；回复盲评需先导出固定场景，再输入同模型、同人格和同采样条件下两次运行的实际回复。接话、表达自然度、场合与前文衔接分别报告，不作为发布门槛。完整命令、盲评方法和边界见 [Benchmark 使用说明](../../../benchmarks/README.md#human-likeness)。
 
+`human-export` 另导出六道私聊和六道群聊给真人和 AI 独立作答，`human-prepare` 负责盲配，`human-score` 将回复质量和能否辨认真人分开汇总；真人撰写者不参与评审自己的答案。
+
 ## 离线脚本与产物
 
 `scripts/snapshot_db.py` 创建包含 WAL 的一致备份，关闭连接后才原子发布，失败保留原备份；不能把源数据库当作目标。人格初始化、待处理迁移和关系回滚脚本在自身作用域关闭存储。运行服务创建者负责关闭监听端口，保存启动信息失败也会清理。

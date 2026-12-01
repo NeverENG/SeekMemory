@@ -146,5 +146,100 @@ class HumanLikenessBenchmarkTest(unittest.TestCase):
         self.assertFalse(rejected.exists())
 
 
+    def human_captures(self) -> tuple[dict, dict, str, str, str]:
+        self.run_stage("human-export", "--output-dir", str(self.root / "human-inputs"))
+        inputs = self.read("human-inputs/reply-inputs.json")
+        reference = self.read("human-inputs/human-capture-template.json")
+        ai = self.read("human-inputs/ai-capture-template.json")
+        self.assertEqual(reference["suite_digest"], inputs["suite_digest"])
+        self.assertEqual(ai["suite_digest"], inputs["suite_digest"])
+        self.assertEqual({scene: sum(case["scene"] == scene for case in inputs["cases"])
+                          for scene in ("private", "group")}, {"private": 6, "group": 6})
+        self.assertTrue(all("rubric" not in case for case in inputs["cases"]))
+        author_sheet = (self.root / "human-inputs/human-author.md").read_text(encoding="utf-8")
+        self.assertIn(inputs["author_brief"], author_sheet)
+        self.assertEqual(author_sheet.count("回复：________________"), 12)
+        private, missing = [item["id"] for item in inputs["cases"] if item["scene"] == "private"][:2]
+        group = next(item["id"] for item in inputs["cases"] if item["scene"] == "group")
+        # Stand-in inputs test bookkeeping, not human or model quality.
+        # 用测试替身检查计数，不产生真人或模型质量证据。
+        reference["author"] = "fixture-writer"
+        for case_id in (private, group, missing):
+            reference["answers"][case_id] = "采集格式测试内容。"
+        ai["label"] = "fixture-ai-run"
+        ai["controls"] = {"model": "fixture-model", "persona": "shared-brief", "sampling": {}}
+        for case_id in (private, group):
+            ai["answers"][case_id] = "另一条采集格式测试内容。"
+        return reference, ai, private, group, missing
+
+    def test_human_comparison_separates_preference_from_identification(self) -> None:
+        reference, ai, private, group, missing = self.human_captures()
+        output = self.root / "human-packet"
+        self.run_stage("human-prepare", "--human", str(self.write("reference.json", reference)),
+                       "--ai", str(self.write("ai.json", ai)), "--output-dir", str(output))
+        sheet = self.read("human-packet/review-sheet.json")
+        self.assertEqual([case["id"] for case in sheet["cases"]], [private, group])
+        self.assertIn("human_guess", sheet)
+        rendered = json.dumps(sheet, ensure_ascii=False) + (output / "review.md").read_text(encoding="utf-8")
+        for secret in (reference["author"], ai["label"], ai["controls"]["model"], "target_sides"):
+            self.assertNotIn(secret, rendered)
+        key = self.read("human-packet/review-key.json")
+        rating_args = []
+        for index in range(2):
+            ratings = self.read("human-packet/ratings-template.json")
+            ratings["reviewer"] = f"independent-reviewer-{index}"
+            for case_id in (private, group):
+                side = key["target_sides"][case_id]
+                other = "B" if side == "A" else "A"
+                ratings["votes"][case_id] = dict.fromkeys(sheet["axes"], "tie")
+                ratings["votes"][case_id]["naturalness"] = other if case_id == private else side
+                ratings["guesses"][case_id] = ((side if index == 0 else other) if case_id == private
+                                                 else ("unsure" if index == 0 else side))
+            rating_args += ["--ratings", str(self.write(f"human-votes-{index}.json", ratings))]
+        self.run_stage("human-score", "--key", str(output / "review-key.json"),
+                       "--output-dir", str(self.root / "human-score"), *rating_args)
+        report = self.read("human-score/human-result.json")
+        summary = report["summary"]
+        self.assertEqual(report["track"], "human_vs_ai")
+        self.assertEqual((summary["cases"], summary["paired"]), (12, 2))
+        self.assertEqual(summary["usable_replies"], {"baseline": 3, "target": 2})
+        self.assertEqual(summary["authorship"], {"human_chosen": 1, "ai_chosen": 2, "unsure": 1,
+                                                  "decided": 3, "ai_mistaken_rate": 2 / 3})
+        self.assertEqual(report["by_scene"]["private"]["axes"]["naturalness"]["baseline"], 1)
+        self.assertEqual(report["by_scene"]["group"]["axes"]["naturalness"]["target"], 1)
+        self.assertEqual(report["by_scene"]["group"]["authorship"]["unsure"], 1)
+        self.assertIsNone(next(case["authorship"] for case in report["cases"] if case["id"] == missing))
+        self.assertNotIn(reference["author"], json.dumps(report))
+
+    def test_human_source_and_reviewer_boundaries(self) -> None:
+        reference, ai, _, _, _ = self.human_captures()
+        original = self.write("reference.json", reference)
+        wrong = self.write("wrong-reference.json", {**reference, "method": "model-generated"})
+        output = self.root / "human-packet"
+        ai_path = self.write("ai.json", ai)
+        self.assertIn("independently human-written", self.reject_stage(
+            "human-prepare", "--human", str(wrong), "--ai", str(ai_path), "--output-dir", str(output)))
+        self.assertFalse(output.exists())
+        self.run_stage("human-prepare", "--human", str(original), "--ai", str(ai_path), "--output-dir", str(output))
+        ratings = self.read("human-packet/ratings-template.json")
+        ratings["reviewer"] = reference["author"].upper()
+        for axis_votes in ratings["votes"].values():
+            for axis in axis_votes:
+                axis_votes[axis] = "skip"
+        ratings["guesses"] = dict.fromkeys(ratings["guesses"], "unsure")
+        ratings_path = self.write("human-votes.json", ratings)
+        args = ("--key", str(output / "review-key.json"), "--ratings", str(ratings_path),
+                "--output-dir", str(self.root / "result"))
+        self.assertIn("cannot review their own replies", self.reject_stage("human-score", *args))
+        self.assertIn("format or suite digest", self.reject_stage("score", *args))
+        ratings["reviewer"] = "another-reviewer"
+        self.write("human-votes.json", ratings)
+        self.run_stage("human-score", *args)
+        report = self.read("result/human-result.json")
+        self.assertEqual(report["status"], "unmeasured")
+        self.assertEqual(report["summary"]["authorship"]["unsure"], 2)
+        self.assertIsNone(report["summary"]["authorship"]["ai_mistaken_rate"])
+
+
 if __name__ == "__main__":
     unittest.main()

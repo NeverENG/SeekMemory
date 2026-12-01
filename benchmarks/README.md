@@ -71,6 +71,24 @@ python -m benchmarks.human_likeness score --key .tmp/human-likeness/review-01/re
 
 The timing track replays the production attention boundary offline over 15 synthetic cases; `wait` means a deadline was scheduled, not that a message was sent. The reply track exports 18 common inputs, pairs captured visible replies from two runs with matching declared model, persona and sampling, and aggregates independent human votes without exposing the run labels. Missing replies, ties, split votes and skips are reported separately. Both tracks are observations, separate from memory retrieval, privacy acceptance and latency. The tool makes no network calls.
 
+### 真人 vs AI 试评 / Human reference
+
+这个对照沿用原题库中的 **6 道私聊和 6 道群聊**，用单独的题集摘要和报告，与新旧版本盲评分开。按以下步骤跑一轮：
+
+```bash
+python -m benchmarks.human_likeness human-export --output-dir .tmp/human-reference/inputs-01
+python -m benchmarks.human_likeness human-prepare --human human-capture.json --ai ai-capture.json --output-dir .tmp/human-reference/review-01
+python -m benchmarks.human_likeness human-score --key .tmp/human-reference/review-01/review-key.json --ratings reviewer-01.json --output-dir .tmp/human-reference/score-01
+```
+
+1. 把 `human-author.md` 给一位愿意参加的真人。请对方只看题面，独立写下一句；不看模型输出、不用 AI、不提供姓名或真实聊天。按题号收集到 `human-capture-template.json` 的副本，注明作者代号；未答填 `null`。文件中的来源声明不能代替组织者确认作者和撰写方式。
+2. 让被测回话路径使用 `reply-inputs.json` 的相同角色说明、场景、对话与可用背景。把实际可见回复填入 `ai-capture-template.json` 的副本，记录实际设置；不要把真人回复、评审判据或另一组输出给被测模型。两边都没见过对方的回复再配对，题目也不要用于调提示词后再当作独立验收集。
+3. 只把 `review.md` 和评分模板发给独立评审，真人写手不评自己的答案。先按三个维度选择偏好，再在 `guesses` 里选 A、B（哪条像真人所写）或 `unsure`（分不清）。用 `--ratings` 多次传入各人的评分；不要把分组文件给评审。模型输出和真人回复留本地。
+
+`human-result.json` 和 Markdown 把质量偏好、误认 AI 为真人、分不清以及缺配对分开。AI 误认率是「选了 AI」除以「明确选 A 或 B」，全选分不清时不计算；报告按私聊、群聊拆分。一个题只有一个真人参考，这是一轮同题盲评，不能当成长对话图灵测试或发布门槛。
+
+The human reference track selects six private and six group scenes from the frozen suite. A volunteer writes independently from the same inputs as the AI; the tool validates the declaration and file shape but cannot establish authorship. Independent reviewers first vote on quality and then choose the human reply or mark it undecidable. Preference, attribution, undecidable guesses and missing pairs remain separate; the attribution rate excludes undecidable guesses. Live model calls and recruitment stay outside the runner.
+
 ## Runtime load/soak
 
 ```bash
