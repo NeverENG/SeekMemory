@@ -152,7 +152,7 @@ ArtifactStore.commit 要求 expected_revision；commit_many 用于一组必须�
 
 `TreeArtifactStore` 和 `TreeCache` 是 TreeService 所需的窄接口，也集中声明在 `app/ports.py`，分别包含六个存储方法和三个缓存方法；实现由 `store/` 提供。它们不再由 core 声明或导出。缓存未命中不表示数据库中不存在，缓存 `put` 不负责落库；连接和缓存的生命周期由调用方管理。
 
-CheckpointManager 依赖调用方只传入最终上下文实际保留的 Artifact；自身不会判断内容是否真的注入。冷却期内的重复命中被忽略，其他命中累计到待提交状态，随后以 Artifact revision 和 StateEvent 一起提交。人格请求构造与草稿解析不负责证据选择、修订资格或落库；这些仍由调用服务负责。
+CheckpointManager 依赖调用方只传入最终上下文实际保留的 Artifact；自身不会判断内容是否真的注入。冷却期内的重复命中被忽略，其他命中累计到待提交状态，随后以 Artifact revision 和 StateEvent 一起提交，并把提交时刻写入 payload 的 `last_used`，供召回侧 30 分钟冷却窗口读取。人格请求构造与草稿解析不负责证据选择、修订资格或落库；这些仍由调用服务负责。
 
 ## 副作用归属
 
