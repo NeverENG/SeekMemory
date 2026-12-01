@@ -51,6 +51,10 @@ For capability-specific core checks, see [core verification entry points and evi
 
 Tests cannot establish real-model extraction quality by themselves. Host behavior also needs an AstrBot environment. Benchmarks measure different things from tests: fixed memory regression uses one evaluator and a frozen baseline to reject per-query regressions with nonzero status; the historical composite is not a gate, and BM25 has separate frozen acceptance checks. Character counts are not tokens or cost. Definitions and limits are in [benchmarks/README.md](../../../benchmarks/README.md).
 
+Run `python -m benchmarks.human_likeness timing --output-dir .tmp/human-likeness/timing-01` to replay conversational turn-taking decisions on frozen synthetic scenes. The separate blind review track compares externally captured replies under the same model, persona and sampling settings. Timing decisions, natural expression, social fit and continuity are reported separately; these are observations, not release gates. See the [benchmark instructions](../../../benchmarks/README.md#human-likeness) for capture and review commands and evidence limits.
+
+A separate human reference comparison exports six private and six group scenes with `human-export`, pairs independent human and AI replies with `human-prepare`, and reports quality preferences separately from authorship guesses with `human-score`. The reference writer does not rate their own replies.
+
 ## Offline scripts and artifacts
 
 `scripts/snapshot_db.py` creates a consistent backup including WAL, closes connections before atomic publication and preserves the old backup on failure; the source cannot be the destination. Persona bootstrap, pending migration and relationship rollback scripts close their own stores. The runtime-service creator closes its listener even if endpoint metadata cannot be saved.

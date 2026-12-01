@@ -49,6 +49,46 @@ python benchmarks/run.py --repo /path/to/exported-4e14e98 --revision <full-commi
 
 已有基线和运行输出目录拒绝覆盖。运行时性能只作环境相关描述。core 的验证对应表见[模块文档](../docs/zh/architecture/modules/core.md#core-verification)。
 
+## 像人评测 / Human-likeness
+
+`human_likeness` 使用 [v1 固定中文场景](data/human_likeness_v1.json)，分别测**什么时候接话**和**回复听起来怎么样**。两个结果分开报告，不和记忆命中、耗时或隐私验收合成一项。样本全部合成，首版用于发现问题，不设发布门槛。
+
+```bash
+python -m benchmarks.human_likeness timing --output-dir .tmp/human-likeness/timing-01
+python -m benchmarks.human_likeness export --output-dir .tmp/human-likeness/inputs-01
+```
+
+**接话时机**：在 15 个固定场景中依次回放消息，计分最后一条。`reply` 是立即接话；`wait` 是生产 `AgentRuntime` 留下了未来的等待期限；`quiet` 是当前既不回复也不安排等待。报告比较每条都回、不启用等待、固定 4 秒等待；4 秒是实验条件。这里只看运行时决策，不运行宿主、实际派发或模型，等待不表示后来一定发了消息。
+
+**文字盲评**：18 道固定场景覆盖日常、玩笑、情绪、记忆的自然使用、纠正和群聊。用 `reply-inputs.json` 分别跑基线和目标，只改本次被测项，并复制 `capture-template.json` 各保存一份。两个文件用不同 `label`（建议带版本或配置）和相同 `controls`（模型版本、人格版本、采样设置）；`answers` 按场景编号填写实际可见回复，没拿到可用回复显式填写 `null`。两组使用同样的最近对话和可见资料；比较召回方案时，由各自正常流程选择注入内容，不能把题目列出的可见事实直接当作召回结果。不把判分提示交给回复模型。
+
+```bash
+python -m benchmarks.human_likeness prepare --baseline baseline.json --target target.json --output-dir .tmp/human-likeness/review-01
+python -m benchmarks.human_likeness score --key .tmp/human-likeness/review-01/review-key.json --ratings reviewer-01.json --output-dir .tmp/human-likeness/score-01
+```
+
+只给评审分享 `review.md`（或 `review-sheet.json`）与 `ratings-template.json`，单独保管 `review-key.json`。每题的 A/B 位置打乱，按表达自然度、关系和语气是否合适、能否接住前文逐项选 A、B、`tie` 或 `skip`。用不同评审代号填写；`--ratings` 可重复传入多个评分文件。每题每项按非跳过票严格过半汇总；意见分裂、全部跳过及缺任一组回复分开统计。没有有效票就不报质量得分。评测入口不自动调用模型，也不能验证外部实际使用了声明的模型设置；请保留采集记录。每次输出使用新的目录，回复、盲评密钥和运行产物不入 Git。
+
+The timing track replays the production attention boundary offline over 15 synthetic cases; `wait` means a deadline was scheduled, not that a message was sent. The reply track exports 18 common inputs, pairs captured visible replies from two runs with matching declared model, persona and sampling, and aggregates independent human votes without exposing the run labels. Missing replies, ties, split votes and skips are reported separately. Both tracks are observations, separate from memory retrieval, privacy acceptance and latency. The tool makes no network calls.
+
+### 真人 vs AI 试评 / Human reference
+
+这个对照沿用原题库中的 **6 道私聊和 6 道群聊**，用单独的题集摘要和报告，与新旧版本盲评分开。按以下步骤跑一轮：
+
+```bash
+python -m benchmarks.human_likeness human-export --output-dir .tmp/human-reference/inputs-01
+python -m benchmarks.human_likeness human-prepare --human human-capture.json --ai ai-capture.json --output-dir .tmp/human-reference/review-01
+python -m benchmarks.human_likeness human-score --key .tmp/human-reference/review-01/review-key.json --ratings reviewer-01.json --output-dir .tmp/human-reference/score-01
+```
+
+1. 把 `human-author.md` 给一位愿意参加的真人。请对方只看题面，独立写下一句；不看模型输出、不用 AI、不提供姓名或真实聊天。按题号收集到 `human-capture-template.json` 的副本，注明作者代号；未答填 `null`。文件中的来源声明不能代替组织者确认作者和撰写方式。
+2. 让被测回话路径使用 `reply-inputs.json` 的相同角色说明、场景、对话与可用背景。把实际可见回复填入 `ai-capture-template.json` 的副本，记录实际设置；不要把真人回复、评审判据或另一组输出给被测模型。两边都没见过对方的回复再配对，题目也不要用于调提示词后再当作独立验收集。
+3. 只把 `review.md` 和评分模板发给独立评审，真人写手不评自己的答案。先按三个维度选择偏好，再在 `guesses` 里选 A、B（哪条像真人所写）或 `unsure`（分不清）。用 `--ratings` 多次传入各人的评分；不要把分组文件给评审。模型输出和真人回复留本地。
+
+`human-result.json` 和 Markdown 把质量偏好、误认 AI 为真人、分不清以及缺配对分开。AI 误认率是「选了 AI」除以「明确选 A 或 B」，全选分不清时不计算；报告按私聊、群聊拆分。一个题只有一个真人参考，这是一轮同题盲评，不能当成长对话图灵测试或发布门槛。
+
+The human reference track selects six private and six group scenes from the frozen suite. A volunteer writes independently from the same inputs as the AI; the tool validates the declaration and file shape but cannot establish authorship. Independent reviewers first vote on quality and then choose the human reply or mark it undecidable. Preference, attribution, undecidable guesses and missing pairs remain separate; the attribution rate excludes undecidable guesses. Live model calls and recruitment stay outside the runner.
+
 ## Runtime load/soak
 
 ```bash
