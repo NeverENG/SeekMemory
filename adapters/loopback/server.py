@@ -9,6 +9,7 @@ import hmac
 import json
 import os
 import secrets
+import signal
 import tempfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -131,9 +132,12 @@ def make_handler(service: MemoryService, token: str):
                 return {}
             raw = self.rfile.read_exact(length, seconds=BODY_SECONDS)
             try:
-                return json.loads(raw.decode("utf-8"))
+                parsed = json.loads(raw.decode("utf-8"))
             except (UnicodeError, json.JSONDecodeError) as exc:
                 raise IngressError(400, "invalid_json") from exc
+            if not isinstance(parsed, dict):
+                raise IngressError(400, "invalid_body")
+            return parsed
 
         def do_GET(self) -> None:  # noqa: N802
             self._route("GET")
@@ -159,10 +163,49 @@ def _publish_runtime(path: Path, metadata: dict[str, Any]) -> None:
             temporary.unlink(missing_ok=True)
 
 
+def _remove_published(path: Path, published: dict[str, Any] | None) -> None:
+    """Delete the discovery file only when it is still the one this process wrote.
+
+    只删除本进程发布的发现文件；另一个实例替换过它时保持原样。
+    """
+    if not published:
+        return
+    try:
+        current = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if (current.get("token") != published.get("token")
+            or current.get("port") != published.get("port")):
+        return
+    try:
+        path.unlink()
+    except OSError:
+        return
+
+
+def _install_sigterm() -> None:
+    """Route SIGTERM through the same cleanup path as Ctrl+C where the OS delivers it.
+
+    Windows terminates the process without running handlers; there the file is left
+    for the next start to replace, which the issue documents as an accepted difference.
+    """
+    if os.name != "posix" or not hasattr(signal, "SIGTERM"):
+        return
+
+    def _raise(_signum: int, _frame: object) -> None:
+        raise KeyboardInterrupt
+
+    try:
+        signal.signal(signal.SIGTERM, _raise)
+    except (ValueError, OSError):
+        return
+
+
 def serve(data_dir: Path, *, port: int = 0, token: str = "",
           config: dict[str, Any] | None = None, quiet: bool = False) -> None:
-    """Bind loopback, publish compatible discovery metadata and close owned resources."""
+    """Bind loopback, publish discovery metadata and remove it again on exit."""
     service = MemoryService(data_dir, config, quiet=quiet)
+    published: dict[str, Any] | None = None
     try:
         credential = token or secrets.token_urlsafe(24)
         server = HTTPServer(("127.0.0.1", port), make_handler(service, credential))
@@ -170,13 +213,16 @@ def serve(data_dir: Path, *, port: int = 0, token: str = "",
             runtime = {"port": server.server_address[1], "token": credential,
                        "host_contract": HOST_CONTRACT}
             _publish_runtime(data_dir / "runtime.json", runtime)
+            published = runtime
             print(f"memory kernel listening on 127.0.0.1:{server.server_address[1]}", flush=True)
             print(f"runtime file: {data_dir / 'runtime.json'}", flush=True)
+            _install_sigterm()
             try:
                 server.serve_forever()
             except KeyboardInterrupt:
                 pass
         finally:
             server.server_close()
+            _remove_published(data_dir / "runtime.json", published)
     finally:
         service.store.close()

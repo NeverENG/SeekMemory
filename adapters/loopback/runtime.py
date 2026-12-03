@@ -31,6 +31,25 @@ from .runtime_ingress import RuntimeIngress
 
 HOST_CONTRACT = 1
 
+_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _read_app_version() -> str:
+    """Read the product version from metadata.yaml without a YAML runtime dependency."""
+    try:
+        text = (_ROOT / "metadata.yaml").read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    for line in text.splitlines():
+        key, _, value = line.partition(":")
+        if key.strip() == "version":
+            return value.strip().strip("'\"")
+    return ""
+
+
+# Plugin releases bump metadata.yaml; a second hard-coded constant would drift from it.
+APP_VERSION = _read_app_version()
+
 
 def jsonable(value: Any) -> Any:
     """Project enums and dataclasses into JSON-compatible structures."""
@@ -146,12 +165,23 @@ class MemoryService:
 
     # ---------- 端点 ----------
     def healthz(self) -> tuple[int, dict]:
+        """Report this process's identity and its effective runtime gate.
+
+        `version`/`app_version` are the product version; protocol versions stay in
+        `host_contract` and `runtime_contract`. `ready` exists so hosts can tell
+        "starting" from "serving" without guessing from uptime.
+        """
+        version = APP_VERSION or "unknown"
         return 200, {
             "ok": True,
-            "version": "0.1.0",
+            "version": version,
+            "app_version": version,
+            "pid": os.getpid(),
+            "ready": True,
+            "started_at": STARTED_AT,
             "host_contract": HOST_CONTRACT,
             "runtime_contract": 1,
-            "runtime_gate_enabled": False,
+            "runtime_gate_enabled": bool(self.config.get("runtime_gate_enabled", False)),
             "uptime_s": round(time.time() - STARTED_AT),
         }
 
@@ -289,6 +319,7 @@ class MemoryService:
                 **self.persona_evolution.diagnostics(),
             },
             "ledger_valid": bool(self.status_service.ledger_valid()),
+            "runtime_ingress": {"ignored_fields": dict(self.runtime_ingress.ignored_fields)},
             "uptime_s": round(time.time() - STARTED_AT),
         }
 
