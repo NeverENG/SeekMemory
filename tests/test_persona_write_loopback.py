@@ -79,7 +79,7 @@ class PersonaWriteLoopbackTest(unittest.TestCase):
             finally:
                 self.stop_kernel(process)
 
-            (data / "runtime.json").unlink()
+            (data / "runtime.json").unlink(missing_ok=True)
             process = self.start_kernel(data, config_file)
             try:
                 persisted = self.request(data, "/persona?subject_key=test:owner")
