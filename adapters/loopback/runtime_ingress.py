@@ -31,8 +31,19 @@ def _event_at(value: float) -> str:
         return ""
 
 
+_INPUT_FIELDS = frozenset({
+    "session_id", "text", "speaker_id", "scene", "conversation_id", "thread_id",
+    "self_id", "role", "event_id", "kind", "private", "mentioned", "question",
+    "addressed", "reply_to_me", "event_time", "received_at", "unread_count", "unread_seq",
+})
+
+
 def _valid_input(facts: dict) -> bool:
-    """Validate wire facts before the irreversible Source capture / 写入 Source 前校验入站事实。"""
+    """Validate wire facts before the irreversible Source capture / 写入 Source 前校验入站事实.
+
+    Unknown keys are ignored rather than rejected: a newer host may always add a field,
+    and failing the whole capture would lose the evidence. They are counted separately.
+    """
     strings = {"session_id", "text", "speaker_id", "scene", "conversation_id", "thread_id",
                "self_id", "role", "event_id", "kind"}
     flags = {"private", "mentioned", "question", "addressed", "reply_to_me"}
@@ -55,9 +66,34 @@ def _valid_input(facts: dict) -> bool:
         elif key in cursors:
             if type(value) is not int or value < 0:
                 return False
-        else:
-            return False
+        # Any other key is additive host metadata; see the docstring above.
     return True
+
+
+def _delivery_fields(body: dict) -> tuple[int, tuple[str, ...], int | None] | None:
+    """Validate optional delivery fields before they reach runtime state.
+
+    Returns ``None`` when a field has the wrong type; the caller maps that to a 400
+    instead of letting a conversion error surface as an internal 500.
+    """
+    raw_chars = body.get("response_chars")
+    if raw_chars is None:
+        response_chars = 0
+    elif type(raw_chars) is int and raw_chars >= 0:
+        response_chars = raw_chars
+    else:
+        return None
+    raw_calls = body.get("tool_calls")
+    if raw_calls is None:
+        tool_calls: tuple[str, ...] = ()
+    elif isinstance(raw_calls, (list, tuple)) and all(isinstance(item, str) for item in raw_calls):
+        tool_calls = tuple(raw_calls)
+    else:
+        return None
+    seq = body.get("read_through_seq")
+    if seq is not None and (type(seq) is not int or seq < 0):
+        return None
+    return response_chars, tool_calls, seq
 
 
 class RuntimeIngress:
@@ -71,8 +107,17 @@ class RuntimeIngress:
         self.owner = owner
         self.capture = capture
         self.recall = recall
+        # Fields a newer host sent that this kernel does not know; exposed by /status.
+        self.ignored_fields: dict[str, int] = {}
         # The live memory store remains authoritative; runtime decision state is process-local.
         self.runtime = AgentRuntime(InMemoryStateStore(), clock=time.time)
+
+    def _accept_unknown(self, facts: dict) -> dict:
+        """Drop additive host fields instead of failing the whole capture."""
+        for key in facts:
+            if key not in _INPUT_FIELDS:
+                self.ignored_fields[key] = self.ignored_fields.get(key, 0) + 1
+        return {key: value for key, value in facts.items() if key in _INPUT_FIELDS}
 
     def _allowed(self, body: dict) -> bool:
         return not body.get("subject_key") or str(body["subject_key"]) == self.owner
@@ -90,6 +135,9 @@ class RuntimeIngress:
         if kind == "accept_user":
             try:
                 facts = body.get("input")
+                if not isinstance(facts, dict):
+                    return 400, {"error": "invalid_runtime_input"}
+                facts = self._accept_unknown(facts)
                 if not _valid_input(facts):
                     return 400, {"error": "invalid_runtime_input"}
                 event = HostGateway.project(HostRequest(**facts))
@@ -134,15 +182,19 @@ class RuntimeIngress:
                 "assistant_source_id": saved["source_id"], "response_chars": len(text),
             }
         if kind == "record_delivery":
+            reply = _delivery_fields(body)
+            if reply is None:
+                return 400, {"error": "invalid_runtime_reply"}
+            response_chars, tool_calls, read_through_seq = reply
             self.runtime.record_delivery(
                 run_id=str(body.get("run_id") or ""), session_id=str(body.get("session_id") or ""),
                 decision=str(body.get("decision") or "reply"),
                 reason=str(body.get("reason") or "delivered"),
-                response_chars=int(body.get("response_chars") or 0),
-                tool_calls=tuple(body.get("tool_calls") or ()),
+                response_chars=response_chars,
+                tool_calls=tool_calls,
                 user_source_id=str(body.get("user_source_id") or ""),
                 assistant_source_id=str(body.get("assistant_source_id") or ""),
-                read_through_seq=body.get("read_through_seq"), now=time.time(),
+                read_through_seq=read_through_seq, now=time.time(),
             )
             return 200, {"accepted": True}
         if kind == "record_error":
@@ -155,7 +207,9 @@ class RuntimeIngress:
             )
             return 200, {"accepted": True}
         if kind == "action_result":
-            return 200, {"accepted": True}
+            # No action ledger is wired into this process. Acknowledging would claim an
+            # audit record that does not exist, so report the gap explicitly instead.
+            return 501, {"error": "not_implemented"}
         return 400, {"error": "unsupported_event"}
 
     def context(self, body: dict) -> tuple[int, dict]:

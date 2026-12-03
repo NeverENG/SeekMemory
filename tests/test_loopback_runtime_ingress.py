@@ -73,7 +73,7 @@ class LiveRuntimeIngressTest(unittest.TestCase):
                          self._source(self.legacy, old_reply["source_id"]))
         self.assertEqual(len(self.live.buffer.items), 2)
 
-    def test_subject_and_malformed_input_fail_without_writing(self) -> None:
+    def test_subject_isolation_and_additive_fields(self) -> None:
         request = self._user()
         request["subject_key"] = "intruder"
         self.assertEqual(self.live.runtime_event(request), (403, {"error": "subject_mismatch"}))
@@ -82,8 +82,26 @@ class LiveRuntimeIngressTest(unittest.TestCase):
         }), (403, {"error": "subject_mismatch"}))
         request["subject_key"] = "owner"
         request["input"]["host_object"] = {}
-        self.assertEqual(self.live.runtime_event(request)[0], 400)
-        self.assertEqual(self.live.buffer.items, [])
+        status, accepted = self.live.runtime_event(request)
+        self.assertEqual(status, 200)
+        self.assertTrue(accepted["source_id"])
+        self.assertEqual(self.live.runtime_ingress.ignored_fields, {"host_object": 1})
+        self.assertEqual(len(self.live.buffer.items), 1)
+
+    def test_malformed_delivery_fields_are_client_errors(self) -> None:
+        for extra in ({"response_chars": "abc"}, {"response_chars": -1},
+                      {"response_chars": True}, {"tool_calls": "abc"},
+                      {"tool_calls": [1]}, {"read_through_seq": "1"}):
+            with self.subTest(extra=extra):
+                self.assertEqual(self.live.runtime_event({
+                    "kind": "record_delivery", "session_id": "conv", "run_id": "r", **extra,
+                }), (400, {"error": "invalid_runtime_reply"}))
+
+    def test_action_result_is_not_silently_accepted(self) -> None:
+        self.assertEqual(self.live.runtime_event({
+            "kind": "action_result", "action_id": "a1", "run_id": "r",
+            "session_id": "conv", "result": {"ok": True, "reason": ""},
+        }), (501, {"error": "not_implemented"}))
 
     def test_invalid_runtime_facts_are_rejected_before_capture(self) -> None:
         # A malformed host event must not leave evidence behind if runtime observation fails.
