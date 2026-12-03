@@ -319,6 +319,7 @@ class MemoryService:
                 **self.persona_evolution.diagnostics(),
             },
             "ledger_valid": bool(self.status_service.ledger_valid()),
+            "runtime_ingress": {"ignored_fields": dict(self.runtime_ingress.ignored_fields)},
             "uptime_s": round(time.time() - STARTED_AT),
         }
 
