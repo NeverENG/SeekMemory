@@ -51,6 +51,14 @@ AstrBot 最低声明版本 v4.24.1 的标准非流式流水线在 `ResultDecorat
 
 回环 HTTP 入站由 `adapters/loopback/server.py` 和 `bounded_io.py` 处理，保留本机绑定与 Bearer 校验；request/event ID 只用于关联或去重，不是鉴权凭据。对已认证的 POST，要求单个有效 `Content-Length`，不接受分块传输；按编码后的 JSON 请求体字节数限制 `/extract/commit` 为 8 MiB，其他 POST 为 4 MiB。接收请求头总期限为 2 秒、请求体总读取期限为 5 秒：缺少长度返回 411，非法长度/JSON 或提前断流返回 400，超限返回 413，读取超时返回 408；错误不回显正文或令牌，未读完的连接关闭。未认证请求仍先返回 401；无数据格式或公开配置变更。合法请求超过上限会被拒绝，宿主必须按既有失败路径处理而不是静默当作已保存。服务仍串行执行记忆操作，限时防止永久阻塞，不保证半截请求期间后续请求立即得到服务。
 
+健康检查与生命周期：`/healthz` 的 `app_version` 读取 `metadata.yaml`，`runtime_gate_enabled` 反映本次启动的生效配置，并附 `pid`、`ready`、`started_at`；`version` 保留为产品版本，协议版本仍由 `host_contract` 与 `runtime_contract` 表达。正常退出（Ctrl+C 及 POSIX 上的 SIGTERM）会删除本次进程发布的 `runtime.json`，且仅当文件仍是本进程写入的端口与令牌；Windows 不投递 SIGTERM 处理器，该文件保留到下一次启动覆盖。
+
+回环契约与主体自证：`adapters/loopback/contract.py` 是运行时的唯一契约来源（版本、能力列表与路由表），同目录 `contract.json` 是给客户端与文档的镜像，测试保证两者一致；`/healthz` 返回 `contract`（`version`/`min`/`max`）、`capabilities` 与 `subject_fingerprint`（`sha256(owner_umo)` 前 12 位，不可逆）。客户端可据此做区间协商，并用错误的 subject 自检，发现“字段写错却仍返回 200”的对齐失误。DSH 客户端目前仍以 `host_contract` 相等作为回退，区间协商与类型生成留待后续。
+
+网关执行模型：HTTP 处理线程只做鉴权、限额、解析与入队；记忆服务由单一 worker 线程持有，SQLite 连接与 Cache 因此保持单线程归属。`/healthz`、`/status` 不进入业务队列：`/healthz` 由内存中的启动信息与计数直接应答，`/status` 返回 worker 最近一次刷新的快照（可能略滞后于最后一次写入）。业务队列有界（默认 8，可用启动配置 `gateway_queue_size` 调整），满时返回 `429 queue_full` 并带 `Retry-After`；等待超过 30 秒返回 `503 job_timeout`。每个响应带 `x-request-id`（调用方提供合法值时回显，否则生成），`/healthz` 暴露请求计数、状态码分布、队列深度与最慢耗时；访问日志只记录路由、状态码、耗时与请求 ID，不含正文、令牌或会话标识。这不是多进程或多实例保证，也不提供跨重启队列。
+
+运行时事件边界：`accept_user` 忽略未知字段并计入 `/status` 的 `runtime_ingress.ignored_fields`，不再整条拒绝；非对象 JSON 返回 `400 invalid_body`；`record_delivery` 的字段类型错误返回 `400 invalid_runtime_reply`，不再落到 500；`action_result` 因未接入动作账本明确返回 `501 not_implemented`。所有错误体为 `{"error": "<code>"}`，不含正文或令牌。
+
 入站信任边界比 HostGateway 窄：回环监听器只核实本次启动的 Bearer 令牌，不证明远程身份；宿主适配器（进程内 AstrBot 与独立的 DSH 客户端）负责把已核实的平台身份映射为宿主事实。`HostGateway.project()` 仅把宿主事实映射为 RuntimeInput；会话 ID、`subject_key`、消息 ID 或事件 ID 都不能替代令牌，也不能证明调用方身份。体积与接收时限归回环 HTTP 适配器；提示词信任归 #165，披露归 RecallService，调度归 AgentRuntime。已认证的异常本机调用方仍可能占用单线程服务直至有界的接收期限；该期限不约束业务执行。
 
 4／8 MiB 是试行传输限额，不是实测生产流量分位数。按实际 DSH `KernelClient` 的 JSON 序列化计算的字节样例（合成内容，**不是生产流量**）：2.5 万汉字 `/capture` 为 75,077 字节，140 万汉字为 4,200,103 字节，超过 4 MiB 限额；20 万空格 `/extract/commit` 为 200,050 字节，1900 汉字 `/persona` 为 5,744 字节。宣称试行限额适用于生产前，还需以仅含路由级字节数和耗时、**不含正文／令牌／身份编号**的方式测量真实宿主请求分布及慢请求频率。真实监听器的 DSH 契约测试确认：被拒绝的捕获不被当成已保存、不进入抽取队列，后续正常消息仍成功；未读取的上传被提前关闭时，DSH 客户端可能收到 HTTP 413，也可能收到连接重置（`kernel_down`），宿主不能假定一定能看到 413；这不证明生产兼容，也不覆盖独立验证服务。
@@ -63,7 +71,7 @@ DSH 的 RuntimeBridge 复用 KernelClient 的本机认证连接。服务在 heal
 
 subject_key 表示稳定记忆归属，session_id 表示本轮运行会话，二者不混用。pre-step 只在消息 ID 匹配时使用对应的 Source 回执与事件时间；服务的 runtime_gate_enabled 明确开启后，才把其 RunDecision 映射为宿主放行或拒绝，不实现第二套注意力策略。
 
-DSH 当前只在 `session/event` 异步捕获用户与助手消息，并在 `agent/pre-step` 修改模型前决策；这两个位置不能阻止模型运行后已准备交付的旧回复。现有 `runtime_contract=1` 无跨进程 run handle/发送前有效性检查，loopback 健康检查始终报告 `runtime_gate_enabled=false`；因此尚未提供 DSH 普通回复的旧消息抑制。若需跨进程控制，须另行审定宿主可控的最终发送入口、lane 身份及线协议/回退语义，不能把捕获成功当作发送取消。
+DSH 当前只在 `session/event` 异步捕获用户与助手消息，并在 `agent/pre-step` 修改模型前决策；这两个位置不能阻止模型运行后已准备交付的旧回复。现有 `runtime_contract=1` 无跨进程 run handle/发送前有效性检查，loopback 健康检查报告本次启动的生效门控（生产组装仍默认关闭）；因此尚未提供 DSH 普通回复的旧消息抑制。若需跨进程控制，须另行审定宿主可控的最终发送入口、lane 身份及线协议/回退语义，不能把捕获成功当作发送取消。
 
 旧服务或不支持此运行时协议的服务沿用 capture/recall。运行时写请求一旦发出，即使失败或超时，也不再补发 legacy capture，避免重复保存。普通 assistant/message 只映射为 record_reply，没有发送完成证明时不调用 record_delivery。桥接器不新增模型循环、调度器、主动发送或工具执行能力；真实 `scripts/serve.py` 现支持 runtime 接收与上下文，但 `runtime_gate_enabled=false`，会话决策仅保存在进程内，重启不承诺恢复。运行时上下文仍复用 RecallService 的披露及预算，DSH 传入显式 `budget_chars` 和 `k`；宿主不能从错误主体读取或写入。`/runtime/context` 与旧 `/recall` 只接受布尔型的显式 `private`，错误类型在披露前返回 400；字段缺失仍分别默认非私聊与私聊，不改变原有兼容行为。
 
