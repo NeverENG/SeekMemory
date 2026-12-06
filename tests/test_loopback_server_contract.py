@@ -10,7 +10,7 @@ import sys
 import tempfile
 import time
 import unittest
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
@@ -20,6 +20,26 @@ from adapters.loopback import server
 from adapters.loopback.runtime import MemoryService
 
 ROOT = Path(__file__).resolve().parents[1]
+TOKEN = "test-only-token"
+
+
+def _request(base: str, path: str, *, method: str = "GET", body: object = None,
+             authorized: bool = True) -> tuple[int, dict | None]:
+    """Call one loopback route and return its status with the decoded JSON body."""
+    headers = {"authorization": f"Bearer {TOKEN}"} if authorized else {}
+    data = None
+    if body is not None:
+        headers["content-type"] = "application/json"
+        data = json.dumps(body).encode()
+    request = Request(base + path, data=data, method=method, headers=headers)
+    opener = build_opener(ProxyHandler({}))
+    try:
+        response = opener.open(request, timeout=3)
+    except HTTPError as exc:
+        response = exc
+    with response:
+        raw = response.read()
+        return response.status, json.loads(raw) if raw else None
 
 
 class LoopbackServerContractTest(unittest.TestCase):
@@ -123,7 +143,7 @@ class LoopbackServerContractTest(unittest.TestCase):
             self.assertEqual(request("/extract/plan")[0], 204)
             code, failure = request("/capture", method="POST", body=["sensitive"],
                                     authorized=True)
-            self.assertEqual((code, failure), (500, {"error": "internal_error"}))
+            self.assertEqual((code, failure), (400, {"error": "invalid_body"}))
 
     def test_listener_creation_failure_closes_store(self) -> None:
         fake = Mock()
@@ -146,6 +166,111 @@ class LoopbackServerContractTest(unittest.TestCase):
         listener.server_close.assert_called_once()
         listener.serve_forever.assert_not_called()
         service.store.close.assert_called_once()
+
+    @contextmanager
+    def _running_server(self, config: dict | None = None):
+        """Start the real CLI and yield (base_url, runtime.json path)."""
+        with tempfile.TemporaryDirectory() as tmp, ExitStack() as cleanup:
+            data_dir = Path(tmp) / "data"
+            args = [sys.executable, "-B", "scripts/serve.py", "--data-dir", str(data_dir),
+                    "--port", "0", "--token", TOKEN, "--quiet"]
+            if config is not None:
+                config_path = Path(tmp) / "config.json"
+                config_path.write_text(json.dumps(config), encoding="utf-8")
+                args += ["--config", str(config_path)]
+            process = subprocess.Popen(args, cwd=ROOT, stdout=subprocess.PIPE,
+                                       stderr=subprocess.PIPE, text=True)
+            cleanup.callback(self._stop, process)
+            runtime_file = data_dir / "runtime.json"
+            for _ in range(100):
+                if runtime_file.exists():
+                    break
+                if process.poll() is not None:
+                    stdout, stderr = process.communicate()
+                    self.fail(f"loopback exited early: {stdout}\n{stderr}")
+                time.sleep(0.05)
+            self.assertTrue(runtime_file.exists(), "loopback did not publish runtime metadata")
+            runtime = json.loads(runtime_file.read_text(encoding="utf-8"))
+            yield f"http://127.0.0.1:{runtime['port']}", runtime_file
+
+    @staticmethod
+    def _metadata_version() -> str:
+        text = (ROOT / "metadata.yaml").read_text(encoding="utf-8")
+        for line in text.splitlines():
+            key, _, value = line.partition(":")
+            if key.strip() == "version":
+                return value.strip().strip("'\"")
+        return ""
+
+    def test_healthz_reports_effective_config_and_version(self) -> None:
+        with self._running_server({"runtime_gate_enabled": True}) as (base, _file):
+            code, health = _request(base, "/healthz", authorized=False)
+            self.assertEqual(code, 200)
+            self.assertIs(health["runtime_gate_enabled"], True)
+            self.assertEqual(health["app_version"], self._metadata_version())
+            self.assertTrue(health["ready"])
+            self.assertEqual(health["host_contract"], 1)
+
+    def test_unknown_runtime_field_is_ignored_and_counted(self) -> None:
+        with self._running_server() as (base, _file):
+            code, receipt = _request(base, "/runtime/events", method="POST", body={
+                "kind": "accept_user",
+                "input": {"session_id": "s1", "text": "hello", "future_field": "x"},
+            })
+            self.assertEqual(code, 200)
+            self.assertTrue(receipt["source_id"])
+            _code, status = _request(base, "/status")
+            self.assertEqual(status["runtime_ingress"]["ignored_fields"], {"future_field": 1})
+
+    def test_malformed_delivery_is_a_client_error(self) -> None:
+        with self._running_server() as (base, _file):
+            self.assertEqual(_request(base, "/runtime/events", method="POST", body={
+                "kind": "record_delivery", "session_id": "s", "run_id": "r",
+                "response_chars": "abc",
+            }), (400, {"error": "invalid_runtime_reply"}))
+
+    def test_action_result_is_explicitly_unsupported(self) -> None:
+        with self._running_server() as (base, _file):
+            self.assertEqual(_request(base, "/runtime/events", method="POST", body={
+                "kind": "action_result", "action_id": "a", "run_id": "r",
+                "session_id": "s", "result": {"ok": True, "reason": ""},
+            }), (501, {"error": "not_implemented"}))
+
+    def test_remove_published_deletes_only_its_own_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "runtime.json"
+            published = {"port": 1, "token": "a"}
+            path.write_text(json.dumps({"port": 2, "token": "a"}), encoding="utf-8")
+            server._remove_published(path, published)
+            self.assertTrue(path.exists(), "another instance's metadata must survive")
+            path.write_text(json.dumps(published), encoding="utf-8")
+            server._remove_published(path, published)
+            self.assertFalse(path.exists())
+            server._remove_published(path, published)
+
+    @unittest.skipUnless(os.name == "posix", "SIGTERM cleanup is POSIX-only")
+    def test_runtime_file_removed_on_shutdown(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp) / "data"
+            process = subprocess.Popen(
+                [sys.executable, "-B", "scripts/serve.py", "--data-dir", str(data_dir),
+                 "--port", "0", "--token", TOKEN, "--quiet"],
+                cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            )
+            runtime_file = data_dir / "runtime.json"
+            for _ in range(100):
+                if runtime_file.exists():
+                    break
+                time.sleep(0.05)
+            self.assertTrue(runtime_file.exists())
+            try:
+                process.terminate()
+                process.communicate(timeout=6)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.communicate()
+            self.assertFalse(runtime_file.exists(), "runtime.json outlived the kernel")
 
     @staticmethod
     def _stop(process: subprocess.Popen[str]) -> None:
