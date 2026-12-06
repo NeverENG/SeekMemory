@@ -145,27 +145,29 @@ class LoopbackServerContractTest(unittest.TestCase):
                                     authorized=True)
             self.assertEqual((code, failure), (400, {"error": "invalid_body"}))
 
-    def test_listener_creation_failure_closes_store(self) -> None:
-        fake = Mock()
-        with patch.object(server, "MemoryService", return_value=fake), patch.object(
-            server, "HTTPServer", side_effect=OSError("bind failed")
+    def test_listener_creation_failure_closes_worker(self) -> None:
+        worker = Mock()
+        worker.max_queue = 1
+        with patch.object(server, "ServiceWorker", return_value=worker), patch.object(
+            server, "ThreadingHTTPServer", side_effect=OSError("bind failed")
         ):
             with self.assertRaises(OSError):
                 server.serve(Path("/unused"))
-        fake.store.close.assert_called_once()
+        worker.shutdown.assert_called_once()
 
-    def test_metadata_publication_failure_closes_listener_and_store(self) -> None:
-        service = Mock()
+    def test_metadata_publication_failure_closes_listener_and_worker(self) -> None:
+        worker = Mock()
+        worker.max_queue = 1
         listener = Mock()
         listener.server_address = ("127.0.0.1", 0)
-        with patch.object(server, "MemoryService", return_value=service), patch.object(
-            server, "HTTPServer", return_value=listener,
+        with patch.object(server, "ServiceWorker", return_value=worker), patch.object(
+            server, "ThreadingHTTPServer", return_value=listener,
         ), patch.object(server, "_publish_runtime", side_effect=OSError("disk unavailable")):
             with self.assertRaises(OSError):
                 server.serve(Path("/unused"))
         listener.server_close.assert_called_once()
         listener.serve_forever.assert_not_called()
-        service.store.close.assert_called_once()
+        worker.shutdown.assert_called_once()
 
     @contextmanager
     def _running_server(self, config: dict | None = None):
