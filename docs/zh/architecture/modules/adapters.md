@@ -53,6 +53,8 @@ AstrBot 最低声明版本 v4.24.1 的标准非流式流水线在 `ResultDecorat
 
 健康检查与生命周期：`/healthz` 的 `app_version` 读取 `metadata.yaml`，`runtime_gate_enabled` 反映本次启动的生效配置，并附 `pid`、`ready`、`started_at`；`version` 保留为产品版本，协议版本仍由 `host_contract` 与 `runtime_contract` 表达。正常退出（Ctrl+C 及 POSIX 上的 SIGTERM）会删除本次进程发布的 `runtime.json`，且仅当文件仍是本进程写入的端口与令牌；Windows 不投递 SIGTERM 处理器，该文件保留到下一次启动覆盖。
 
+回环契约与主体自证：`adapters/loopback/contract.py` 是运行时的唯一契约来源（版本、能力列表与路由表），同目录 `contract.json` 是给客户端与文档的镜像，测试保证两者一致；`/healthz` 返回 `contract`（`version`/`min`/`max`）、`capabilities` 与 `subject_fingerprint`（`sha256(owner_umo)` 前 12 位，不可逆）。客户端可据此做区间协商，并用错误的 subject 自检，发现“字段写错却仍返回 200”的对齐失误。DSH 客户端目前仍以 `host_contract` 相等作为回退，区间协商与类型生成留待后续。
+
 网关执行模型：HTTP 处理线程只做鉴权、限额、解析与入队；记忆服务由单一 worker 线程持有，SQLite 连接与 Cache 因此保持单线程归属。`/healthz`、`/status` 不进入业务队列：`/healthz` 由内存中的启动信息与计数直接应答，`/status` 返回 worker 最近一次刷新的快照（可能略滞后于最后一次写入）。业务队列有界（默认 8，可用启动配置 `gateway_queue_size` 调整），满时返回 `429 queue_full` 并带 `Retry-After`；等待超过 30 秒返回 `503 job_timeout`。每个响应带 `x-request-id`（调用方提供合法值时回显，否则生成），`/healthz` 暴露请求计数、状态码分布、队列深度与最慢耗时；访问日志只记录路由、状态码、耗时与请求 ID，不含正文、令牌或会话标识。这不是多进程或多实例保证，也不提供跨重启队列。
 
 运行时事件边界：`accept_user` 忽略未知字段并计入 `/status` 的 `runtime_ingress.ignored_fields`，不再整条拒绝；非对象 JSON 返回 `400 invalid_body`；`record_delivery` 的字段类型错误返回 `400 invalid_runtime_reply`，不再落到 500；`action_result` 因未接入动作账本明确返回 `501 not_implemented`。所有错误体为 `{"error": "<code>"}`，不含正文或令牌。

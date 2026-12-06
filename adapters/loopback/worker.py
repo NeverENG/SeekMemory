@@ -46,6 +46,7 @@ class ServiceWorker:
         self._thread = threading.Thread(target=self._run, name="seekmemory-worker", daemon=True)
         self._lock = threading.Lock()
         self._status: dict | None = None
+        self._fingerprint = ""
         self._stopped = False
 
     # ---------- lifecycle ----------
@@ -82,6 +83,10 @@ class ServiceWorker:
     def depth(self) -> int:
         return self._queue.qsize()
 
+    def fingerprint(self) -> str:
+        """Short, non-reversible subject fingerprint advertised by /healthz."""
+        return self._fingerprint
+
     def status_snapshot(self) -> dict | None:
         with self._lock:
             return None if self._status is None else dict(self._status)
@@ -110,6 +115,10 @@ class ServiceWorker:
             return
         try:
             self._remember(service)
+            try:
+                self._fingerprint = service.subject_fingerprint()
+            except Exception:  # A missing fingerprint must not block startup.
+                self._fingerprint = ""
             self._ready.set()
             while True:
                 item = self._queue.get()

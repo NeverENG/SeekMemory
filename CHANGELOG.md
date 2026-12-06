@@ -5,6 +5,7 @@
 ### 中文
 - 网关：回环内核 `/healthz` 改为报告真实产品版本与本次启动的生效 `runtime_gate_enabled`，附 `pid`/`ready`/`started_at`；正常退出（含 POSIX SIGTERM）删除本次进程发布的 `runtime.json`，仅当文件仍是本进程写入的端口与令牌。不改变存储格式、公开配置或端点路径。
 - 网关：运行时事件忽略未知字段并计入 `/status` 的 `runtime_ingress.ignored_fields`，`record_delivery` 字段类型错误返回 400、`action_result` 明确返回 501，非对象 JSON 返回 `400 invalid_body`。不改变存储格式、公开配置或端点路径。
+- 网关：新增回环契约模块与 `contract.json` 镜像（版本、能力、路由），`/healthz` 暴露 `contract`、`capabilities` 与 `subject_fingerprint`（owner 的 SHA-256 前 12 位）。客户端可据此做区间协商与主体自检；不改变存储格式、公开配置或既有字段。
 - 网关：回环入口改为「处理线程入队 + 单一 worker 持有记忆服务」，SQLite/Cache 保持单线程归属；业务队列有界，满时返回 429 并带 `Retry-After`，等待超时返回 503；`/healthz`、`/status` 不排队（status 来自 worker 快照）；响应带 `x-request-id`，healthz 暴露请求计数、状态码分布、队列深度与最慢耗时，访问日志不含正文。新增 `gateway_queue_size` 启动配置，插件公开配置不变。
 - 新增按时间重放的大规模记忆评测：原话组可独立运行，或与本机 Qwen 向量检索对照；也可显式运行夜间整理后的生产路径。各组用冻结题库评送入上下文的证据，报告通过率及无效上下文占比。其他评测、生产配置和存储格式不变。
 - #186：显式同时启用前台准入与同 lane 运行控制的 RuntimeWorker，可在模型完成、发送开始前响应让位请求，恢复后复查旧 run，失效回复不发送；排队取消不释放其他任务的前台。模型/发送在途不让位，未启用运行控制与生产宿主路径不变；不改存储格式或公开配置。
@@ -23,6 +24,7 @@
 - #233：新增离线只读的纠错影响图检查，有界比对当前血缘与原始树边，核对当前版本证据，明确报告多父路径及不一致、证据缺失、跨主体、环和截断；不推断应如何修订，也不接入生产 Dream。仅查询既有字段，不改已存数据格式、边或公开配置。
 
 ### English
+- Gateway: add a loopback contract module and a `contract.json` mirror (version, capabilities, routes); `/healthz` now exposes `contract`, `capabilities` and `subject_fingerprint` (first 12 hex of the owner's SHA-256). Clients can negotiate a range and self-check the subject; stored formats, public configuration and existing fields are unchanged.
 - Gateway: the loopback entry now enqueues requests for one worker thread that owns the memory service, keeping SQLite/Cache single-thread ownership. The business queue is bounded; a full queue returns 429 with `Retry-After` and a wait beyond the job timeout returns 503. `/healthz` and `/status` skip the queue (status is the worker's latest snapshot), responses carry `x-request-id`, and healthz exposes request counts, status distribution, queue depth and slowest latency; access logs stay content-free. Adds the `gateway_queue_size` startup setting; public plugin configuration is unchanged.
 - Gateway: loopback `/healthz` now reports the real product version and the effective `runtime_gate_enabled` of the running process, plus `pid`, `ready` and `started_at`; a normal shutdown (including POSIX SIGTERM) removes the `runtime.json` this process published, and only while it still carries this process's port and token. Stored formats, public configuration and endpoint paths are unchanged.
 - Gateway: runtime events ignore unknown fields and count them in `/status` under `runtime_ingress.ignored_fields`; malformed `record_delivery` fields return 400 instead of 500, `action_result` reports 501, and non-object JSON returns `400 invalid_body`. Stored formats, public configuration and endpoint paths are unchanged.
