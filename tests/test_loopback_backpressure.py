@@ -48,6 +48,9 @@ class FakeWorker:
     def status_snapshot(self) -> dict | None:
         return None if self._status is None else dict(self._status)
 
+    def fingerprint(self) -> str:
+        return "0123456789ab"
+
 
 class HangingWorker(FakeWorker):
     """Accepts the job but never completes it, so the handler must time out."""

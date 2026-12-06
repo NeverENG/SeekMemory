@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import time
@@ -162,6 +163,10 @@ class MemoryService:
         一个数据库只属于一个逻辑主体；多个宿主可以共用该稳定键。
         """
         return not requested or str(requested) == self.owner
+
+    def subject_fingerprint(self) -> str:
+        """Short, non-reversible fingerprint of the logical subject for /healthz."""
+        return hashlib.sha256(self.owner.encode("utf-8")).hexdigest()[:12]
 
     # ---------- 端点 ----------
     def healthz(self) -> tuple[int, dict]:
