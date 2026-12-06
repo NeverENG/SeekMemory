@@ -1,0 +1,2 @@
+# Optional dependency for exact vector similarity in the benchmark.
+numpy>=1.26.4,<3
