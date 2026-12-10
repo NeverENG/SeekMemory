@@ -40,7 +40,7 @@ class RuntimeServiceTest(unittest.TestCase):
         path = Path(self.data_dir.name) / "runtime.json"
         for _ in range(100):
             try:
-                return json.loads(path.read_text())
+                return json.loads(path.read_text(encoding="utf-8"))
             except (FileNotFoundError, json.JSONDecodeError):
                 time.sleep(0.02)
         self.fail("memory service did not publish runtime.json")

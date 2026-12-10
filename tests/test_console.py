@@ -9,6 +9,8 @@ from unittest.mock import patch
 from pathlib import Path
 from types import ModuleType
 
+from platform_support import symlink_or_skip
+
 ROOT = Path(__file__).resolve().parents[1]
 package = ModuleType('_seekmemory_console')
 package.__path__ = [str(ROOT)]
@@ -106,7 +108,7 @@ class ConsoleTest(unittest.TestCase):
         command = {'operation': 'install', 'reference': ref, 'expectedId': None,
                    'expectedRevision': 0, 'expectedDigest': preview['digest'], 'confirmed': True}
         changed = {**seed, 'persona': 'Changed after preview'}
-        (Path(self.temp.name) / 'big_fish.json').write_text(json.dumps(changed))
+        (Path(self.temp.name) / 'big_fish.json').write_text(json.dumps(changed), encoding='utf-8')
         with self.assertRaisesRegex(ValueError, 'pack_changed'):
             self.service.persona_action(command)
         self.assertEqual(self.cache.active('persona'), [])
@@ -129,7 +131,7 @@ class ConsoleTest(unittest.TestCase):
 
     def test_symlinks_are_rejected_and_catalogue_is_paginated(self):
         path = Path(self.temp.name) / 'big_fish.json'
-        path.symlink_to(ROOT / 'docs/examples/persona.big_fish.json')
+        symlink_or_skip(self, path, ROOT / 'docs/examples/persona.big_fish.json')
         with self.assertRaises(ValueError): self.packs.read('mine/big_fish')
         catalogue = self.packs.catalog('official', 0, 1)
         self.assertEqual(len(catalogue['items']), 1)
@@ -149,7 +151,7 @@ class ConsoleTest(unittest.TestCase):
         self.packs.save(updated, seed['version'])
         self.assertEqual(self.packs.read(ref)['version'], '2.0.0')
         backup = next((Path(self.temp.name) / '.trash').glob('*.json'))
-        self.assertEqual(json.loads(backup.read_text())['persona'], seed['persona'])
+        self.assertEqual(json.loads(backup.read_text(encoding='utf-8'))['persona'], seed['persona'])
         with self.assertRaises(ValueError): self.packs.save(updated, seed['version'])
         with patch.object(module('adapters.persona_packs').os, 'replace', side_effect=OSError('disk failure')):
             with self.assertRaises(OSError): self.packs.save({**updated,'version':'3.0.0'}, '2.0.0')

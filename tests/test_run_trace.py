@@ -72,8 +72,8 @@ class RunTraceTests(unittest.TestCase):
         self.tracer.tool_begin(event, tool)
         self.now += 0.2
         self.tracer.tool_end(event, tool)
-        self.assertNotIn(secret, self.path.read_text())
-        with self.path.open("a") as stream:
+        self.assertNotIn(secret, self.path.read_text(encoding="utf-8"))
+        with self.path.open("a", encoding="utf-8") as stream:
             stream.write('{broken\n')
             row = self.store.snapshot()["events"][0] | {"query": secret}
             stream.write(json.dumps(row) + "\n")
@@ -90,7 +90,7 @@ class RunTraceTests(unittest.TestCase):
         tracer.begin(event)
         tracer.request(event, {})
         tracer.done(event, "error")
-        self.assertEqual(len(self.path.read_text().splitlines()), 2)
+        self.assertEqual(len(self.path.read_text(encoding="utf-8").splitlines()), 2)
         self.assertTrue(store.snapshot()["runs"][0]["partial"])
         self.now += 8 * 86400
         self.assertEqual(store.snapshot()["events"], [])
@@ -215,8 +215,8 @@ class RunTraceTests(unittest.TestCase):
         # Execute the production hook/plugin bodies without importing AstrBot.
         # This protects the mapping; it is NOT real-host integration verification.
         root = Path(__file__).resolve().parents[1]
-        hooks_source = ast.parse((root / "adapters" / "astrbot" / "hooks.py").read_text())
-        plugin_source = ast.parse((root / "adapters" / "astrbot" / "plugin.py").read_text())
+        hooks_source = ast.parse((root / "adapters" / "astrbot" / "hooks.py").read_text(encoding="utf-8"))
+        plugin_source = ast.parse((root / "adapters" / "astrbot" / "plugin.py").read_text(encoding="utf-8"))
         hooks_cls = next(
             n for n in hooks_source.body
             if isinstance(n, ast.ClassDef) and n.name == "AstrBotHooks"
@@ -277,8 +277,8 @@ class RunTraceTests(unittest.TestCase):
         self.assertTrue(run["delivered"])
         self.assertFalse(run["partial"])
         self.assertIn("recalled_and_injected", run["flags"])
-        self.assertNotIn("PRIVATE", self.path.read_text())
-        self.assertNotIn("SAFE MEMORY", self.path.read_text())
+        self.assertNotIn("PRIVATE", self.path.read_text(encoding="utf-8"))
+        self.assertNotIn("SAFE MEMORY", self.path.read_text(encoding="utf-8"))
         plugin._recall_block = Mock(side_effect=RuntimeError("private failure"))
         asyncio.run(plugin.inject_memory(event, req))
         self.assertEqual(self.store.snapshot()["events"][-1]["status"], "error")
