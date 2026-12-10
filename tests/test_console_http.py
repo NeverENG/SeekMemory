@@ -237,7 +237,7 @@ class ConsoleHttpTests(unittest.TestCase):
         tracer.response(event, "error")
         tracer.done(event, "error")
         # Reintroduce old/private/corrupt rows after the producer has finished.
-        with trace_path.open("a") as stream:
+        with trace_path.open("a", encoding="utf-8") as stream:
             stream.write(json.dumps(old_row) + "\n" + json.dumps(row) + "\n{broken\n")
         original = trace_path.read_bytes()
         self.process = subprocess.Popen(
