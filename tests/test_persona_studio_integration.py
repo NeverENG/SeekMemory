@@ -81,7 +81,7 @@ class PersonaStudioTest(unittest.TestCase):
         edited = {**target['pack'], 'seed': {**target['pack']['seed'], 'version': '2'}}
         # An external edit that reuses a version is still detected.
         path = Path(self.temp.name) / 'pack-29.json'
-        path.write_text(json.dumps({**target['pack'], 'licenseText': 'Changed without version bump'}))
+        path.write_text(json.dumps({**target['pack'], 'licenseText': 'Changed without version bump'}), encoding='utf-8')
         with self.assertRaisesRegex(ValueError, 'pack_changed'):
             self.service.persona_action({'operation': 'importPack', 'pack': edited,
                 'expectedVersion': seed['version'], 'expectedDigest': target['digest'], 'confirmed': True})
