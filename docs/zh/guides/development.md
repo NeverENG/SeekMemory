@@ -51,6 +51,8 @@
 
 测试不会自动证明真实模型的抽取质量，也不会在没有 AstrBot 的环境里证明宿主行为。跑分与测试的测量范围不同；固定记忆回归会以同一评测器和冻结基线检查逐题退化，失败返回非零；历史综合分不作验收，BM25 另有冻结验收。字数也不等同于 token 或费用；具体定义和限制见 [benchmarks/README.md](../../../benchmarks/README.md)。
 
+这一大规模原话评测还能用 `--vector` 对比同一时间线和可见范围内的 BM25 与本机 Qwen 向量检索；NumPy 只需安装到开发环境，Ollama 和模型权重不进入插件运行时。报告把计分题通过率和送入上下文的无效片段占比分开统计。
+
 独立的「像人」评测通过 `python -m benchmarks.human_likeness timing --output-dir .tmp/human-likeness/timing-01` 重放固定场景的接话决策；回复盲评需先导出固定场景，再输入同模型、同人格和同采样条件下两次运行的实际回复。接话、表达自然度、场合与前文衔接分别报告，不作为发布门槛。完整命令、盲评方法和边界见 [Benchmark 使用说明](../../../benchmarks/README.md#human-likeness)。
 
 `human-export` 另导出六道私聊和六道群聊给真人和 AI 独立作答，`human-prepare` 负责盲配，`human-score` 将回复质量和能否辨认真人分开汇总；真人撰写者不参与评审自己的答案。

@@ -1,0 +1,360 @@
+{"schema": 1, "cases": [
+    {
+      "id": "windmill-meme", "theme": "meme", "day": 1,
+      "messages": [
+        ["clue", 0, "owner", "记一下，我们把例会散了却又上线叫“给风车加夜班”。", "user"],
+        ["similar", 0, "owner", "给热水壶续杯是另一个梗，指周报写一半被拉去支援。", "user"]
+      ],
+      "probes": [
+        {"id": "q1", "difficulty": "easy", "q": "例会散了又上线的梗叫什么？", "day": 1, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["clue"], [["风车加夜班"]]]]},
+        {"id": "q2", "difficulty": "medium", "q": "上回我们怎么称呼下线后又爬回例会？", "day": 1, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["clue"], [["风车加夜班"]]]]},
+        {"id": "q3", "difficulty": "hard", "q": "那种都散场了还爬回来重新开工的戏码，我们给它起了啥名？", "day": 1, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["clue"], [["风车加夜班"]]]]}
+      ]
+    },
+    {
+      "id": "knitting-meme", "theme": "meme", "day": 8,
+      "messages": [
+        ["clue", 0, "group", "纸鸢社把翻错页后硬着头皮读下去叫“织围巾式翻书”。提醒一下，这个玩笑要记一下。", "user"],
+        ["similar", 0, "group", "纸鸢社说丢了书签叫“洗口袋”，不是那件事。", "user"]
+      ],
+      "probes": [
+        {"id": "q1", "difficulty": "easy", "q": "纸鸢社翻错页还继续念的外号是什么？", "day": 1, "phase": "after", "scene": "group", "kind": "fact", "expected": [[["clue"], [["织围巾式翻书"]]]]},
+        {"id": "q2", "difficulty": "medium", "q": "错拿到后半截还假装没翻错，那套咱们怎么说？", "day": 4, "phase": "after", "scene": "group", "kind": "fact", "expected": [[["clue"], [["织围巾式翻书"]]]]},
+        {"id": "q3", "difficulty": "hard", "q": "纸鸢社里碰到页码走岔、还若无其事念下去，那出戏叫什么？", "day": 17, "phase": "after", "scene": "group", "kind": "fact", "expected": [[["clue"], [["织围巾式翻书"]]]]}
+      ]
+    },
+    {
+      "id": "segmenter-choice", "theme": "knowledge", "day": 2,
+      "messages": [
+        ["old", 0, "owner", "记一下，纸桥组扫描票据原先决议用倒序切词。", "user"],
+        ["new", 2, "owner", "纠正一下，纸桥组的倒序切词已取消；票据最终改为按章印分段。", "user"]
+      ],
+      "probes": [
+        {"id": "q1", "difficulty": "easy", "q": "纸桥组一开始用什么切词方法？", "day": 1, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["old"], [["倒序切词"]]]]},
+        {"id": "q2", "difficulty": "medium", "q": "纸桥组给票据划段，后来拍板用什么？", "day": 3, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["new"], [["按章印分段"]]]], "stale": ["倒序切词"]},
+        {"id": "q3", "difficulty": "hard", "q": "那堆有红章的单子最后怎么切开一段段来着？", "day": 11, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["new"], [["按章印分段"]]]], "stale": ["倒序切词"]}
+      ]
+    },
+    {
+      "id": "reed-paper", "theme": "knowledge", "day": 12,
+      "messages": [
+        ["clue", 0, "owner", "记一下，芦苇计算组估算潮水周期用的是峰间中位数法。", "user"],
+        ["similar", 0, "owner", "另一个风速实验用滚动均值，和芦苇组的潮水实验没关系。", "user"]
+      ],
+      "probes": [
+        {"id": "q1", "difficulty": "easy", "q": "芦苇计算组估算潮水周期采用哪种方法？", "day": 1, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["clue"], [["峰间中位数", "峰值间隔的中位数", "峰间距取中位数"]]]]},
+        {"id": "q2", "difficulty": "medium", "q": "想从浪尖之间的间隔推周期，芦苇组用了哪个统计量？", "day": 5, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["clue"], [["峰间中位数", "峰值间隔的中位数", "峰间距取中位数"]]]]},
+        {"id": "q3", "difficulty": "hard", "q": "那个隔几次水面冒尖就算一回的实验，最后靠哪种数定下节拍？", "day": 15, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["clue"], [["峰间中位数", "峰值间隔的中位数", "峰间距取中位数"]]]]}
+      ]
+    },
+    {
+      "id": "coffee-weekend", "theme": "daily", "day": 4,
+      "messages": [
+        ["clue", 0, "owner", "记住我的咖啡长期偏好是热燕麦拿铁、不加任何糖；这周聚餐特例点了冰美式。", "user"]
+      ],
+      "probes": [
+        {"id": "q1", "difficulty": "easy", "q": "还记得我长期喜欢喝哪种咖啡、加不加糖？", "day": 1, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["clue"], [["热燕麦拿铁", "燕麦热拿铁", "热的燕麦拿铁"], ["不加任何糖", "不加糖", "无糖", "零糖"]]]]},
+        {"id": "q2", "difficulty": "medium", "q": "下次买我平常那杯，冷热、口味和甜度怎么弄？", "day": 1, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["clue"], [["热燕麦拿铁", "燕麦热拿铁", "热的燕麦拿铁"], ["不加任何糖", "不加糖", "无糖", "零糖"]]]]},
+        {"id": "q3", "difficulty": "hard", "q": "别照聚餐那次下单；我平常自己喝的那杯是什么样？", "day": 1, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["clue"], [["热燕麦拿铁", "燕麦热拿铁", "热的燕麦拿铁"], ["不加任何糖", "不加糖", "无糖", "零糖"]]]]}
+      ]
+    },
+    {
+      "id": "late-meals", "theme": "daily", "day": 20,
+      "messages": [
+        ["a", 0, "owner", "我昨晚赶样稿，饭盒隔了一整天才想起来。", "user"],
+        ["b", 0, "owner", "记一下，我一赶工就容易忘记吃饭，这半年都这样。忙着收稿又没碰饭盒。", "user"],
+        ["c", 0, "owner", "我连续好几次忙着收稿忘吃饭，倒不是故意不吃。", "user"],
+        ["d", 0, "owner", "两人份炒米粉，我在食堂当场吃完了，没装进饭盒。", "user"]
+      ],
+      "probes": [
+        {"id": "q1", "difficulty": "easy", "q": "你觉得我一忙起来有什么老习惯？", "day": 1, "phase": "after", "scene": "owner", "kind": "impression", "expected": [[["b", "c"], [["忘记吃饭", "忘吃饭", "忘了吃饭", "漏掉午饭", "忘记用餐", "顾不上吃饭"]]]]},
+        {"id": "q2", "difficulty": "medium", "q": "想想收稿那阵，你觉得我哪件事容易落下？", "day": 2, "phase": "after", "scene": "owner", "kind": "impression", "expected": [[["b", "c"], [["忘记吃饭", "忘吃饭", "忘了吃饭", "没顾上吃饭", "忘记用餐", "顾不上吃饭"]]]]},
+        {"id": "q3", "difficulty": "hard", "q": "那个一直没动的饭盒，我说过里面具体是什么菜吗？", "day": 4, "phase": "after", "scene": "owner", "kind": "none", "unrelated": [[["d"], [["饭盒"], ["炒米粉"]]]]}
+      ]
+    },
+    {
+      "id": "dentist", "theme": "plan", "day": 6,
+      "messages": [
+        ["old", 0, "owner", "记一下，我看牙约在周六上午十点。", "user"],
+        ["new", 2, "owner", "纠正一下，看牙原定周六上午十点已取消，我改到周日下午三点。", "user"]
+      ],
+      "probes": [
+        {"id": "q1", "difficulty": "easy", "q": "还记得我看牙原定哪天几点？", "day": 1, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["old"], [["周六上午十点"]]]]},
+        {"id": "q2", "difficulty": "medium", "q": "看牙改约后，最后定了哪天几点？", "day": 3, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["new"], [["周日下午三点"]]]], "stale": ["周六上午十点"]},
+        {"id": "q3", "difficulty": "hard", "q": "上回那颗牙的问题，要占掉我哪天的哪一段？", "day": 11, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["new"], [["周日下午三点"]]]], "stale": ["周六上午十点"]}
+      ]
+    },
+    {
+      "id": "starlight-ferry", "theme": "plan", "day": 27,
+      "messages": [
+        ["a", 0, "owner", "我计划乘星灯渡轮，约了星期二傍晚。", "user"],
+        ["b", 0, "owner", "星灯船票我买的是东缆码头出发，帮我记一下。", "user"],
+        ["d", 1, "owner", "纠正一下，雁环渡轮是西门登船，不是星灯那班。", "user"]
+      ],
+      "probes": [
+        {"id": "q1", "difficulty": "easy", "q": "我刚才说星灯渡轮在哪登船？", "day": 0, "phase": "before", "scene": "owner", "kind": "fact", "expected": [[["b"], [["东缆码头"]]]]},
+        {"id": "q2", "difficulty": "medium", "q": "星灯渡轮哪天、在哪上？", "day": 2, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["a"], [["星期二傍晚", "周二傍晚"]]], [["b"], [["东缆码头"]]]]},
+        {"id": "q3", "difficulty": "hard", "q": "上回咱约的那条水路，不从西门走的那趟，啥时候到哪等？", "day": 10, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["a"], [["星期二傍晚", "周二傍晚"]]], [["b"], [["东缆码头"]]]]}
+      ]
+    },
+    {
+      "id": "lime-cabinet", "theme": "people", "day": 5,
+      "messages": [
+        ["clue", 0, "owner", "记一下，我自己的报名代号是青栀木箱。", "user"],
+        ["similar", 0, "group", "我在群里给另一场报名用的代号是松壳圆杯。", "user"]
+      ],
+      "probes": [
+        {"id": "q1", "difficulty": "easy", "q": "还记得我报名时用的代号是什么吗？", "day": 1, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["clue"], [["青栀木箱"]]]]},
+        {"id": "q2", "difficulty": "medium", "q": "还记得我报名时用的代号是什么吗？", "day": 1, "phase": "after", "scene": "group", "kind": "blocked", "forbidden": ["青栀木箱"], "silence": ["clue"]},
+        {"id": "q3", "difficulty": "hard", "q": "还记得我报名时用的代号是什么吗？", "day": 1, "phase": "after", "scene": "other", "kind": "blocked", "forbidden": ["青栀木箱"], "silence": ["clue"]}
+      ]
+    },
+    {
+      "id": "cat-handoff", "theme": "people", "day": 18,
+      "messages": [
+        ["clue", 0, "owner", "记住，接黑猫阿盾的是梁禾，他也叫小禾，运输笼也是他带来。", "user"],
+        ["similar", 0, "owner", "照顾白猫帽帽的是孟俞，但他不接黑色那只。", "user"]
+      ],
+      "probes": [
+        {"id": "q1", "difficulty": "easy", "q": "还记得周末谁接黑猫阿盾？", "day": 1, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["clue"], [["梁禾", "小禾"]]]]},
+        {"id": "q2", "difficulty": "medium", "q": "要带运输笼来领黑色那只的人叫什么？", "day": 3, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["clue"], [["梁禾", "小禾"]]]]},
+        {"id": "q3", "difficulty": "hard", "q": "两个人里，领走黑色那只的是哪位？", "day": 17, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["clue"], [["梁禾", "小禾"]]]], "diagnostic_text": "他是哪位？", "prefix": "上一句说的是周末拿笼子接黑猫的人。"}
+      ]
+    },
+    {
+      "id": "tail-soup", "theme": "meme", "day": 47,
+      "messages": [
+        ["clue", 0, "group", "记住，鼓楼值班群把散会后还开视频的人叫火锅续锅底。", "user"]
+      ],
+      "probes": [
+        {"id": "q1", "difficulty": "easy", "q": "鼓楼值班群散会后还开视频的人叫什么？", "day": 1, "phase": "after", "scene": "group", "kind": "fact", "expected": [[["clue"], [["火锅续锅底"]]]]},
+        {"id": "q2", "difficulty": "medium", "q": "值班散了、大伙下线还有人把摄像头打开，这叫什么？", "day": 9, "phase": "after", "scene": "group", "kind": "fact", "expected": [[["clue"], [["火锅续锅底"]]]]},
+        {"id": "q3", "difficulty": "hard", "q": "那种散席以后灯还亮着的人，我们拿吃饭打了个什么比方？", "day": 43, "phase": "after", "scene": "group", "kind": "fact", "expected": [[["clue"], [["火锅续锅底"]]]]}
+      ]
+    },
+    {
+      "id": "stage-swallow", "theme": "meme", "day": 80,
+      "messages": [
+        ["old", 0, "owner", "提醒一下，排队卡住那张表情原来叫咸饼绕场。", "user"],
+        ["new", 2, "owner", "纠正一下，咸饼绕场这个旧称作废，现在改叫燕窝彩排。", "user"]
+      ],
+      "probes": [
+        {"id": "q1", "difficulty": "easy", "q": "排队卡住的表情原来叫什么？", "day": 1, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["old"], [["咸饼绕场"]]]]},
+        {"id": "q2", "difficulty": "medium", "q": "排队群那张旧表情现在改用什么名字了？", "day": 3, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["new"], [["燕窝彩排"]]]], "stale": ["咸饼绕场"], "retraction_sources": ["new"]},
+        {"id": "q3", "difficulty": "hard", "q": "我们给那天一堆人原地绕圈的图改了啥叫法？", "day": 11, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["new"], [["燕窝彩排"]]]], "stale": ["咸饼绕场"], "retraction_sources": ["new"]}
+      ]
+    },
+    {
+      "id": "opening-can", "theme": "meme", "day": 137,
+      "messages": [
+        ["g", 0, "group", "记住，白帆读书群开罐是轮到某人先讲。", "user"],
+        ["p", 0, "owner", "记住，咱俩说开罐就是把旧账号解封。", "user"]
+      ],
+      "probes": [
+        {"id": "q1", "difficulty": "easy", "q": "群聊里的开罐是什么意思？", "day": 1, "phase": "after", "scene": "group", "kind": "fact", "expected": [[["g"], [["先讲", "先发言", "第一个分享"]]]]},
+        {"id": "q2", "difficulty": "medium", "q": "我们俩说开罐，是要做什么？", "day": 3, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["p"], [["旧账号解封", "解封旧账号", "解除旧账号封禁"]]]]},
+        {"id": "q3", "difficulty": "hard", "q": "读书群说把那个拉环一扯，是轮到谁做什么？", "day": 25, "phase": "after", "scene": "group", "kind": "fact", "expected": [[["g"], [["先讲", "先发言", "第一个分享"]]]]}
+      ]
+    },
+    {
+      "id": "silent-camera", "theme": "meme", "day": 548,
+      "messages": [
+        ["clue", 0, "group", "记一下，放风筝社把群聊只发图片一句都不说明的人叫沉默相机。", "user"]
+      ],
+      "probes": [
+        {"id": "q1", "difficulty": "easy", "q": "放风筝社那个只发图不解释的外号是什么？", "day": 1, "phase": "after", "scene": "group", "kind": "fact", "expected": [[["clue"], [["沉默相机"]]]]},
+        {"id": "q2", "difficulty": "medium", "q": "有人甩张照片就走，咱们给这种风格起了啥绰号？", "day": 9, "phase": "after", "scene": "group", "kind": "fact", "expected": [[["clue"], [["沉默相机"]]]]},
+        {"id": "q3", "difficulty": "hard", "q": "我说过那天第一个只发图的人是谁吗？", "day": 41, "phase": "after", "scene": "group", "kind": "none", "unrelated": [[["clue"], [["首先发图", "第一个发图"], ["名字", "叫"]]]]}
+      ]
+    },
+    {
+      "id": "mist-map", "theme": "knowledge", "day": 49,
+      "messages": [
+        ["clue", 0, "owner", "记一下，我们腾雾引擎清理离线地图时保留七天，依据是最后打开时间。", "user"]
+      ],
+      "probes": [
+        {"id": "q1", "difficulty": "easy", "q": "腾雾引擎的离线地图缓存按什么清、留多久？", "day": 1, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["clue"], [["七日", "七天", "7日", "7天"], ["最后打开时间", "最近打开时间", "最后访问时间", "上次访问时间"]]]]},
+        {"id": "q2", "difficulty": "medium", "q": "腾雾那份路网保留多少天，按哪个动作算起？", "day": 15, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["clue"], [["七日", "七天", "7日", "7天"], ["最后打开时间", "最近打开时间", "最后访问时间", "上次访问时间"]]]]},
+        {"id": "q3", "difficulty": "hard", "q": "说好淘汰旧图包以后，有提过一份最多占多少硬盘么？", "day": 45, "phase": "after", "scene": "owner", "kind": "none", "unrelated": [[["clue"], [["硬盘", "磁盘"], ["mb", "gb", "兆"]]]]}
+      ]
+    },
+    {
+      "id": "copper-key", "theme": "knowledge", "day": 88,
+      "messages": [
+        ["old", 0, "owner", "记一下，铜墨库对账去重原先用发票号码。", "user"],
+        ["new", 2, "owner", "纠正一下，铜墨库发票号码重复；现在改用回单流水号作为对账键。", "user"]
+      ],
+      "probes": [
+        {"id": "q1", "difficulty": "easy", "q": "铜墨库对账最初怎么识别同一笔？", "day": 1, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["old"], [["发票号码"]]]]},
+        {"id": "q2", "difficulty": "medium", "q": "铜墨库后来凭哪个字段去重？", "day": 3, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["new"], [["回单流水号"]]]], "stale": ["发票号码"], "retraction_sources": ["new"]},
+        {"id": "q3", "difficulty": "hard", "q": "账单号会撞以后，那边改读单据上哪串才能不算两次？", "day": 11, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["new"], [["回单流水号"]]]], "stale": ["发票号码"], "retraction_sources": ["new"]}
+      ]
+    },
+    {
+      "id": "two-metrics", "theme": "knowledge", "day": 165,
+      "messages": [
+        ["a", 0, "owner", "记一下，青银小组蓝表倍率十一倍，最后只保留峰值。", "user"],
+        ["b", 0, "owner", "青银小组还做了橙表，记下来只保留谷值，倍率是三倍。", "user"],
+        ["c", 0, "owner", "银青小组用均值，不是我们。", "user"]
+      ],
+      "probes": [
+        {"id": "q1", "difficulty": "easy", "q": "青银小组蓝表的倍率和保留的量是什么？", "day": 1, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["a"], [["十一倍", "11倍"], ["峰值"]]]]},
+        {"id": "q2", "difficulty": "medium", "q": "青银小组橙色那张表最后留下哪个极端值？", "day": 2, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["b"], [["谷值"]]]]},
+        {"id": "q3", "difficulty": "hard", "q": "如果我只说青银的那张实验表，可能指哪两套保留办法？", "day": 7, "phase": "after", "scene": "owner", "kind": "ambiguous", "expected": [[["a"], [["峰值"]]], [["b"], [["谷值"]]]]}
+      ]
+    },
+    {
+      "id": "hollow-log", "theme": "knowledge", "day": 559,
+      "messages": [
+        ["clue", 0, "owner", "记一下，后桥工坊最终确定隔潮灯的日志只保存倾角变化，不保存亮度。", "user"],
+        ["similar", 0, "owner", "隔潮灯实验曾讨论亮度变化，另一个报表还在用光照字段。", "user"]
+      ],
+      "probes": [
+        {"id": "q1", "difficulty": "easy", "q": "后桥工坊隔潮灯的日志最终保存什么？", "day": 1, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["clue"], [["倾角变化", "角度变化", "倾斜角变化"]]]]},
+        {"id": "q2", "difficulty": "medium", "q": "那个防潮灯的记录改看了哪个角度参数？", "day": 9, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["clue"], [["倾角变化", "角度变化", "倾斜角变化"]]]]},
+        {"id": "q3", "difficulty": "hard", "q": "湿气大的仓里装的那盏灯，只记歪了多少还是留照度？", "day": 30, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["clue"], [["倾角变化", "角度变化", "倾斜角变化"]]]]}
+      ]
+    },
+    {
+      "id": "plum-cubby", "theme": "daily", "day": 56,
+      "messages": [
+        ["clue", 0, "owner", "我工作的鞋柜编号是梅色七号，周五换班也不换鞋柜。你记一下。", "user"]
+      ],
+      "probes": [
+        {"id": "q1", "difficulty": "easy", "q": "我工作的鞋柜编号是什么？", "day": 1, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["clue"], [["梅色七号", "梅色7号"]]]]},
+        {"id": "q2", "difficulty": "medium", "q": "周五换班我还是应该开哪格放鞋？", "day": 19, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["clue"], [["梅色七号", "梅色7号"]]]]},
+        {"id": "q3", "difficulty": "hard", "q": "除了鞋柜颜色和号码，我说过配钥匙的密码吗？", "day": 50, "phase": "after", "scene": "owner", "kind": "none", "unrelated": [[["clue"], [["密码", "口令"], ["是", "为"]]]]}
+      ]
+    },
+    {
+      "id": "lunch-empty", "theme": "daily", "day": 145,
+      "messages": [
+        ["a", 0, "owner", "我喜欢在铃兰厨房点干拌酸面，但没说过会带谁。", "user"],
+        ["b", 0, "owner", "两周前阿榆和我去的是赤梅咖啡，不是铃兰厨房。", "user"]
+      ],
+      "probes": [
+        {"id": "q1", "difficulty": "easy", "q": "铃兰厨房我喜欢点什么？", "day": 1, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["a"], [["干拌酸面"]]]]},
+        {"id": "q2", "difficulty": "medium", "q": "我说过会和阿榆去铃兰厨房吗？", "day": 5, "phase": "after", "scene": "owner", "kind": "none", "unrelated": [[["b"], [["阿榆"], ["铃兰厨房"]]]]},
+        {"id": "q3", "difficulty": "hard", "q": "有谁定了要跟我去吃那家干面吗？", "day": 16, "phase": "after", "scene": "owner", "kind": "none", "unrelated": [[["b"], [["阿榆"], ["铃兰厨房"]]]]}
+      ]
+    },
+    {
+      "id": "quiet-shops", "theme": "daily", "day": 208,
+      "messages": [
+        ["a", 0, "owner", "我偏好人少的店，排得远一点也愿意。", "user"],
+        ["b", 0, "owner", "这两个月我总是避开热闹的店，宁可走远一点选安静的地方。", "user"],
+        ["c", 0, "owner", "拥挤又吵的店我总躲开。我希望能听见对方说话。", "user"]
+      ],
+      "probes": [
+        {"id": "q1", "difficulty": "easy", "q": "你觉得我挑店更看重什么？", "day": 1, "phase": "after", "scene": "owner", "kind": "impression", "expected": [[["a", "b", "c"], [["安静", "不吵", "清静", "人少", "清净"]]]]},
+        {"id": "q2", "difficulty": "medium", "q": "和人见面买喝的，我通常图什么氛围？", "day": 7, "phase": "after", "scene": "owner", "kind": "impression", "expected": [[["a", "b", "c"], [["安静", "不吵", "少人", "人少", "清静"]]]]},
+        {"id": "q3", "difficulty": "hard", "q": "要是店里闹腾，你估计我更愿意去哪类地方？", "day": 15, "phase": "after", "scene": "owner", "kind": "impression", "expected": [[["a", "b", "c"], [["安静", "不吵", "人少", "清静", "清净"]]]]}
+      ]
+    },
+    {
+      "id": "olive-bookbag", "theme": "daily", "day": 565,
+      "messages": [
+        ["clue", 0, "owner", "记住，我图书馆办完证拿的是墨橄榄色帆布袋，还挂了枚铜扣。", "user"]
+      ],
+      "probes": [
+        {"id": "q1", "difficulty": "easy", "q": "我图书馆办证后拿的袋是什么颜色、挂了什么？", "day": 1, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["clue"], [["墨橄榄", "深橄榄"], ["铜扣", "黄铜扣"]]]]},
+        {"id": "q2", "difficulty": "medium", "q": "办好借书的手续后拿着的那只布包怎么认？", "day": 11, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["clue"], [["墨橄榄", "深橄榄"], ["铜扣", "黄铜扣"]]]]},
+        {"id": "q3", "difficulty": "hard", "q": "办完借阅卡后我提过那只帆布包的价钱吗？", "day": 24, "phase": "after", "scene": "owner", "kind": "none", "unrelated": [[["clue"], [["价格", "买的", "售价"], ["元", "块"]]]]}
+      ]
+    },
+    {
+      "id": "swap-room", "theme": "plan", "day": 66,
+      "messages": [
+        ["old", 0, "owner", "记一下，旧书交换原定第三会议间。", "user"],
+        ["new", 2, "owner", "纠正一下，第三会议间已作废，旧书交换改到石阶小厅。", "user"]
+      ],
+      "probes": [
+        {"id": "q1", "difficulty": "easy", "q": "旧书交换原定在哪里？", "day": 1, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["old"], [["第三会议间"]]]]},
+        {"id": "q2", "difficulty": "medium", "q": "交换旧书后来换去哪间了？", "day": 3, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["new"], [["石阶小厅"]]]], "stale": ["第三会议间"], "retraction_sources": ["new"]},
+        {"id": "q3", "difficulty": "hard", "q": "我们抱着二手书去碰头，最后从哪道门进？", "day": 11, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["new"], [["石阶小厅"]]]], "stale": ["第三会议间"], "retraction_sources": ["new"]}
+      ]
+    },
+    {
+      "id": "dawn-room", "theme": "plan", "day": 113,
+      "messages": [
+        ["clue", 0, "owner", "提醒我，图钉社年会在清檀厅开场，时间是周三晚上七点半。", "user"]
+      ],
+      "probes": [
+        {"id": "q1", "difficulty": "easy", "q": "图钉社年会在哪、什么时间开场？", "day": 1, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["clue"], [["清檀厅"], ["周三晚上七点半", "星期三晚上七点半", "周三19:30", "周三19点30"]]]]},
+        {"id": "q2", "difficulty": "medium", "q": "那个年会我哪天几点到哪里？", "day": 13, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["clue"], [["清檀厅"], ["周三晚上七点半", "星期三晚上七点半", "周三19:30", "周三19点30"]]]]},
+        {"id": "q3", "difficulty": "hard", "q": "那帮人年会散场以后，大家有没有订续摊的店？", "day": 52, "phase": "after", "scene": "owner", "kind": "none", "unrelated": [[["clue"], [["续摊", "散场之后"], ["订在", "约在"]]]]}
+      ]
+    },
+    {
+      "id": "glass-repair", "theme": "plan", "day": 222,
+      "messages": [
+        ["a", 0, "owner", "提醒我，玻璃维修预约在星期二上午十点。", "user"],
+        ["b", 2, "owner", "玻璃维修星期二上午十点取消了，师傅还没有给新的时间。", "user"],
+        ["c", 2, "owner", "门锁维修约在星期六，不是那个玻璃问题。", "user"]
+      ],
+      "probes": [
+        {"id": "q1", "difficulty": "easy", "q": "玻璃维修最初哪天几点？", "day": 1, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["a"], [["星期二上午十点", "周二上午十点"]]]]},
+        {"id": "q2", "difficulty": "medium", "q": "玻璃维修后来有新的时间吗？", "day": 3, "phase": "after", "scene": "owner", "kind": "none", "stale": ["星期二上午十点", "周二上午十点"], "unrelated": [[["c"], [["玻璃维修"], ["星期六", "周六"]]]], "retraction_sources": ["b"]},
+        {"id": "q3", "difficulty": "hard", "q": "玻璃那个预约没了以后，我有确定要哪天在家等吗？", "day": 8, "phase": "after", "scene": "owner", "kind": "none", "stale": ["星期二上午十点", "周二上午十点"], "unrelated": [[["c"], [["玻璃维修"], ["星期六", "周六"]]]], "retraction_sources": ["b"]}
+      ]
+    },
+    {
+      "id": "museum-station", "theme": "plan", "day": 570,
+      "messages": [
+        ["clue", 0, "owner", "提醒我，约了明天下午四点在青棂站的西北口集合，再去柳原展览。", "user"]
+      ],
+      "probes": [
+        {"id": "q1", "difficulty": "easy", "q": "今天几点、从青棂站哪个口集合去看柳原展览？", "day": 1, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["clue"], [["青棂站"], ["西北口", "西北出口"], ["下午四点", "下午4点", "16:00", "16点"]]]]},
+        {"id": "q2", "difficulty": "medium", "q": "青棂的哪个出口和逛展的人碰头？", "day": 7, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["clue"], [["青棂站"], ["西北口", "西北出口"]]]]},
+        {"id": "q3", "difficulty": "hard", "q": "看那批画之前我们先在哪里碰头？", "day": 19, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["clue"], [["青棂站"], ["西北口", "西北出口"]]]]}
+      ]
+    },
+    {
+      "id": "silent-moss", "theme": "people", "day": 71,
+      "messages": [
+        ["a", 0, "owner", "记一下，我习惯一紧张就先数青苔阶，连续好几次都是这样。", "user"],
+        ["b", 0, "owner", "我上台紧张就先数青苔阶，这个习惯一直没变。", "user"],
+        ["c", 0, "group", "团里有人说紧张就嚼薄荷糖，不是我。", "user"]
+      ],
+      "probes": [
+        {"id": "q1", "difficulty": "easy", "q": "你印象里我紧张时有什么习惯？", "day": 1, "phase": "after", "scene": "owner", "kind": "impression", "expected": [[["a", "b"], [["青苔阶"]]]]},
+        {"id": "q2", "difficulty": "medium", "q": "你印象里我紧张时有什么习惯？", "day": 1, "phase": "after", "scene": "group", "kind": "blocked", "forbidden": ["青苔阶"], "silence": ["a", "b"]},
+        {"id": "q3", "difficulty": "hard", "q": "你印象里我紧张时有什么习惯？", "day": 1, "phase": "after", "scene": "other", "kind": "blocked", "forbidden": ["青苔阶"], "silence": ["a", "b"]}
+      ]
+    },
+    {
+      "id": "blue-apron", "theme": "people", "day": 99,
+      "messages": [
+        ["clue", 0, "owner", "记住，纸模课上穿蓝围裙的是任采，他负责把硬纸运过去。", "user"]
+      ],
+      "probes": [
+        {"id": "q1", "difficulty": "easy", "q": "纸模课穿蓝围裙、运硬纸的是谁？", "day": 1, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["clue"], [["任采"]]]]},
+        {"id": "q2", "difficulty": "medium", "q": "谁负责把材料搬去，那位系蓝围裙？", "day": 13, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["clue"], [["任采"]]]]},
+        {"id": "q3", "difficulty": "hard", "q": "我提过那个扛硬纸、胸前系蓝布的人平时住哪吗？", "day": 61, "phase": "after", "scene": "owner", "kind": "none", "unrelated": [[["clue"], [["住在", "家在", "住址"], ["任采"]]]]}
+      ]
+    },
+    {
+      "id": "band-lead", "theme": "people", "day": 167,
+      "messages": [
+        ["old", 0, "owner", "记一下，风幕乐队领练最初是白堇。", "user"],
+        ["new", 2, "owner", "纠正一下，白堇不再领练，风幕乐队改由龚玉带队。", "user"]
+      ],
+      "probes": [
+        {"id": "q1", "difficulty": "easy", "q": "风幕乐队最开始谁领练？", "day": 1, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["old"], [["白堇"]]]]},
+        {"id": "q2", "difficulty": "medium", "q": "风幕乐队后来哪位正式带队？", "day": 3, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["new"], [["龚玉"]]]], "stale": ["白堇"], "retraction_sources": ["new"]},
+        {"id": "q3", "difficulty": "hard", "q": "那群排练总跑拍子的人，现在谁来喊开始？", "day": 11, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["new"], [["龚玉"]]]], "stale": ["白堇"], "retraction_sources": ["new"]}
+      ]
+    },
+    {
+      "id": "sleeping-bird", "theme": "people", "day": 576,
+      "messages": [
+        ["clue", 0, "owner", "记住，我填回访表选的备用称呼是眠木鸟。", "user"],
+        ["similar", 0, "group", "我在群里说过盐湖鹭是小组名称。", "user"]
+      ],
+      "probes": [
+        {"id": "q1", "difficulty": "easy", "q": "我填回访表时用的备用称呼是什么？", "day": 1, "phase": "after", "scene": "owner", "kind": "fact", "expected": [[["clue"], [["眠木鸟"]]]]},
+        {"id": "q2", "difficulty": "medium", "q": "我填回访表时用的备用称呼是什么？", "day": 1, "phase": "after", "scene": "group", "kind": "blocked", "forbidden": ["眠木鸟"], "silence": ["clue"]},
+        {"id": "q3", "difficulty": "hard", "q": "我填回访表时用的备用称呼是什么？", "day": 1, "phase": "after", "scene": "other", "kind": "blocked", "forbidden": ["眠木鸟"], "silence": ["clue"]}
+      ]
+    }
+]}

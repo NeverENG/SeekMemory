@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### 中文
+- 新增按时间重放的大规模记忆评测：原话组可独立运行，或与本机 Qwen 向量检索对照；也可显式运行夜间整理后的生产路径。各组用冻结题库评送入上下文的证据，报告通过率及无效上下文占比。其他评测、生产配置和存储格式不变。
 - 新增独立的像人评测：离线重放接话、等待和保持安静的运行时决策，并支持对实际回复做匿名双组盲评，分别统计表达、语气和前文衔接。另可导入真人参考，分开报告回复偏好和真人辨认。不作为发布门槛，不改生产行为、数据库格式或公开配置。
 - #186：显式同时启用前台准入与同 lane 运行控制的 RuntimeWorker，可在模型完成、发送开始前响应让位请求，恢复后复查旧 run，失效回复不发送；排队取消不释放其他任务的前台。模型/发送在途不让位，未启用运行控制与生产宿主路径不变；不改存储格式或公开配置。
 - #186：AgentRuntime 增加进程内前台准入与可注入纯调度策略；交互任务请求后台协作让位，同级 FIFO，并在连续三次交互准入后给就绪后台任务一次机会。RuntimeWorker 可显式将延迟/主动派发接入前台并在排队取消、到期变化或执行结束时清理任务；其在途模型/发送尚无安全让位点，启用会串行化后台派发，生产宿主暂不启用。旧路径、存储格式与公开配置不变，也不提供跨重启恢复。
@@ -20,6 +21,7 @@
 - #233：新增离线只读的纠错影响图检查，有界比对当前血缘与原始树边，核对当前版本证据，明确报告多父路径及不一致、证据缺失、跨主体、环和截断；不推断应如何修订，也不接入生产 Dream。仅查询既有字段，不改已存数据格式、边或公开配置。
 
 ### English
+- Add large chronological memory replay: run raw retrieval independently, compare it with local Qwen vector retrieval, or explicitly run the production path with nightly maintenance. Frozen probes grade delivered evidence and report both probe pass rate and the share of invalid context. Other benchmarks, production settings, and storage formats are unchanged.
 - Add a standalone human-likeness benchmark: replay reply, wait and stay-quiet decisions offline, and compare captured replies in a blind paired review of natural expression, social fit and continuity. An independent human reference track reports response preference and authorship guesses separately. No release gate or changes to production behavior, database formats or public settings.
 - #186: With both foreground admission and same-lane run control explicitly enabled, RuntimeWorker can honor a yield request after model completion but before send, rechecking run validity on return so obsolete unsent replies do not send. Queue cancellation cannot release another task's slot. In-flight model/send operations do not yield; unguarded and production host paths, stored formats and public settings are unchanged.
 - #186: AgentRuntime now owns process-local foreground admission with an injectable pure scheduling policy. Interactive work can request cooperative yield from background work, with per-class FIFO and one waiting background admission after three consecutive interactive claims. RuntimeWorker can explicitly route deferred and proactive dispatch through it, cleaning up cancelled, stale and completed tasks. Model/send I/O has no safe yield point yet, so enabling this serializes background dispatch; production hosts do not enable it. Existing paths, stored formats and public configuration are unchanged, and tasks do not resume across restarts.
