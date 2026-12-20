@@ -152,7 +152,7 @@ ArtifactStore.commit requires expected_revision; commit_many is for version writ
 
 `TreeArtifactStore` and `TreeCache` are the narrow ports required by TreeService, also declared centrally in `app/ports.py`, with six storage methods and three cache methods implemented by `store/`. Core no longer declares or exports them. A cache miss does not prove storage absence, and cache `put` does not persist data; callers own connection and cache lifetimes.
 
-CheckpointManager relies on callers to supply only Artifacts retained in the final context; it does not check actual injection. Repeated hits within cooldown are ignored, other hits accumulate pending commit, and reinforcement is later committed with an Artifact revision and StateEvent. Persona request construction and draft parsing do not select evidence, decide revision eligibility, or persist data; calling services own those decisions.
+CheckpointManager relies on callers to supply only Artifacts retained in the final context; it does not check actual injection. Repeated hits within cooldown are ignored, other hits accumulate pending commit, and reinforcement is later committed with an Artifact revision and StateEvent, writing the commit time to payload `last_used` for the 30-minute recall cooldown window. Persona request construction and draft parsing do not select evidence, decide revision eligibility, or persist data; calling services own those decisions.
 
 ## Ownership of side effects
 

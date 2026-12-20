@@ -172,7 +172,7 @@ Scope / Visible Pool
 | shape | `point 1.0 · span 1.2 · pattern 3.0 · rule 999` |
 | 强化 | `recall +0.1 · spoken +0.3 · confirmed +0.2` |
 | 命中冷却 | 30 分钟 |
-| 排序分 | `3.0×literal + 2.0×tag + 1.5×emotion + 1.0×weight + 0.5×freshness + 1.5×activation − 2.0×recent` |
+| 排序分 | `3.0×literal + 2.0×tag + 1.5×emotion + 1.0×weight + 0.5×freshness + 1.5×activation − 2.0×recent`（`recent` 仅命中后 30 分钟内为 1） |
 | 新鲜度 | `exp(-age_days / 14)` |
 | 探索 | `0.1`，按输入文本稳定采样 |
 | 证据闸门 | `max(0.5, top_evidence × 0.3)` |

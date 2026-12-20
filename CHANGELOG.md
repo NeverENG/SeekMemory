@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### 中文
+- #248：修复命中冷却死代码：checkpoint 提交强化时把 `last_used` 写入 payload，召回排序的最近使用惩罚只在 30 分钟窗口内生效；`drift` 的同一冷却判定也改为 30 分钟窗口，不再永久排除被强化过的记忆。过期或无法解析的旧 `last_used` 不再被永久 −2.0。排序公式、证据闸门与披露不变，不新增配置键或数据库字段。
 - 网关：回环内核 `/healthz` 改为报告真实产品版本与本次启动的生效 `runtime_gate_enabled`，附 `pid`/`ready`/`started_at`；正常退出（含 POSIX SIGTERM）删除本次进程发布的 `runtime.json`，仅当文件仍是本进程写入的端口与令牌。不改变存储格式、公开配置或端点路径。
 - 新增按时间重放的大规模记忆评测：原话组可独立运行，或与本机 Qwen 向量检索对照；也可显式运行夜间整理后的生产路径。各组用冻结题库评送入上下文的证据，报告通过率及无效上下文占比。其他评测、生产配置和存储格式不变。
 - #186：显式同时启用前台准入与同 lane 运行控制的 RuntimeWorker，可在模型完成、发送开始前响应让位请求，恢复后复查旧 run，失效回复不发送；排队取消不释放其他任务的前台。模型/发送在途不让位，未启用运行控制与生产宿主路径不变；不改存储格式或公开配置。
@@ -21,6 +22,7 @@
 - #233：新增离线只读的纠错影响图检查，有界比对当前血缘与原始树边，核对当前版本证据，明确报告多父路径及不一致、证据缺失、跨主体、环和截断；不推断应如何修订，也不接入生产 Dream。仅查询既有字段，不改已存数据格式、边或公开配置。
 
 ### English
+- #248: Fix the dead hit-cooldown path: checkpoint commits now write `last_used` into the payload, and the recent-use ranking penalty applies only inside the 30-minute window; the same window now governs `drift`, so reinforced memories are no longer excluded permanently. Stale or unparseable `last_used` values no longer take a permanent −2.0. Ranking formulas, the evidence gate and disclosure are unchanged; no configuration key or database field is added.
 - Gateway: loopback `/healthz` now reports the real product version and the effective `runtime_gate_enabled` of the running process, plus `pid`, `ready` and `started_at`; a normal shutdown (including POSIX SIGTERM) removes the `runtime.json` this process published, and only while it still carries this process's port and token. Stored formats, public configuration and endpoint paths are unchanged.
 - Add large chronological memory replay: run raw retrieval independently, compare it with local Qwen vector retrieval, or explicitly run the production path with nightly maintenance. Frozen probes grade delivered evidence and report both probe pass rate and the share of invalid context. Other benchmarks, production settings, and storage formats are unchanged.
 - #186: With both foreground admission and same-lane run control explicitly enabled, RuntimeWorker can honor a yield request after model completion but before send, rechecking run validity on return so obsolete unsent replies do not send. Queue cancellation cannot release another task's slot. In-flight model/send operations do not yield; unguarded and production host paths, stored formats and public settings are unchanged.
