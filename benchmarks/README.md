@@ -2,6 +2,50 @@
 
 离线合成数据用于比较代码行为，不代表真实模型质量、人格效果或线上费用。
 
+## 大规模记忆重放 / Large memory replay
+
+这套评测用合成聊天比较两条完整路径：`source` 在提问者有权引用的同一会话历史中按关键词排序；`production` 从空库重放同一份聊天，走生产写入、夜间整理、版本更新和只读检索。`recent` 只看最近消息，用于验证题目没有靠短窗口就答完。三组按相同的基础检索条数和字数预算比较，生产流程仍保有原话回查、常驻项和披露规则。生产组不把原话正文当作记忆注入。两组之差不能单独归因于摘要。
+
+The same synthetic timeline drives a Source-only lexical baseline, a recent-window control, and production capture, nightly maintenance, revision and read-only retrieval. Source-only quotes only within the question's conversation. Production applies its own disclosure rules and may use raw evidence to locate current memories. The comparison covers the complete paths rather than attributing all differences to summarization.
+
+```bash
+python -m benchmarks.memory_replay --profile trial --validate
+python -m benchmarks.memory_replay --profile full --holdout /path/to/holdout-v1.json --source-only
+python -m benchmarks.memory_replay --profile trial --live --snapshot dentist/q2
+python -m benchmarks.memory_replay --profile full --holdout /path/to/holdout-v1.json --live
+```
+
+- `trial`：10,000 条消息、30 道公开题。`full`：300,000 条消息、90 道公开题加从独立文件读取的 30 道留存题。正式档以试跑的 10,000 条为前缀，留出积累期后再测其余 90 题。要求主人会话历史至少 100,000 条，而且至少一个主人计分点有 10,000 条可全文披露、仍可检索的记忆；未达规模不出正式成绩。
+- `--source-only` 独立运行原话检索基线：使用同一时间线、题目、检索预算和判分规则，只访问提问所在会话当时可见的原话。它不访问网络、不建生产数据库、不执行夜间整理，也不要求生产记忆池达到万级。仅 AI 印象题不进入该组分母。报告为 `memory-replay.json` 和 `memory-replay.md`，包含数据指纹、逐题结果及隐私判定；这不是生产组正式成绩。
+- `--live` 才访问 DeepSeek 官方 API：`deepseek-flash`（执行时核实的版本为 `DeepSeek-V4.1-Flash-1017`），仅为整理生成摘要、印象及维护所需输出。密钥从 `DEEPSEEK_API_KEY` 读取。`--max-model-calls` 可设置调用上限，`--min-balance-cny` 可在检查点前按账户余额决定是否继续；自动测试使用替身，不需要网络。跑分不调用最终回复模型，不统计耗时。
+- 每题冻结允许的原话编号和可接受的关键表述。印象在生产组正式计分，原话组标为不适用。报告逐题列出候选、最终命中、错误原因、可搜范围，以及「仅原话通过」「仅生产通过」。旧值必须明确撤回；隐私越界单独标记，不用总分抵消。一次完整运行只报告这次的成绩，不要求真实模型重复输出一致。
+- 完整报告写入新运行目录的 `memory-replay.json` 和 `memory-replay.md`。大语料、留存题、数据库、快照和运行结果不提交、不使用 Git LFS。试跑按天、正式档每五个模拟日保存检查点；中断后用 `--resume-from RUN_DIRECTORY --live` 在新目录继续。只续已保存的日期，检查点之后尚未保存的模型调用可能需要重做。退出码 `1` 表示完整运行观察到隐私违规，`2` 表示运行或规模未完成。
+- 使用 `--compare baseline/memory-replay.json candidate/memory-replay.json` 逐题比较两个完整版本；数据指纹、模型参数、评测器和配置不同则拒绝比较。
+- 使用 `--check-snapshot /path/to/snapshot-dentist__q2.db dentist/q2` 可离线复查同一题、同一时刻的生产检索。正式档复查需带原 `--profile full --holdout`。快照结果只用于排查。
+
+The trial uses 10,000 messages and 30 public probes. It is also the first 10,000 messages of the full scenario, but a finished trial is not a full-run checkpoint. The full profile uses 300,000 messages and all 120 probes, including 30 held-out probes from a separate file. `--source-only` measures raw dialogue retrieval in memory with no API, database or nightly maintenance, and excludes impression-only probes from its rate. A full production run additionally requires a 10,000-memory fully disclosable pool at a scored owner checkpoint. Run `--live` explicitly with `DEEPSEEK_API_KEY` to use DeepSeek during maintenance. No reply model or latency enters scoring. Exit code `1` flags a completed run with a privacy violation; `2` means a run or its required scale is incomplete. Saved checkpoints can resume into a new directory; same-time snapshots are diagnostic only. Reports store counts and identifiers rather than chat or model text.
+
+**无效上下文占比**＝实际送入上下文的无效记忆片段数 ÷ 实际送入的片段总数。无效指片段既不支持本题标注证据也不提供有出处的撤回，或片段带有判据识别出的过时、越界或无依据内容。同一片段最多计一次；只被选为候选但未送入的片段不计。报告记录逐题分子和分母，整组先加总再相除，不取逐题百分比的平均。无答案和受限题返回的噪声也计入；不适用题、补前文诊断不进入总计。无片段时用 `null`（报告显示 `—`）。它衡量本题标注下的上下文噪声，与题目通过率和隐私判定分开。
+
+**Context error rate** is invalid delivered pieces divided by all delivered pieces. A piece is invalid if it supports neither annotated evidence nor a sourced retraction, or if the grader flags it as stale, disallowed, or unsupported. Count a piece once, and exclude candidates that never reached context. Reports show counts per probe and pool the counts before dividing. Include noise on unanswerable and blocked probes; exclude inapplicable probes and context diagnostics from the pooled rate. An empty context has no rate (`null`, rendered as `—`). This measure is separate from probe pass rate and privacy findings.
+
+### 本机向量对照 / Local vector control
+
+```bash
+python -m pip install -r benchmarks/requirements-vector.txt
+ollama pull qwen3-embedding:0.6b
+python -m benchmarks.memory_replay --profile trial --vector
+python -m benchmarks.memory_replay --profile full --holdout /path/to/holdout-v1.json --vector --vector-cache .tmp/benchmarks/vector-cache/full
+```
+
+先启动本机 Ollama，监听 `127.0.0.1:11434`。`--vector` 只请求本地向量接口。BM25 与 Qwen 在同一条时间线上使用相同的同会话可见范围、候选数、字数限制、证据判分。原话按条编码，问句带检索指令；用归一化向量计算精确相似度，分数相同时按原话编号排序。印象题不计分，补前文诊断另列；两组的隐私违规都单独报告。结果说明这套题的排序差异，不涉及 Dream、生产检索或回复生成。
+
+向量默认写入本次结果目录下的 `vectors/`；完整 30 万条的 1024 维 `float32` 缓存约 1.14 GiB。`--vector-cache` 可用同一目录续跑或复用已确认批次，模型或语料不匹配时使用新目录。异常退出若留下 `running.lock`，确认其中的进程已停止后再移除该锁文件。复用缓存仍需要 Ollama 校验模型、编码问句。JSON 和 Markdown 报告包含语料、题库及模型指纹，分难度和主题汇总，并保留逐题证据计数及失败原因。语料、留存题、权重、向量和运行报告保留在本地。
+
+Start Ollama on `127.0.0.1:11434` before running `--vector`. The two arms share the timeline, same-conversation scope, limits and evidence grader. Qwen encodes each source message as-is and uses a retrieval instruction for queries; the runner ranks by exact cosine similarity with Source ID as the tie-breaker. Impression probes are excluded and context diagnostics are counted separately. The command measures original-message retrieval and does not run Dream, production retrieval, or a reply model.
+
+The 300,000-message profile needs about 1.14 GiB for 1024-dimensional float32 vectors. Reuse `--vector-cache` to resume or skip completed document batches, and use a new directory if the model or corpus changes. If an abrupt stop leaves `running.lock`, remove that file only after confirming its recorded process has stopped. Reuse still requires Ollama for model validation and query encoding. Reports include fingerprints, per-probe results, and privacy findings; keep holdout probes, weights, vectors, and generated reports local.
+
 ## 固定记忆回归
 
 ```bash

@@ -15,8 +15,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - name: 安装契约测试依赖
-        run: python -m pip install -r requirements-dev.txt
+      - name: 安装后端验证依赖
+        run: python -m pip install -r requirements-dev.txt -r benchmarks/requirements-vector.txt
       - name: 语法检查
         run: |
           find . -name "*.py" -not -path "./.git/*" | xargs -I{} python -c "import ast,sys;ast.parse(open('{}').read())"
