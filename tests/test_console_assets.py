@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from test_console import module, ROOT
 from persona_pack_fixture import pack, png
+from platform_support import symlink_or_skip
 
 
 class PackAssetsTest(unittest.TestCase):
@@ -33,10 +34,10 @@ class PackAssetsTest(unittest.TestCase):
         self.assertEqual(reopened.artwork(ref), complete['artwork'])
         backup = list((self.path / '.trash').glob('*.json'))
         self.assertEqual(len(backup), 1)
-        self.assertEqual(json.loads(backup[0].read_text())['version'], self.seed['version'])
+        self.assertEqual(json.loads(backup[0].read_text(encoding='utf-8'))['version'], self.seed['version'])
         reopened.remove(ref)
         self.assertEqual(reopened.catalog('mine')['total'], 0)
-        archived = [json.loads(p.read_text()) for p in (self.path / '.trash').glob('*.json')]
+        archived = [json.loads(p.read_text(encoding='utf-8')) for p in (self.path / '.trash').glob('*.json')]
         self.assertIn(complete, archived)
         reopened.save(complete)
         self.assertEqual(reopened.bundle(ref), complete)
@@ -81,7 +82,7 @@ class PackAssetsTest(unittest.TestCase):
         ref = self.adapter.save(complete)
         preview = service.pack_detail(ref)
         path = self.path / (self.seed['id'] + '.json')
-        path.write_text(json.dumps({**complete, 'licenseText': 'Changed license'}))
+        path.write_text(json.dumps({**complete, 'licenseText': 'Changed license'}), encoding='utf-8')
         with self.assertRaisesRegex(ValueError, 'pack_changed'):
             service.persona_action({'operation': 'install', 'reference': ref,
                 'expectedId': None, 'expectedRevision': 0,
@@ -100,14 +101,14 @@ class PackAssetsTest(unittest.TestCase):
     def test_official_artwork_is_local_readonly_and_rejects_symlinks(self):
         official = self.path / 'official'
         directory = official / self.seed['id']; directory.mkdir(parents=True)
-        (official / 'index.json').write_text(json.dumps([self.seed['id']]))
-        (directory / 'persona.json').write_text(json.dumps(self.seed))
-        (directory / 'LICENSE').write_text('CC0 fixture')
+        (official / 'index.json').write_text(json.dumps([self.seed['id']]), encoding='utf-8')
+        (directory / 'persona.json').write_text(json.dumps(self.seed), encoding='utf-8')
+        (directory / 'LICENSE').write_text('CC0 fixture', encoding='utf-8')
         (directory / 'artwork.png').write_bytes(png())
         adapter = type(self.adapter)(official, self.path / 'mine')
         self.assertIsNotNone(adapter.catalog('official')['items'][0]['artworkRef'])
         (directory / 'artwork.png').unlink()
-        (directory / 'artwork.png').symlink_to(ROOT / 'LICENSE-MIT')
+        symlink_or_skip(self, directory / 'artwork.png', ROOT / 'LICENSE-MIT')
         with self.assertRaises(ValueError): adapter.bundle('official/' + self.seed['id'])
 
 

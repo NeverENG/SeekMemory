@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### 中文
+- 测试：Windows 本机运行不再因系统默认编码与符号链接权限失败；测试读写文件显式使用 UTF-8，缺少符号链接能力时跳过相关用例而不是报错。不改变运行时代码、存储格式或公开行为。
 - 网关：回环内核 `/healthz` 改为报告真实产品版本与本次启动的生效 `runtime_gate_enabled`，附 `pid`/`ready`/`started_at`；正常退出（含 POSIX SIGTERM）删除本次进程发布的 `runtime.json`，仅当文件仍是本进程写入的端口与令牌。不改变存储格式、公开配置或端点路径。
 - 网关：运行时事件忽略未知字段并计入 `/status` 的 `runtime_ingress.ignored_fields`，`record_delivery` 字段类型错误返回 400、`action_result` 明确返回 501，非对象 JSON 返回 `400 invalid_body`。不改变存储格式、公开配置或端点路径。
 - 网关：新增回环契约模块与 `contract.json` 镜像（版本、能力、路由），`/healthz` 暴露 `contract`、`capabilities` 与 `subject_fingerprint`（owner 的 SHA-256 前 12 位）。客户端可据此做区间协商与主体自检；不改变存储格式、公开配置或既有字段。
@@ -24,6 +25,7 @@
 - #233：新增离线只读的纠错影响图检查，有界比对当前血缘与原始树边，核对当前版本证据，明确报告多父路径及不一致、证据缺失、跨主体、环和截断；不推断应如何修订，也不接入生产 Dream。仅查询既有字段，不改已存数据格式、边或公开配置。
 
 ### English
+- Tests: local Windows runs no longer fail on the platform default codec or a missing symlink privilege; test file IO uses explicit UTF-8 and symlink cases skip when the OS forbids links. No runtime code, stored data or public behaviour changes.
 - Gateway: add a loopback contract module and a `contract.json` mirror (version, capabilities, routes); `/healthz` now exposes `contract`, `capabilities` and `subject_fingerprint` (first 12 hex of the owner's SHA-256). Clients can negotiate a range and self-check the subject; stored formats, public configuration and existing fields are unchanged.
 - Gateway: the loopback entry now enqueues requests for one worker thread that owns the memory service, keeping SQLite/Cache single-thread ownership. The business queue is bounded; a full queue returns 429 with `Retry-After` and a wait beyond the job timeout returns 503. `/healthz` and `/status` skip the queue (status is the worker's latest snapshot), responses carry `x-request-id`, and healthz exposes request counts, status distribution, queue depth and slowest latency; access logs stay content-free. Adds the `gateway_queue_size` startup setting; public plugin configuration is unchanged.
 - Gateway: loopback `/healthz` now reports the real product version and the effective `runtime_gate_enabled` of the running process, plus `pid`, `ready` and `started_at`; a normal shutdown (including POSIX SIGTERM) removes the `runtime.json` this process published, and only while it still carries this process's port and token. Stored formats, public configuration and endpoint paths are unchanged.

@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from scripts.package_plugin import package_plugin  # noqa: E402
+from platform_support import symlink_or_skip  # noqa: E402
 
 
 class PackageTests(unittest.TestCase):
@@ -145,13 +146,13 @@ class PackageTests(unittest.TestCase):
         original = license_path.read_bytes()
         license_path.unlink()
         with self.assertRaises(ValueError): package_plugin(self.root, self.output)
-        license_path.symlink_to(ROOT / "LICENSE-MIT")
+        symlink_or_skip(self, license_path, ROOT / "LICENSE-MIT")
         with self.assertRaises(ValueError): package_plugin(self.root, self.output)
         license_path.unlink()
         license_path.write_bytes(b"x" * 65537)
         with self.assertRaises(ValueError): package_plugin(self.root, self.output)
         license_path.write_bytes(original)
-        (self.root / "persona_seeds/index.json").write_text('["../escape"]')
+        (self.root / "persona_seeds/index.json").write_text('["../escape"]', encoding="utf-8")
         with self.assertRaises(ValueError): package_plugin(self.root, self.output)
 
     def test_packaged_artwork_is_validated_and_reproducible(self):
@@ -166,7 +167,7 @@ class PackageTests(unittest.TestCase):
             target.write_bytes(contents)
             with self.assertRaises(ValueError): package_plugin(self.root, self.output)
         target.unlink()
-        target.symlink_to(ROOT / "LICENSE-MIT")
+        symlink_or_skip(self, target, ROOT / "LICENSE-MIT")
         with self.assertRaises(ValueError): package_plugin(self.root, self.output)
 
     def test_missing_runtime_resource_fails(self) -> None:

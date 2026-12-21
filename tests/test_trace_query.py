@@ -83,7 +83,7 @@ class TraceQueryTests(unittest.TestCase):
 
     def test_reload_revalidates_private_fields_and_query_never_rewrites_file(self):
         row = self.store.snapshot()["events"][0]
-        with self.path.open("a") as stream:
+        with self.path.open("a", encoding="utf-8") as stream:
             stream.write("{broken\n")
             stream.write(json.dumps({**row, "message": "PRIVATE_SENTINEL",
                                      "subject_id": "PRIVATE_SENTINEL"}) + "\n")
