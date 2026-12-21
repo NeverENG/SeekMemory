@@ -20,6 +20,8 @@ from pathlib import Path
 from typing import Any
 
 from .bounded_io import DeadlineReader, IngressError
+from .contract import (CAPABILITIES, CONTRACT_MAX, CONTRACT_MIN, CONTRACT_VERSION,
+                       route_table)
 from .metrics import GatewayMetrics
 from .runtime import APP_VERSION, HOST_CONTRACT, STARTED_AT
 from .worker import JOB_TIMEOUT_SECONDS, ServiceWorker, WorkItem
@@ -30,18 +32,8 @@ COMMIT_BYTES = 8 * 1024 * 1024
 HEADER_SECONDS = 2
 BODY_SECONDS = 5
 
-# method/path -> (service method, needs a JSON body)
-ROUTE_TABLE: dict[tuple[str, str], tuple[str, bool]] = {
-    ("POST", "/runtime/events"): ("runtime_event", True),
-    ("POST", "/runtime/context"): ("runtime_context", True),
-    ("POST", "/capture"): ("capture", True),
-    ("POST", "/recall"): ("recall", True),
-    ("GET", "/persona"): ("persona", False),
-    ("POST", "/persona"): ("persona_write", True),
-    ("GET", "/status"): ("status", False),
-    ("GET", "/extract/plan"): ("extract_plan", False),
-    ("POST", "/extract/commit"): ("extract_commit", True),
-}
+# method/path -> (service method, needs a JSON body); kept in contract.py.
+ROUTE_TABLE = route_table()
 
 _REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
@@ -171,6 +163,10 @@ def make_handler(worker: ServiceWorker, token: str, *, health: dict[str, Any],
             payload["uptime_s"] = round(time.time() - STARTED_AT)
             payload["queue"] = {"depth": worker.depth(), "max": worker.max_queue}
             payload["metrics"] = metrics.snapshot()
+            payload["contract"] = {"version": CONTRACT_VERSION,
+                                   "min": CONTRACT_MIN, "max": CONTRACT_MAX}
+            payload["capabilities"] = list(CAPABILITIES)
+            payload["subject_fingerprint"] = worker.fingerprint()
             self._send(200, payload)
 
         def _send_status(self) -> None:

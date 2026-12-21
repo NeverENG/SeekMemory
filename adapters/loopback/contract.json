@@ -1,0 +1,28 @@
+{
+  "contract": {
+    "version": 1,
+    "min": 1,
+    "max": 1
+  },
+  "capabilities": [
+    "runtime_events",
+    "runtime_context",
+    "capture",
+    "recall",
+    "persona",
+    "status",
+    "extract_plan",
+    "extract_commit"
+  ],
+  "routes": [
+    {"method": "POST", "path": "/runtime/events", "service": "runtime_event", "body": true},
+    {"method": "POST", "path": "/runtime/context", "service": "runtime_context", "body": true},
+    {"method": "POST", "path": "/capture", "service": "capture", "body": true},
+    {"method": "POST", "path": "/recall", "service": "recall", "body": true},
+    {"method": "GET", "path": "/persona", "service": "persona", "body": false},
+    {"method": "POST", "path": "/persona", "service": "persona_write", "body": true},
+    {"method": "GET", "path": "/status", "service": "status", "body": false},
+    {"method": "GET", "path": "/extract/plan", "service": "extract_plan", "body": false},
+    {"method": "POST", "path": "/extract/commit", "service": "extract_commit", "body": true}
+  ]
+}
