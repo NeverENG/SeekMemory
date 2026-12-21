@@ -143,7 +143,7 @@ class LoopbackServerContractTest(unittest.TestCase):
             self.assertEqual(request("/extract/plan")[0], 204)
             code, failure = request("/capture", method="POST", body=["sensitive"],
                                     authorized=True)
-            self.assertEqual((code, failure), (500, {"error": "internal_error"}))
+            self.assertEqual((code, failure), (400, {"error": "invalid_body"}))
 
     def test_listener_creation_failure_closes_store(self) -> None:
         fake = Mock()
@@ -210,6 +210,31 @@ class LoopbackServerContractTest(unittest.TestCase):
             self.assertEqual(health["app_version"], self._metadata_version())
             self.assertTrue(health["ready"])
             self.assertEqual(health["host_contract"], 1)
+
+    def test_unknown_runtime_field_is_ignored_and_counted(self) -> None:
+        with self._running_server() as (base, _file):
+            code, receipt = _request(base, "/runtime/events", method="POST", body={
+                "kind": "accept_user",
+                "input": {"session_id": "s1", "text": "hello", "future_field": "x"},
+            })
+            self.assertEqual(code, 200)
+            self.assertTrue(receipt["source_id"])
+            _code, status = _request(base, "/status")
+            self.assertEqual(status["runtime_ingress"]["ignored_fields"], {"future_field": 1})
+
+    def test_malformed_delivery_is_a_client_error(self) -> None:
+        with self._running_server() as (base, _file):
+            self.assertEqual(_request(base, "/runtime/events", method="POST", body={
+                "kind": "record_delivery", "session_id": "s", "run_id": "r",
+                "response_chars": "abc",
+            }), (400, {"error": "invalid_runtime_reply"}))
+
+    def test_action_result_is_explicitly_unsupported(self) -> None:
+        with self._running_server() as (base, _file):
+            self.assertEqual(_request(base, "/runtime/events", method="POST", body={
+                "kind": "action_result", "action_id": "a", "run_id": "r",
+                "session_id": "s", "result": {"ok": True, "reason": ""},
+            }), (501, {"error": "not_implemented"}))
 
     def test_remove_published_deletes_only_its_own_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

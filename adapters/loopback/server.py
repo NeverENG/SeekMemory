@@ -132,9 +132,12 @@ def make_handler(service: MemoryService, token: str):
                 return {}
             raw = self.rfile.read_exact(length, seconds=BODY_SECONDS)
             try:
-                return json.loads(raw.decode("utf-8"))
+                parsed = json.loads(raw.decode("utf-8"))
             except (UnicodeError, json.JSONDecodeError) as exc:
                 raise IngressError(400, "invalid_json") from exc
+            if not isinstance(parsed, dict):
+                raise IngressError(400, "invalid_body")
+            return parsed
 
         def do_GET(self) -> None:  # noqa: N802
             self._route("GET")

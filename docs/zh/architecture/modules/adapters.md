@@ -53,6 +53,8 @@ AstrBot 最低声明版本 v4.24.1 的标准非流式流水线在 `ResultDecorat
 
 健康检查与生命周期：`/healthz` 的 `app_version` 读取 `metadata.yaml`，`runtime_gate_enabled` 反映本次启动的生效配置，并附 `pid`、`ready`、`started_at`；`version` 保留为产品版本，协议版本仍由 `host_contract` 与 `runtime_contract` 表达。正常退出（Ctrl+C 及 POSIX 上的 SIGTERM）会删除本次进程发布的 `runtime.json`，且仅当文件仍是本进程写入的端口与令牌；Windows 不投递 SIGTERM 处理器，该文件保留到下一次启动覆盖。
 
+运行时事件边界：`accept_user` 忽略未知字段并计入 `/status` 的 `runtime_ingress.ignored_fields`，不再整条拒绝；非对象 JSON 返回 `400 invalid_body`；`record_delivery` 的字段类型错误返回 `400 invalid_runtime_reply`，不再落到 500；`action_result` 因未接入动作账本明确返回 `501 not_implemented`。所有错误体为 `{"error": "<code>"}`，不含正文或令牌。
+
 入站信任边界比 HostGateway 窄：回环监听器只核实本次启动的 Bearer 令牌，不证明远程身份；宿主适配器（进程内 AstrBot 与独立的 DSH 客户端）负责把已核实的平台身份映射为宿主事实。`HostGateway.project()` 仅把宿主事实映射为 RuntimeInput；会话 ID、`subject_key`、消息 ID 或事件 ID 都不能替代令牌，也不能证明调用方身份。体积与接收时限归回环 HTTP 适配器；提示词信任归 #165，披露归 RecallService，调度归 AgentRuntime。已认证的异常本机调用方仍可能占用单线程服务直至有界的接收期限；该期限不约束业务执行。
 
 4／8 MiB 是试行传输限额，不是实测生产流量分位数。按实际 DSH `KernelClient` 的 JSON 序列化计算的字节样例（合成内容，**不是生产流量**）：2.5 万汉字 `/capture` 为 75,077 字节，140 万汉字为 4,200,103 字节，超过 4 MiB 限额；20 万空格 `/extract/commit` 为 200,050 字节，1900 汉字 `/persona` 为 5,744 字节。宣称试行限额适用于生产前，还需以仅含路由级字节数和耗时、**不含正文／令牌／身份编号**的方式测量真实宿主请求分布及慢请求频率。真实监听器的 DSH 契约测试确认：被拒绝的捕获不被当成已保存、不进入抽取队列，后续正常消息仍成功；未读取的上传被提前关闭时，DSH 客户端可能收到 HTTP 413，也可能收到连接重置（`kernel_down`），宿主不能假定一定能看到 413；这不证明生产兼容，也不覆盖独立验证服务。

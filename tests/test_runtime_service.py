@@ -102,20 +102,27 @@ class RuntimeServiceTest(unittest.TestCase):
         self.assertIn("text", context)
         self.assertIsInstance(context["info"], dict)
 
-    def test_unknown_dsh_input_field_keeps_existing_bad_request(self) -> None:
-        with self.assertRaises(urllib.error.HTTPError) as caught:
-            self._post("/runtime/events", {
-                "kind": "accept_user", "input": {
-                    "session_id": "s", "text": "hello", "host_object": {},
-                },
-            })
-        self.assertEqual(caught.exception.code, 400)
+    def test_unknown_dsh_input_field_is_ignored_and_counted(self) -> None:
+        status, receipt = self._post("/runtime/events", {
+            "kind": "accept_user", "input": {
+                "session_id": "s", "text": "hello", "host_object": {},
+            },
+        })
+        self.assertEqual(status, 200)
+        self.assertTrue(receipt["source_id"], "additive fields must not drop the capture")
         plan = urllib.request.Request(
             f"http://127.0.0.1:{self.endpoint['port']}/extract/plan?subject_key=loopback:default",
             headers={"authorization": "Bearer test-token"},
         )
         with urllib.request.urlopen(plan, timeout=2) as response:
-            self.assertEqual(response.status, 204, "invalid host facts must not create a Source")
+            self.assertEqual(response.status, 200, "the captured Source becomes an extraction task")
+        status_request = urllib.request.Request(
+            f"http://127.0.0.1:{self.endpoint['port']}/status",
+            headers={"authorization": "Bearer test-token"},
+        )
+        with urllib.request.urlopen(status_request, timeout=2) as response:
+            payload = json.loads(response.read())
+        self.assertEqual(payload["runtime_ingress"]["ignored_fields"], {"host_object": 1})
 
     def test_loopback_requires_bearer_token(self) -> None:
         request = urllib.request.Request(
