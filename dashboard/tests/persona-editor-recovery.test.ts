@@ -70,6 +70,13 @@ void test("persona size and network errors retain an editable draft while revisi
     assert.ok(value)
     return value
   }
+  const click = async (label: string) => {
+    const target = [...dom.document.querySelectorAll("button")].find(
+      (el) => el.textContent === label
+    )
+    assert.ok(target, label)
+    await act(async () => target.click())
+  }
   try {
     for (const mode of ["size", "network", "conflict"]) {
       const detail = detailSchema.parse({
@@ -92,11 +99,13 @@ void test("persona size and network errors retain an editable draft while revisi
         ledger: [],
       })
       let changed = false
+      let failRead = false
       const writes: Parameters<ManagementClient["update"]>[0][] = []
       const client: ManagementClient = {
         ...mockClient,
-        detail: async () =>
-          changed
+        detail: async () => {
+          if (failRead) throw new Error("Unavailable")
+          return changed
             ? {
                 ...detail,
                 artifact: {
@@ -104,7 +113,8 @@ void test("persona size and network errors retain an editable draft while revisi
                   header: { ...detail.artifact.header, revision: 3 },
                 },
               }
-            : detail,
+            : detail
+        },
         update: async (command) => {
           writes.push(command)
           if (mode === "conflict") changed = true
@@ -150,6 +160,14 @@ void test("persona size and network errors retain an editable draft while revisi
         })
         await settle()
       }
+      await click("取消")
+      assert.match(dom.document.body.textContent ?? "", /放弃未保存/)
+      const event = new dom.Event("beforeunload", { cancelable: true })
+      dom.dispatchEvent(event)
+      assert.ok(event.defaultPrevented)
+      await click("保留草稿")
+      assert.equal(field.getAttribute("value"), "Review correction")
+      assert.equal(writes.length, 0)
       await submit()
       if (mode === "size") {
         assert.match(
@@ -165,12 +183,39 @@ void test("persona size and network errors retain an editable draft while revisi
         mode === "conflict"
       )
       assert.equal(button().disabled, mode === "conflict")
+      if (mode === "conflict") {
+        const reload = "重新加载当前人格并核对（替换草稿）"
+        await click(reload)
+        await click("保留草稿")
+        assert.equal(field.getAttribute("value"), "Review correction")
+        failRead = true
+        await click(reload)
+        await click("放弃并重新加载")
+        assert.equal(field.getAttribute("value"), "Review correction")
+        assert.match(dom.document.body.textContent ?? "", /重新加载失败/)
+        failRead = false
+        await click(reload)
+        await click("放弃并重新加载")
+        assert.equal(field.getAttribute("value"), "")
+        assert.equal(writes.length, 1)
+        await click("取消")
+        assert.equal(closed, 3)
+        const cleanEvent = new dom.Event("beforeunload", { cancelable: true })
+        dom.dispatchEvent(cleanEvent)
+        assert.equal(cleanEvent.defaultPrevented, false)
+      }
+      if (mode === "size") {
+        await click("取消")
+        await click("放弃并关闭")
+        assert.equal(closed, 1)
+        assert.equal(writes.length, 0)
+      }
       if (mode === "network") {
         await submit()
         assert.equal(writes.length, 2)
         assert.equal(writes[0]?.expectedRevision, 2)
         assert.equal(writes[1]?.expectedRevision, 2)
-        assert.equal(closed, 1)
+        assert.equal(closed, 2)
       }
     }
   } finally {

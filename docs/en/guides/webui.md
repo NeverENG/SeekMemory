@@ -64,6 +64,9 @@ See [development setup](development.md) for the dashboard mock and build workflo
 ## Persona console and memory map
 
 The sidebar groups home, persona studio, memories, impressions, persona packs and Dream. Run traces have a single entry under System.
+
+Closing the current persona editor with unsaved changes requires confirmation. Keep the draft or press Escape in the confirmation to return to editing. Add or clear a pending style name before saving. After a revision conflict, the draft and edit reason are replaced only after you confirm and the latest version loads successfully. Drafts live only in the open editor. Save before navigating away or disconnecting.
+
 The studio compares historical revisions and requires a reason and confirmation before rollback. The store separates bundled seeds from local blueprints; installing creates a new active-persona revision without creating Sources or calling a model. Exporting the current persona retains only blueprint allowlisted fields, excluding raw dialogue, source evidence, ledger and revision history. Import and update only save files; installation requires a separate confirmation.
 
 The memory map uses Canvas perspective projection. It filters first, then displays the 80 most recently updated memories, with 40/80/120 choices. The surface mesh is decorative geometry, not semantic evidence; dashed links on selection represent associations supplied by the API. Drag to rotate, zoom, hover to preview and select to expand. Motion respects reduced-motion preferences. Protected nodes stay masked until an explicit protected-detail action.

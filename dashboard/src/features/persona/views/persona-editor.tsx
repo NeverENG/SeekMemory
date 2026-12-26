@@ -1,4 +1,4 @@
-import { useCallback, useId, useRef, useState } from "react"
+import { useCallback, useEffect, useId, useRef, useState } from "react"
 import { Button, DetailDrawer, Input } from "@/ui"
 import type { ManagementClient } from "@/features/control/model"
 import { useResource } from "@/features/shell/use-resource"
@@ -27,7 +27,8 @@ export function PersonaEditor({
   onSaved: () => Promise<void>
 }) {
   const reasonId = useId()
-  const [draft, setDraft] = useState<PersonaSettings | null>(null)
+  const promptId = useId()
+  const [changes, setChanges] = useState<PersonaSettings | null>(null)
   const [errors, setErrors] = useState<FieldErrors>({})
   const [reason, setReason] = useState("")
   const [error, setError] = useState("")
@@ -36,28 +37,93 @@ export function PersonaEditor({
   const acting = useRef(false)
   const read = useCallback(async () => {
     const detail = await client.detail(id)
-    setDraft(settingsFromDetail(detail))
-    setErrors({})
-    setError("")
-    setReviewRequired(false)
-    return detail
+    return { detail, settings: settingsFromDetail(detail) }
   }, [client, id])
   const vm = useResource(read)
-  const save = async () => {
-    if (!draft || !vm.data || acting.current || blocked || reviewRequired)
+  type LoadedPersona = Awaited<ReturnType<typeof read>>
+  const [replacement, setReplacement] = useState<LoadedPersona | null>(null)
+  const current = replacement ?? vm.data
+  const draft = changes ?? current?.settings
+  const [styleName, setStyleName] = useState("")
+  const [confirm, setConfirm] = useState<"close" | "reload" | null>(null)
+  const [reloading, setReloading] = useState(false)
+  const keep = useRef<HTMLButtonElement>(null)
+  const previousFocus = useRef<HTMLElement | null>(null)
+  const dirty = Boolean(
+    reason ||
+    styleName ||
+    (changes && JSON.stringify(changes) !== JSON.stringify(current?.settings))
+  )
+  useEffect(() => {
+    if (!dirty) return
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+    }
+    window.addEventListener("beforeunload", warn)
+    return () => window.removeEventListener("beforeunload", warn)
+  }, [dirty])
+  useEffect(() => {
+    if (confirm) keep.current?.focus()
+    else previousFocus.current?.focus()
+  }, [confirm])
+  const requestClose = () => {
+    if (acting.current) return
+    if (confirm) {
+      setConfirm(null)
       return
-    const result = editSettingsSchema(vm.data).safeParse(draft)
+    }
+    if (!dirty) {
+      onClose()
+      return
+    }
+    if (document.activeElement instanceof HTMLElement)
+      previousFocus.current = document.activeElement
+    setConfirm("close")
+  }
+  const reload = async () => {
+    if (acting.current) return
+    acting.current = true
+    setReloading(true)
+    try {
+      const fresh = await read()
+      setReplacement(fresh)
+      setChanges(null)
+      setReason("")
+      setStyleName("")
+      setErrors({})
+      setError("")
+      setReviewRequired(false)
+    } catch {
+      setError("重新加载失败，草稿已保留。请检查连接后重试。")
+    } finally {
+      acting.current = false
+      setReloading(false)
+      setConfirm(null)
+    }
+  }
+  const save = async () => {
+    if (
+      !draft ||
+      !current ||
+      acting.current ||
+      blocked ||
+      reviewRequired ||
+      confirm ||
+      styleName.trim()
+    )
+      return
+    const result = editSettingsSchema(current.detail).safeParse(draft)
     setErrors(result.success ? {} : fieldErrors(result.error))
     if (!result.success || !reason.trim()) return
     acting.current = true
     setBusy(true)
     setError("")
     try {
-      const { header } = vm.data.artifact
+      const { header } = current.detail.artifact
       await client.update({
         id,
         expectedRevision: header.revision,
-        payload: editedPayload(vm.data, result.data),
+        payload: editedPayload(current.detail, result.data),
         scope: header.scope,
         state: header.state,
         reason,
@@ -72,9 +138,10 @@ export function PersonaEditor({
           : "保存失败，草稿已保留，请检查输入或连接后重试"
       )
       try {
-        const current = await client.detail(id)
+        const latest = await client.detail(id)
         setReviewRequired(
-          current.artifact.header.revision !== vm.data.artifact.header.revision
+          latest.artifact.header.revision !==
+            current.detail.artifact.header.revision
         )
       } catch {
         // Keep the draft editable; the next write still carries its original CAS revision.
@@ -88,19 +155,65 @@ export function PersonaEditor({
     <DetailDrawer
       open
       onOpenChange={(open) => {
-        if (!open && !busy) onClose()
+        if (!open) requestClose()
       }}
       title="编辑当前人格"
       description="修改当前人格设定并保留历史"
     >
+      {confirm && (
+        <section className="space-y-4 p-6" aria-label="确认放弃草稿">
+          <h2 id={promptId} className="text-xl font-semibold">
+            放弃未保存的修改？
+          </h2>
+          <p className="text-sm leading-6 text-muted-foreground">
+            {confirm === "reload"
+              ? "重新加载成功后，最新版本将替换当前草稿并清空修改原因。"
+              : "关闭后，当前草稿和修改原因将无法恢复。已保存的版本不受影响。"}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              ref={keep}
+              aria-describedby={promptId}
+              type="button"
+              variant="outline"
+              disabled={reloading}
+              onClick={() => setConfirm(null)}
+            >
+              保留草稿
+            </Button>
+            {confirm === "reload" ? (
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={reloading}
+                onClick={() => void reload()}
+              >
+                {reloading ? "正在重新加载…" : "放弃并重新加载"}
+              </Button>
+            ) : (
+              <Button type="button" variant="destructive" onClick={onClose}>
+                放弃并关闭
+              </Button>
+            )}
+          </div>
+        </section>
+      )}
       <form
+        hidden={!!confirm}
         className="space-y-5 p-6"
         onSubmit={(e) => {
           e.preventDefault()
           void save()
         }}
       >
-        <h2 className="text-xl font-semibold">编辑当前人格</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-xl font-semibold">编辑当前人格</h2>
+          {dirty && (
+            <span role="status" className="text-xs text-muted-foreground">
+              有未保存的修改
+            </span>
+          )}
+        </div>
         <ResourceState
           loading={vm.loading}
           error={vm.error}
@@ -108,8 +221,10 @@ export function PersonaEditor({
         />
         {!vm.loading && draft && (
           <PersonaFields
+            key={current?.detail.artifact.header.revision}
+            pendingStyle={{ name: styleName, change: setStyleName }}
             value={draft}
-            onChange={setDraft}
+            onChange={setChanges}
             errors={errors}
             disabled={busy || reviewRequired}
           />
@@ -136,8 +251,9 @@ export function PersonaEditor({
           <Button
             type="button"
             variant="outline"
-            onClick={() => {
-              void vm.reload()
+            onClick={(event) => {
+              previousFocus.current = event.currentTarget
+              setConfirm("reload")
             }}
           >
             重新加载当前人格并核对（替换草稿）
@@ -152,6 +268,7 @@ export function PersonaEditor({
               reviewRequired ||
               vm.loading ||
               !draft ||
+              !!styleName.trim() ||
               !reason.trim()
             }
           >
@@ -161,7 +278,7 @@ export function PersonaEditor({
             type="button"
             variant="ghost"
             disabled={busy}
-            onClick={onClose}
+            onClick={requestClose}
           >
             取消
           </Button>
