@@ -5,11 +5,14 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 from astrbot.api import logger
 from astrbot.api.event import AstrMessageEvent
 
-from ...app.runtime.contracts import ActionKind, ActionRequest, ActionStatus
+from ...app.runtime.contracts import ActionKind, ActionRequest, ActionStatus, RuntimeInput
 from ...app.runtime.tools import tool_result_failed
+from ...app.runtime.policy.followup import followup_delay, requested_followup
 from ...perceive.calls import log_call
 from .attention import AttentionHooks
 from .runtime import AstrBotRuntimeAdapter
@@ -73,6 +76,28 @@ class AstrBotHooks:
             str(event.get_sender_id()),
         )
 
+    def _expression(self, event: RuntimeInput, final_ids: tuple[str, ...], framed: str, base: str) -> str:
+        """Attach only a complete optional directive within both host budgets."""
+        service = getattr(self._bindings, "relationship_expression", None)
+        if service is None or not event.private:
+            return ""
+        try:
+            mode = str(self._bindings._c("relationship_mode", "observe")).strip().lower()
+            if mode not in ("observe", "enforce") or self._bindings.services.capacity_service.degrade_recall:
+                return ""
+            note = service.directive(
+                text=event.text, speaker_id=event.speaker_id, session_id=event.session_id,
+                private=event.private, final_ids=final_ids,
+                as_of=datetime.fromtimestamp(self.clock(), timezone.utc),
+            )
+            budget = self._bindings.budget
+            if (not note or len(framed) + len(note) + 1 > budget.injection_chars
+                    or len(base) + len(note) + 1 > budget.system_chars):
+                return ""
+            return note + "\n"
+        except Exception:  # A missing host capability never interrupts ordinary recall.
+            return ""
+
     async def inject_memory(self, event: AstrMessageEvent, req) -> None:
         """Build disclosed context, attach it to the request, then explicitly record inclusion / 构造已披露上下文，附到请求后明确记录包含情况。"""
         trace_allowed = False
@@ -135,10 +160,26 @@ class AstrBotHooks:
                     + block
                     + "\n"
                 )
-                req.system_prompt = (req.system_prompt or "") + framed
+                base = req.system_prompt or ""
+                note = self._expression(runtime_input, info.get("final_ids", ()), framed, base)
+                req.system_prompt = base + framed + note
                 self._bindings.services.runtime.record_context_injection(context)
                 if self._bindings._c("debug_log", False):
                     logger.info(f"[seekmemory] 注入 {len(block)} 字")
+            status = AstrBotRuntimeAdapter.get_extra(event, "_seekmemory_correction", "")
+            if status and runtime_input.private and AstrBotRuntimeAdapter.matches_input(event):
+                note = {
+                    "corrected": "已保存本次资料更正，简短确认即可。",
+                    "restored": "已恢复上一次更正前的资料，简短确认即可。",
+                    "unconfirmed": "未能确认资料更正，请核对具体字段和新值，不要声称已修改。",
+                }.get(status)
+                if note:
+                    note = "\n【本轮资料处理结果】" + note
+                    base = req.system_prompt or ""
+                    budget = self._bindings.budget
+                    if (len(base) + len(note) <= budget.system_chars
+                            and len(block) + len(note) <= budget.injection_chars):
+                        req.system_prompt = base + note
             trace_info, trace_status = info, "ok"
         except Exception as e:  # noqa: BLE001
             trace_status = "error"
@@ -192,7 +233,9 @@ class AstrBotHooks:
             except Exception:
                 pass
             AstrBotRuntimeAdapter.bind_user(event, receipt)
-            self._schedule_proactive(umo)
+            if receipt.decision.reason not in ("stale_event", "replayed_event"):
+                self._correct_profile(event, runtime_input, receipt.source_id)
+                self._schedule_proactive(umo, text, sender, private=runtime_input.private)
             AstrBotRuntimeAdapter.apply_decision(event, receipt.decision)
 
             AstrBotRuntimeAdapter.apply_llm_gate(
@@ -203,12 +246,37 @@ class AstrBotHooks:
         except Exception:
             pass
 
-    def _schedule_proactive(self, session_id: str) -> None:
+    def _correct_profile(self, event, turn, source_id: str) -> None:
+        """Keep correction failures isolated from normal host ingestion and gating."""
+        if not turn.private or not source_id:
+            return
+        try:
+            services = self._bindings.services
+            if not services.access_service.may_remember(turn.session_id, turn.speaker_id):
+                return
+            status = services.ingest_service.correct_profile(
+                turn.text, session=turn.session_id, speaker=turn.speaker_id,
+                source_id=source_id, private=turn.private,
+            )
+            if status:
+                AstrBotRuntimeAdapter.set_extra(event, "_seekmemory_correction", status)
+        except Exception:
+            return
+
+    def _schedule_proactive(self, session_id: str, text: str = "", sender: str = "",
+                            *, private: bool = False) -> None:
         """Delegate enabled proactive scheduling to runtime / 将已启用主动调度委托给运行时。"""
         if not bool(self._bindings._c("proactive_enabled", False)):
             return
         try:
-            delay = float(self._bindings._c("proactive_idle_seconds", 1800))
+            delay = followup_delay(text, idle_seconds=float(self._bindings._c("proactive_idle_seconds", 1800)))
+            request = requested_followup(text)
+            if delay is None or (request is not None and (
+                not private or not self._bindings._c("runtime_gate_enabled", False)
+                or not self._bindings.services.access_service.may_remember(session_id, sender)
+            )):
+                self._bindings.services.runtime.clear_proactive(session_id)
+                return
             schedule = getattr(self._bindings.services.runtime, "schedule_proactive", None)
             if callable(schedule):
                 schedule(session_id, delay, now=self.clock())

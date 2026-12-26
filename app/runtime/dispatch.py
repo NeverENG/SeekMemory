@@ -21,6 +21,7 @@ from .runs import RunHandle
 from .send_claim import SendBlocked, SendClaim
 from .unread_context import UnreadSourceReader, assemble_unread_input
 from .topics import TopicCandidate
+from .policy.followup import requested_followup
 from .writeback import DeliveryReceipt, DeliveryWritebacks
 
 
@@ -356,7 +357,13 @@ class Dispatch:
         run_id = str(context.run_id or "")
         if not decision.should_speak:
             return RunResult(run_id, session_id, False, error="not_due")
-        if self.model_gateway is None or (
+        request = None
+        if topic is not None and topic.kind == "requested_followup":
+            request = requested_followup(context.text)
+            if (request is None or not context.source_id or topic.memory_ids != (context.source_id,)
+                    or request.message != topic.text):
+                return RunResult(run_id, session_id, False, error="superseded")
+        if (request is None and self.model_gateway is None) or (
             self.action_executor is None and self.message_sender is None
         ):
             return RunResult(run_id, session_id, False, error="runtime_port_missing")
@@ -377,24 +384,28 @@ class Dispatch:
         )
         claimed = transitions.snapshot(self.store.get(session_id))
         try:
-            memory = self.build_context(runtime_input, now=moment, reason="proactive")
-            prompt = (memory.text or "").strip()
-            if topic_text:
-                prompt = (
-                    f"{prompt}\n\n主动由头（来自记忆）：{topic_text}"
-                ).strip()
-            if guard is not None:
-                guard.raise_if_invalid()
-            self.record_context_injection(memory)
-            if guard is not None:
-                guard.raise_if_invalid()
-            reply = await self.model_gateway.complete(
-                session_id, prompt or context.text, None
-            )
-            if guard is not None:
-                guard.raise_if_invalid()
-            if not str(reply or "").strip():
-                raise RuntimeError("empty_response")
+            if request is not None:
+                # Never pass a reminder or related private memories into a model prompt.
+                reply = request.message
+            else:
+                memory = self.build_context(runtime_input, now=moment, reason="proactive")
+                prompt = (memory.text or "").strip()
+                if topic_text:
+                    prompt = (
+                        f"{prompt}\n\n主动由头（来自记忆）：{topic_text}"
+                    ).strip()
+                if guard is not None:
+                    guard.raise_if_invalid()
+                self.record_context_injection(memory)
+                if guard is not None:
+                    guard.raise_if_invalid()
+                reply = await self.model_gateway.complete(
+                    session_id, prompt or context.text, None
+                )
+                if guard is not None:
+                    guard.raise_if_invalid()
+                if not str(reply or "").strip():
+                    raise RuntimeError("empty_response")
             blocked = await self._send_claimed(
                 SendClaim(self.store, self.writebacks, session_id, claimed, run_id, guard),
                 reply, f"proactive:{run_id}", before_send,

@@ -1,0 +1,26 @@
+"""Run the frozen dialogue suites in clean interpreters, as for baseline comparisons."""
+
+import json
+from pathlib import Path
+import subprocess
+import sys
+import unittest
+
+
+class ConversationBenchmarkTest(unittest.TestCase):
+    def run_suite(self, name):
+        return json.loads(subprocess.check_output(
+            [sys.executable, "-m", "benchmarks." + name],
+            cwd=Path(__file__).resolve().parents[1], timeout=90,
+        ))
+
+    def check_report(self, report, count):
+        self.assertEqual(len(report["rows"]), count)
+        self.assertEqual([row for row in report["rows"] if not row["passed"]], [])
+
+    def test_dialogue(self):
+        self.check_report(self.run_suite("correction_dialogue"), 24)
+        report = self.run_suite("conversation")
+        for name in ("expression", "followup"):
+            with self.subTest(name=name):
+                self.check_report(report[name], 16)

@@ -1,0 +1,103 @@
+"""Single-turn expression on explicit request. No reply gate, scores or evidence in output.
+
+用户明确请求时只调整本轮语气，输出不含回复权限、分数或证据。
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+import re
+
+from .ports import ArtifactStore, SourceStore
+
+try:
+    from ..app.ports import RelationshipEventStore
+    from ..core.domain.character.bot_behavior import trusted_self_persona
+    from ..core.domain.social.expression import Expression, Situation, preview_expression
+    from ..core.domain.social.relationship import relationship_id, snapshot_from_payload
+    from ..core.domain.social.relationship_rules import RelationshipScoringPolicy, project_relationship
+    from ..maintain.relationship import verified_event_from_row
+except ImportError:
+    from app.ports import RelationshipEventStore
+    from core.domain.character.bot_behavior import trusted_self_persona
+    from core.domain.social.expression import Expression, Situation, preview_expression
+    from core.domain.social.relationship import relationship_id, snapshot_from_payload
+    from core.domain.social.relationship_rules import RelationshipScoringPolicy, project_relationship
+    from maintain.relationship import verified_event_from_row
+
+
+_REQUEST = re.compile(
+    r"(?:请|麻烦你|能不能|可以)?(?:按|按照|根据|结合)(?:我们|咱们)(?:之间)?的?"
+    r"(?:关系|熟悉的?程度|熟悉度|亲近程度)[，, ]*"
+    r"(?:调整(?:一下)?(?:这次|本轮|这轮)?(?:聊天|说话|回复)?的?语气|(?:和|跟)我(?:聊天|聊聊|说话))"
+    r"(?:吧|吗|好吗)?[。！!？?]*"
+)
+_STYLE = {
+    Expression.WARM: "温和地回应，别强加亲密感",
+    Expression.RELAXED: "表达可以轻松自然，不必套近乎",
+    Expression.RESERVED: "保持克制、礼貌，仍正常提供帮助",
+}
+_FIXED = re.compile(r"固定语气|不(?:得|要|可)?(?:改变|调整|切换)语气|始终保持正式|严禁改变口吻")
+
+
+@dataclass(frozen=True)
+class RelationshipExpressionService:
+    """Read the verified V2 projection only for a narrowly scoped private request."""
+
+    artifacts: ArtifactStore
+    sources: SourceStore
+    events: RelationshipEventStore
+
+    def directive(self, *, text: str, speaker_id: str, session_id: str, private: bool,
+                  final_ids: tuple[str, ...], as_of: datetime) -> str:
+        """Return a fixed instruction or nothing. Do not expose storage failures."""
+        if (private is not True or not speaker_id or not session_id or not final_ids
+                or len(text) > 80 or not _REQUEST.fullmatch(text.strip())):
+            return ""
+        try:
+            personas = [art for key in final_ids if (art := self.artifacts.get(key))
+                        and trusted_self_persona(art)]
+            if len(personas) != 1:
+                return ""
+            persona = personas[0].payload
+            if any(_FIXED.search(str(persona.get(k, ""))) for k in ("text", "style", "boundaries")):
+                return ""
+            style = self._style(speaker_id, session_id, as_of)
+        except Exception:  # An unavailable view cannot interrupt or modify ordinary replies.
+            return ""
+        if not style:
+            return ""
+        return f"【本轮语气】仅在符合既有人格和边界时，{style}。不改变事实、权限或隐私限制。"
+
+    def _style(self, speaker: str, session: str, now: datetime) -> str:
+        art = self.artifacts.get(relationship_id(speaker))
+        if (not art or art.header.family != "relationship" or art.header.state != "active"
+                or art.header.subject_id != speaker or art.header.scope != "private"):
+            return ""
+        keys = frozenset(art.header.lineage.sources)
+        if not keys or len(keys) > 128:
+            return ""
+        evidence = self.sources.sources_by_ids(sorted(keys))
+        if set(evidence) != keys or any(s.session_id != session for s in evidence.values()):
+            return ""
+        stored = snapshot_from_payload(art.payload, subject_id=speaker, artifact_id="", revision=0)
+        evaluated = datetime.fromisoformat(stored.evaluated_at)
+        if evaluated > now:
+            return ""
+        policy = RelationshipScoringPolicy(**art.payload["policy"])
+        verified = []
+        for row in self.events.by_subject(speaker, policy.verifier_version):
+            if row.status != "verified" or row.subject_id != speaker or row.primary_source_id not in keys:
+                continue
+            event = verified_event_from_row(row, self.sources, evidence=evidence)
+            if event is None or event.scope.value != "private":
+                return ""
+            verified.append(event)
+        if {key for event in verified for key in event.source_ids} != keys:
+            return ""
+        if project_relationship(verified, evaluated, policy) != stored:
+            return ""
+        current = project_relationship(verified, now, policy)
+        result = preview_expression(current, subject_id=speaker, as_of=now, situation=Situation.CASUAL,
+                                    same_private_context=True, persona_allows_change=True)
+        return _STYLE.get(result, "")

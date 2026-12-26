@@ -193,6 +193,10 @@ class RuntimeWorker:
                         if not selected:
                             return None
                         decision = selected[0].decision
+                    if topic is not None and topic.kind == "requested_followup" and self.topic_source is not None:
+                        # Permission or the latest Source may have changed while queued.
+                        if self._topic_for(session_id, moment) != topic:
+                            return None
                     return await self.runtime.dispatch_proactive(
                         self.run_context(session_id, moment),
                         decision,

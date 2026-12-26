@@ -54,6 +54,12 @@ Runtime 自有后台派发在发起动作和进入宿主端口前同步复核本
 
 `DefaultProactivePolicy` 是确定性的纯状态策略。它要求显式传入 `now`，返回下一次可执行时间，并检查到期时间、安静截止时间、冷却、重试、忽略连击退避和尝试次数上限。它不做 I/O、不调用模型、不修改状态；默认关闭，只有 runtime composition 明确启用后才会生效。`plan_proactive_dispatch` 按到期时间排序可执行会话，应用每轮派发上限，并将超出部分作为仍然到期的任务留待后续轮次。宿主通过 `AgentRuntime.schedule_proactive()` 持久化显式到期时间；AstrBot 在启用 proactive 后由消息入口按 `proactive_idle_seconds` 排期。`TopicSource` 从 Source-backed 缓冲投影中提供记忆由头；成功查询但没有候选时 worker 清除该次主动机会，不发送空主动。话题查询抛错则仅记无正文诊断，保留到期标记供后续轮询重试，不把暂时失败当作没有候选。
 
+### 私聊约定的提醒和问候
+
+AstrBot 仅在 `runtime_gate_enabled` 与 `proactive_enabled` 都为真时派发，默认关闭。可在私聊发送「30分钟后提醒我面试」「明天问问我考试怎么样」「稍后关心一下我的复诊」。识别完整的中文请求，支持数字分钟、小时、天（最长 7 天），「明天」「后天」分别按 24 和 48 小时计算。实际时间取请求延迟和 `proactive_idle_seconds` 中较长者，受轮询、安静时段和现有冷却约束。它不保证准点，也不会把普通聊天自动推断为预约。
+
+每个会话复用一个排期，只有最新用户 Source 的请求有效。后续输入替换旧排期，取消或已完成（例如「取消提醒」「面试已经结束了」）清除机会。普通输入可按原策略产生闲聊机会，旧请求不能从缓冲恢复为闲聊。重启后可从现有 Source 与会话状态检查排期，超过约定到期时间 24 小时则放弃。发送前核对 Source、发言人、私聊会话和记忆权限。只支持面试、考试、复诊、带钥匙、取快递、开会、喝水、交作业、答辩和比赛。用固定短句，经原有动作执行与交付确认路径发送，不调用模型或额外召回，复诊只用泛化措辞。
+
 当主动派发等待 worker 并发名额时，获得名额后按新时刻重新读取当前会话状态并评估主动策略；旧机会已清理或被新输入推迟则跳过，不调用模型/发送，也不消耗新的到期标记。
 
 `ActionExecutor` 是 Runtime 发起 action 的唯一执行/审计协调者：先写 attempt，再调用 `ActionPort`，最后写 terminal；可选的 `RunHandle` guard 在尝试前及宿主调用前同步检查，过期时不调用宿主；若尝试已记录则记 `cancelled`。宿主调用一旦开始，即便随后被覆盖也按实际回执记录，不伪称撤销。启用运行准入的 Runtime 自有后台派发已传入此 guard；普通宿主回复尚未接入。`ActionMessageSender` 只是 `SEND_TEXT` 的兼容适配器。`ActionLedger` 记录动作尝试及至多一个终态（`succeeded`、`failed` 或 `cancelled`）。幂等键由会话、run、动作类型和宿主 callback key 稳定生成；callback key 本身不会落盘。`RepoActionSink` 通过 `RuntimeEpisodeRepository` 写入元数据。审计仅保留标识符、时间戳、受限原因码、尝试序号和状态，不保存消息正文、prompt、工具参数或结果。

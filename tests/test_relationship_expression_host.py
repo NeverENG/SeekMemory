@@ -1,0 +1,146 @@
+"""AstrBot request preparation through SQLite, runtime and a fake SDK event."""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from importlib import import_module
+from pathlib import Path
+from types import SimpleNamespace
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT.parent))
+
+
+def module(name):
+    return import_module(f"{ROOT.name}.{name}")
+
+
+with patch.dict(sys.modules, {
+    "astrbot.api": SimpleNamespace(logger=SimpleNamespace(error=lambda *_: None)),
+    "astrbot.api.event": SimpleNamespace(AstrMessageEvent=object, filter=None),
+}):
+    Hooks = module("adapters.astrbot.hooks").AstrBotHooks
+    Adapter = module("adapters.astrbot.context").SeekMemoryContextAdapter
+    runtime = module("app.runtime")
+    Budget = module("app.budget").ContextBudget
+    make = module("core.artifact").make
+    Graph = module("core.graph").Graph
+    Source = module("core.source").Source
+    rules = module("core.relationship_rules")
+    consolidate = module("maintain.relationship").consolidate_relationships
+    open_store = module("store").open_store
+    Cache = module("store.cache").Cache
+    Recall = module("services.recall_service").RecallService
+    Expression = module("services.relationship_expression").RelationshipExpressionService
+
+
+ASK = "请根据我们的熟悉程度调整这次聊天的语气"
+SESSION = "bot:FriendMessage:u1"
+NOW = datetime(2026, 12, 30, tzinfo=timezone.utc)
+
+
+class RelationshipHostTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.db = open_store(":memory:")
+        self.addCleanup(self.db.close)
+        self.cache = Cache(self.db.artifacts)
+        self.config = {}
+        self.trace = []
+        self.recorded = []
+        recall = Recall(cache=self.cache, graph=Graph(self.db.artifacts), artifacts=self.db.artifacts,
+                        sources=self.db.sources, budget=Budget(), config=self.config.get,
+                        owner_umo=lambda: SESSION)
+
+        def context(request):
+            return runtime.MemoryContext(*recall.query(request.query, request.session_id,
+                                                       request.private, request.speaker_id))
+
+        adapter = Adapter(context, self.recorded.append)
+        agent = runtime.AgentRuntime(runtime.InMemoryStateStore(), memory_context=adapter,
+                                     context_recorder=adapter)
+        self.host = SimpleNamespace(
+            clock=NOW.timestamp, ready=True, cache=self.cache, budget=Budget(),
+            relationship_expression=Expression(self.db.artifacts, self.db.sources, self.db.relationship_events),
+            services=SimpleNamespace(runtime=agent, access_service=SimpleNamespace(may_recall=lambda *_: True),
+                                     capacity_service=SimpleNamespace(degrade_recall=False,
+                                                                      set_context_chars=lambda _: None)),
+            journal=SimpleNamespace(record=lambda *a, **kw: None),
+            run_tracer=SimpleNamespace(request=lambda _, info, status: self.trace.append((info, status))),
+            _c=self.config.get, _calls_path=lambda: str(Path(folder.name) / "calls.jsonl"),
+        )
+        self.hooks = Hooks(self.host)
+
+    def seed(self, *, other_session=False, fixed=False):
+        persona = make("persona", {"origin": "seed", "seed_id": "demo", "text": "交流自然。",
+                                  "boundaries": ["不得改变语气"] if fixed else []},
+                       subject_id="bot:self", scope="shared", shareable="public", said_by="seed")
+        self.db.artifacts.commit(persona, expected_revision=0, op="create", source_ids=())
+        self.cache.put(persona)
+        for i in range(6):
+            key = f"evidence-{i}"
+            session = "other:FriendMessage:u1" if other_session and not i else SESSION
+            at = (NOW - timedelta(days=i + 1)).isoformat()
+            self.db.sources.append_sources([Source(key, key, session, "u1", "user", "RAW_PRIVATE", at)])
+            candidate = rules.RelationshipCandidate(
+                "u1", rules.RelationshipReason.CARE, rules.RelationshipStrength.STRONG, key,
+                (key,), session, rules.ConversationScope.PRIVATE,
+            )
+            identity = rules.relationship_event_id(candidate)
+            self.db.relationship_events.record_pending({
+                "event_id": identity, "verifier_version": rules.VERIFIER_VERSION,
+                "subject_id": "u1", "reason": "care", "strength": "strong", "scope": "private",
+                "event_at": at, "primary_source_id": key, "source_ids": (key,),
+            })
+            self.db.relationship_events.decide(identity, rules.VERIFIER_VERSION, "verified")
+        self.assertEqual(consolidate(self.db.artifacts, self.db.sources, self.db.relationship_events,
+                                    self.cache, as_of=NOW), 1)
+
+    async def ask(self, text=ASK, private=True):
+        event = SimpleNamespace(unified_msg_origin=SESSION, message_str=text, get_sender_id=lambda: "u1",
+                                is_private_chat=lambda: private, set_extra=lambda *_: None)
+        request = SimpleNamespace(system_prompt="base")
+        await self.hooks.inject_memory(event, request)
+        self.assertEqual(self.trace[-1][1], "ok")
+        return request.system_prompt
+
+    async def test_explicit_private_request_only_changes_bounded_style(self):
+        self.seed()
+        ledger = list(self.db.ledger.entries())
+        prompt = await self.ask()
+        self.assertIn("【本轮语气】", prompt)
+        self.assertIn("温和", prompt)
+        self.assertNotIn("【本轮语气】", self.recorded[0].text)
+        self.assertNotIn("RAW_PRIVATE", prompt)
+        self.assertNotIn("evidence-", prompt)
+        self.assertNotIn("温和", str(self.trace))
+        self.assertEqual(list(self.db.ledger.entries()), ledger)
+        for text in ("你好", "别按我们的关系调整语气", ASK + "，我叫什么？", "我很难受，" + ASK):
+            self.assertNotIn("【本轮语气】", await self.ask(text))
+        self.assertNotIn("【本轮语气】", await self.ask(private=False))
+        self.config["relationship_mode"] = "enforce"
+        self.assertNotIn("【本轮语气】", await self.ask("你好"))
+        self.config["relationship_mode"] = "off"
+        self.assertNotIn("【本轮语气】", await self.ask())
+
+    async def test_tight_budget_and_unavailable_evidence_leave_recall_untouched(self):
+        self.seed()
+        self.host.budget = Budget(injection_chars=10)
+        prompt = await self.ask()
+        self.assertNotIn("【本轮语气】", prompt)
+        self.assertIn("交流自然", prompt)
+        self.host.budget = Budget()
+        with patch.object(self.db.relationship_events, "by_subject", side_effect=OSError("private")):
+            self.assertEqual(await self.ask(), prompt)
+
+    async def test_cross_session_evidence_never_modulates_the_private_turn(self):
+        self.seed(other_session=True)
+        self.assertNotIn("【本轮语气】", await self.ask())
+
+    async def test_fixed_persona_blocks_modulation(self):
+        self.seed(fixed=True)
+        self.assertNotIn("【本轮语气】", await self.ask())

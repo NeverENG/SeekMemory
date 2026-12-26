@@ -96,5 +96,9 @@ class AttentionHooks:
             )
             if decision.action is not WakeAction.REPLY:
                 event.stop_event()
+                # An explicit opt-out may bypass the lower-priority buffer hook.
+                if (mapped.private and decision.reason == "no_reply_requested"
+                        and self._bindings._c("proactive_enabled", False)):
+                    self._bindings.services.runtime.clear_proactive(mapped.session_id)
         except Exception as exc:  # noqa: BLE001 - Policy failure allows host operation / 规则失败时允许宿主继续。
             logger.warning(f"[seekmemory] 开口策略失败（放行）：{type(exc).__name__}")

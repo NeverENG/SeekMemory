@@ -29,6 +29,10 @@ TreeService is implemented entirely in `services/tree_service.py`. It uses `Tree
 
 `add_under` rejects self-parenting and derives a deterministic operation ID from the input and parent set. The repository checks current heads, the complete inbound-edge snapshot, Source evidence, identity/visibility and cycles, then commits the child revision, edges and content-free operation log in one transaction. Failed commits do not change cache; on success the service publishes the current database head and attempts a full cache reload after a cache error. Retrying the same input does not append another revision. Revising a child with existing dependent parents requires revisions for every old parent in the same operation; changing only the child is rejected. The return value remains the input. This use case neither writes the legacy single-parent field nor invents missing old edges. The host currently constructs the service; its writes are covered by smoke and contract checks rather than production ingestion.
 
+### Private profile corrections
+
+After capturing a private message and checking write permission, AstrBot calls `IngestService.correct_profile` for explicit corrections or undo requests involving a name, occupation or hometown. A unique active private fact must have no derived parents and all evidence must come from the speaker in this session. The service checks the original message and expected revision before committing, then refreshes the cache. Undo appends a revision restoring the previous fact. Sources, history and ledger entries remain intact. Missing evidence, conflicts and failed writes yield an unconfirmed result. Recall never triggers a revision.
+
 ## Scheduling and admin work
 
 BackgroundService starts and stops nightly/idle/Dream/weekly/checkpoint/runtime-worker cadence. WebUI Jobs serializes manual and scheduled maintenance into one active task. On plugin shutdown, background and management tasks stop before the database closes. Services do not register host events; adapters route events into them.

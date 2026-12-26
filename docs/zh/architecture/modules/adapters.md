@@ -21,7 +21,7 @@ main.py 定义插件入口并委托 lifecycle；组合和 wiring 位于 adapters
 - AstrBotActionPort 同时提供 ActionPort 和 MessageSender：execute 接收 ActionRequest 并返回 ActionResult，既有 send 接口委托 execute 后返回布尔值。
 - ProviderChatModel 将宿主 extraction/persona provider 包装为 ChatModel。
 - SeekMemoryContextAdapter 将 Runtime 的 MemoryContextPort 接到现有 RecallService。
-- RelationshipReader 从 Cache 按主体读取唯一且已验证的无正文 V2 快照。AstrBot 不根据关系状态拒绝回复或注入语气指令；独立配置的 Runtime gate 保持隔离。
+- RelationshipReader 从 Cache 按主体读取唯一且已验证的无正文 V2 快照。AstrBot 不根据关系状态拒绝回复，独立配置的 Runtime gate 保持隔离。
 
 动作请求中的正文仅用于执行，不属于 ActionRecord 审计字段。不支持的动作返回 unsupported_action；空正文、缺少会话、宿主不可用、发送拒绝和执行异常分别返回固定原因码。宿主异常正文不会返回给调用方；取消继续向上传递，由运行时安排恢复。适配器只报告执行结果，不负责重试、动作审计去重或终态判定。
 
@@ -79,7 +79,13 @@ DSH 当前只在 `session/event` 异步捕获用户与助手消息，并在 `age
 
 DSH 每个宿主上下文只注册一次；卸载会撤销钩子、取消桥接请求并清空上下文缓存，迟到的响应不再注入。Node 集成测试覆盖真实 `scripts/serve.py` 记忆入口及其 AgentRuntime 路径。
 
-关系模式默认为 observe：`off` 跳过关系维护，`observe` 与历史配置值 `enforce` 当前都只巩固已核验事件，不改变回复可用性或风格。关系 Artifact 不进入 Recall 或管理目录；未来的表达调优需单独评审和显式启用。
+## AstrBot 私聊中的单轮语气请求
+
+默认的 `observe` 与历史值 `enforce` 只控制观察和巩固，不会自动调整语气。`off` 同时跳过维护和本轮调节。关系 Artifact 不进入 Recall 或管理目录。
+
+在允许召回的 AstrBot 私聊中，用户可以单独发送“请根据我们的熟悉程度调整这次聊天的语气”或“按我们的关系和我聊聊”。仅整句匹配时，普通回复的 `inject_memory` 才请求 [RelationshipExpressionService](../../../../services/relationship_expression.py) 返回固定的温和、轻松或克制提示。指令只适用于这一轮，不能覆盖人格、事实、隐私或权限。普通闲聊、否定、混合事实问题和情绪求助不触发。
+
+服务要求最终记忆块含可信的有效人格，且未声明固定语气。它读取本人活动 V2 关系版本，核对至多 128 条来源均在当前私聊，按存档策略重放已核验事件并比对快照，随后以当前时刻重新计算衰减。证据不足、跨会话、读取失败、召回降级或预算不足时，保留原有请求。提示不含分数、标识、消息或关系证据，不加入召回记录，不写状态，不控制回复资格。模拟宿主测试只能验证送入模型的指令，不能证明实际语气。
 
 ## 明确接口及宿主依赖
 
