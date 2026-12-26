@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 from .time import utc8_timestamp
 from .events import event_id as host_event_id, to_host_request
@@ -32,6 +32,16 @@ except ImportError:
     from app.runtime.recorder import RecordedReply
     from core.domain.memory.source import make_source_id
     from app.runtime.tools import ToolPolicy, trace_tool_call
+
+
+@dataclass(frozen=True)
+class _DeliveryBinding:
+    """Immutable acknowledgement boundary for one captured reply, without message text."""
+
+    reply: RecordedReply
+    event_id: str
+    user_source_id: str
+    read_through_seq: int | None
 
 
 class AstrBotRuntimeAdapter:
@@ -152,6 +162,8 @@ class AstrBotRuntimeAdapter:
     @classmethod
     def bind_user(cls, event, receipt: UserRunReceipt) -> None:
         """Bind a saved user receipt and decision to this host event / 将已保存用户回执及决策绑定到宿主事件。"""
+        cls.set_extra(event, "_seekmemory_input_session", str(getattr(event, "unified_msg_origin", "") or ""))
+        cls.set_extra(event, "_seekmemory_input_event", cls.event_id(event))
         cls.set_extra(event, "_seekmemory_turn_id", receipt.turn_id)
         cls.set_extra(event, "_seekmemory_source_id", receipt.source_id)
         cls.set_extra(event, "_seekmemory_read_through_seq", receipt.read_through_seq)
@@ -163,12 +175,38 @@ class AstrBotRuntimeAdapter:
         return value if type(value) is int and value >= 0 else None
 
     @classmethod
+    def matches_input(cls, event) -> bool:
+        """Reject changed session or event IDs when input was captured."""
+        session = str(getattr(event, "unified_msg_origin", "") or "")
+        event_id = cls.event_id(event)
+        return (cls.get_extra(event, "_seekmemory_input_session", session) == session
+                and cls.get_extra(event, "_seekmemory_input_event", event_id) == event_id)
+
+    @classmethod
     def bind_reply(cls, event, reply: RecordedReply) -> None:
         """Bind saved assistant evidence without claiming delivery / 绑定已保存助手证据，不声称已交付。"""
+        cls.set_extra(event, "_seekmemory_delivery", _DeliveryBinding(
+            reply, cls.event_id(event), cls.user_source_id(event), cls.read_through_seq(event),
+        ))
         cls.set_extra(event, "_seekmemory_turn_id", reply.turn_id)
         cls.set_extra(event, "_seekmemory_assistant_source_id", reply.assistant_source_id)
         cls.set_extra(event, "_seekmemory_reply_chars", reply.response_chars)
         cls.set_extra(event, "_seekmemory_recall_ids", ())
+
+    @classmethod
+    def delivery(cls, event, run_id: str) -> _DeliveryBinding | None:
+        """Resolve only a matching callback, never a different run on the same event."""
+        binding = cls.get_extra(event, "_seekmemory_delivery")
+        if not isinstance(binding, _DeliveryBinding):
+            return None
+        reply = binding.reply
+        if (reply.session_id != str(getattr(event, "unified_msg_origin", "") or "")
+                or binding.event_id != cls.event_id(event)
+                or reply.run_id != run_id or reply.turn_id != cls.turn_id(event)
+                or reply.assistant_source_id != cls.assistant_source_id(event)
+                or binding.user_source_id != cls.user_source_id(event)):
+            return None
+        return binding
 
     @classmethod
     def set_recall_ids(cls, event, ids) -> None:

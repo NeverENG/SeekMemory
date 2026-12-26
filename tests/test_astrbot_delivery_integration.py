@@ -1,0 +1,112 @@
+"""Production hook and runtime with a fake SDK event and host diagnostics."""
+
+from __future__ import annotations
+
+from importlib import import_module
+from pathlib import Path
+from types import SimpleNamespace
+import sys
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT.parent))
+with patch.dict(sys.modules, {
+    "astrbot.api": SimpleNamespace(logger=None),
+    "astrbot.api.event": SimpleNamespace(AstrMessageEvent=object, filter=None),
+}):
+    Hooks = import_module(f"{ROOT.name}.adapters.astrbot.hooks").AstrBotHooks
+    runtime = import_module(f"{ROOT.name}.app.runtime")
+
+
+class Event:
+    unified_msg_origin = "session"
+
+    def __init__(self, key: str):
+        self.message_id = key
+        self.message_str = "hello"
+        self.extras = {}
+
+    def get_sender_id(self):
+        return "speaker"
+
+    def get_self_id(self):
+        return "bot"
+
+    def get_extra(self, key, default=None):
+        return self.extras.get(key, default)
+
+    def set_extra(self, key, value):
+        self.extras[key] = value
+
+    def is_private_chat(self):
+        return True
+
+
+class AstrBotDeliveryTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.rows = []
+        self.state = runtime.InMemoryStateStore()
+        self.traces = []
+        self.tracer = SimpleNamespace(
+            run_id=lambda event: event.run,
+            response=lambda *_: None,
+            delivered=lambda event: self.traces.append(event.run),
+        )
+        recorder = runtime.RunRecorder(
+            sources=None, buffer=None, checkpoint=None, episodes=SimpleNamespace(record=self.rows.append),
+        )
+        agent = runtime.AgentRuntime(self.state, recorder=recorder, clock=lambda: 15.0)
+        self.hooks = Hooks(SimpleNamespace(
+            ready=True, store=object(), clock=lambda: 15.0, _last_runtime_prune_at=0,
+            services=SimpleNamespace(runtime=agent, access_service=SimpleNamespace(may_observe=lambda *_: True)),
+            buffer=SimpleNamespace(save_error=""), _admit_deferred=lambda: False, run_tracer=self.tracer,
+            _c=lambda _key, default: default,
+        ))
+
+    async def capture(self, key: str):
+        event = Event(key)
+        event.run = key
+        await self.hooks.buffer_message(event)
+        await self.hooks.capture_reply(event, SimpleNamespace(completion_text="reply"))
+        return event
+
+    async def test_reused_event_cannot_attach_an_unrelated_reply_to_old_input(self):
+        event = Event("first")
+        event.run = "first"
+        await self.hooks.buffer_message(event)
+        event.unified_msg_origin = "other"
+        await self.hooks.capture_reply(event, SimpleNamespace(completion_text="different reply"))
+        await self.hooks.record_delivery(event)
+        self.assertEqual(self.rows, [])
+        self.assertEqual(self.state.get("session").unread_count, 1)
+
+    async def test_mismatched_callback_cannot_ack_another_session_message_or_run(self):
+        event = await self.capture("first")
+        for field in ("unified_msg_origin", "message_id", "run"):
+            with self.subTest(field=field):
+                original = getattr(event, field)
+                setattr(event, field, "other")
+                await self.hooks.record_delivery(event)
+                self.assertEqual(self.rows, [])
+                self.assertEqual(self.traces, [])
+                setattr(event, field, original)
+        await self.hooks.record_delivery(event)
+        self.assertEqual([row.run_id for row in self.rows], ["first"])
+
+    async def test_late_confirmation_is_bounded_and_idempotent_even_if_diagnostics_fail(self):
+        def unavailable(*args):
+            raise OSError("trace unavailable")
+
+        self.tracer.response = self.tracer.delivered = unavailable
+        first = await self.capture("first")
+        second = await self.capture("second")
+        self.assertEqual(self.state.get("session").unread_count, 2)
+        first.set_extra("_seekmemory_read_through_seq", 2)
+        await self.hooks.record_delivery(first)
+        await self.hooks.record_delivery(first)
+        self.assertEqual(self.state.get("session").unread_count, 1)
+        self.assertEqual([row.run_id for row in self.rows], ["first"])
+        await self.hooks.record_delivery(second)
+        self.assertEqual(self.state.get("session").unread_count, 0)
+        self.assertEqual([row.run_id for row in self.rows], ["first", "second"])
