@@ -14,6 +14,7 @@
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { loopbackRequest } from '../src/loopback.js';
 
 const argv = process.argv.slice(2);
 function arg(name, fallback = '') {
@@ -38,22 +39,21 @@ let runtime;
 try {
   runtime = JSON.parse(readFileSync(runtimePath, 'utf8'));
 } catch (err) {
-  console.error(`读不到 runtime.json: ${runtimePath}\n${err.message}`);
+  console.error('读不到 runtime.json，请检查路径和文件格式。');
   process.exitCode = 1;
   throw new Error('runtime.json unavailable');
 }
 
-const base = `http://127.0.0.1:${runtime.port}`;
 const auth = { authorization: `Bearer ${runtime.token}` };
 
 async function call(pathname, opts = {}) {
-  const res = await fetch(`${base}${pathname}`, {
+  const res = await loopbackRequest(runtime.port, pathname, {
     ...opts,
     headers: { ...auth, ...(opts.body ? { 'content-type': 'application/json' } : {}), ...(opts.headers ?? {}) },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
     signal: AbortSignal.timeout(opts.timeoutMs ?? 5000),
   });
-  const text = await res.text();
+  const text = res.text;
   let json = null;
   try {
     json = text ? JSON.parse(text) : null;
@@ -79,7 +79,7 @@ try {
 
 // 2. 鉴权：无 token 必须 401
 try {
-  const res = await fetch(`${base}/status`, { signal: AbortSignal.timeout(3000) });
+  const res = await loopbackRequest(runtime.port, '/status', { signal: AbortSignal.timeout(3000) });
   record('缺 token 被拒（401）', res.status === 401, `status=${res.status}`);
 } catch (err) {
   record('缺 token 被拒（401）', false, err.message);
@@ -205,8 +205,8 @@ try {
 // ---------- 汇总 ----------
 const failed = steps.filter((s) => s.ok === false).length;
 const pending = steps.filter((s) => s.incomplete).length;
-console.log(`\n${failed ? `${failed} FAILED` : pending ? `${pending} INCOMPLETE` : 'ALL PASS'} (${steps.length} checks) — kernel ${runtime.version ?? '?'} @ ${base}`);
-// 不要用 process.exit()：fetch 的 keep-alive socket 还没关完时在 Windows 上会触发
+console.log(`\n${failed ? `${failed} FAILED` : pending ? `${pending} INCOMPLETE` : 'ALL PASS'} (${steps.length} checks)`);
+// 不要用 process.exit()：HTTP 的 keep-alive socket 还没关完时在 Windows 上会触发
 // libuv 断言（uv_handle closing）→ 进程 fail-fast，退出码变成 0xC0000409。
 // 设 exitCode 让事件循环自己退干净。
 process.exitCode = failed ? 1 : pending ? 2 : 0;

@@ -11,6 +11,7 @@
 
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { loopbackRequest } from './loopback.js';
 
 const CACHE_MS = 1000;
 
@@ -99,7 +100,8 @@ export class KernelClient {
       // 随后 new URL() 在 try 外抛 TypeError，直接把宿主进程带走。
       // （真实崩溃，见 review-dsh-seekmemory.md 阻断项）
       const port = Number(parsed?.port);
-      if (!parsed || !Number.isInteger(port) || port < 1 || port > 65535 || typeof parsed.token !== 'string') {
+      if (!parsed || !Number.isInteger(port) || port < 1 || port > 65535 || typeof parsed.token !== 'string'
+          || !parsed.token.trim() || /[\r\n]/.test(parsed.token)) {
         this.#cached = null;
         this.#lastResolveReason = 'bad_runtime_file';
         return null;
@@ -145,7 +147,7 @@ export class KernelClient {
     }
 
     try {
-      const res = await fetch(url, {
+      const res = await loopbackRequest(ep.port, url.pathname + url.search, {
         method,
         headers: {
           authorization: `Bearer ${ep.token}`,
@@ -160,11 +162,11 @@ export class KernelClient {
         return { ok: true, data: null };
       }
       if (res.status === 401) return this.#mark('http_401', pathname);
-      if (!res.ok) return this.#mark(`http_${res.status}`, pathname);
+      if (res.status < 200 || res.status >= 300) return this.#mark(`http_${res.status}`, pathname);
 
       let data;
       try {
-        data = await res.json();
+        data = JSON.parse(res.text);
       } catch {
         return this.#mark('bad_json', pathname);
       }
@@ -175,7 +177,7 @@ export class KernelClient {
       if (name === 'TimeoutError' || name === 'AbortError') return this.#mark('timeout', `${pathname} > ${ms}ms`);
       // 连接被拒 = 内核没起来，是最常见的一种
       this.#cached = null;
-      return this.#mark('kernel_down', `${pathname}: ${err?.message ?? String(err)}`);
+      return this.#mark('kernel_down', pathname);
     }
   }
 
@@ -229,6 +231,10 @@ export class KernelClient {
 
   persona(subjectKey) {
     return this.#call('/persona', { query: { subject_key: subjectKey }, timeoutMs: 1000 });
+  }
+
+  platforms() {
+    return this.#call('/platforms', { timeoutMs: 2000 });
   }
 
   status() {

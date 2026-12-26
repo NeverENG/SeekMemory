@@ -14,14 +14,14 @@ try:
     from ..app.ports import RelationshipEventStore
     from ..core.domain.character.bot_behavior import trusted_self_persona
     from ..core.domain.social.expression import Expression, Situation, preview_expression
-    from ..core.domain.social.relationship import relationship_id, snapshot_from_payload
+    from ..core.domain.social.relationship import RelationshipSnapshot, relationship_id, snapshot_from_payload
     from ..core.domain.social.relationship_rules import RelationshipScoringPolicy, project_relationship
     from ..maintain.relationship import verified_event_from_row
 except ImportError:
     from app.ports import RelationshipEventStore
     from core.domain.character.bot_behavior import trusted_self_persona
     from core.domain.social.expression import Expression, Situation, preview_expression
-    from core.domain.social.relationship import relationship_id, snapshot_from_payload
+    from core.domain.social.relationship import RelationshipSnapshot, relationship_id, snapshot_from_payload
     from core.domain.social.relationship_rules import RelationshipScoringPolicy, project_relationship
     from maintain.relationship import verified_event_from_row
 
@@ -84,21 +84,24 @@ class RelationshipExpressionService:
             return ""
         return f"【本轮语气】仅在符合既有人格和边界时，{style}。不改变事实、权限或隐私限制。"
 
-    def _style(self, speaker: str, session: str, now: datetime) -> str:
+    def verified_snapshot(self, speaker: str, session: str, now: datetime) -> RelationshipSnapshot | None:
+        """Replay a private snapshot only if all its immutable evidence belongs to this session."""
+        if not speaker or not session or now.tzinfo is None:
+            return None
         art = self.artifacts.get(relationship_id(speaker))
         if (not art or art.header.family != "relationship" or art.header.state != "active"
                 or art.header.subject_id != speaker or art.header.scope != "private"):
-            return ""
+            return None
         keys = frozenset(art.header.lineage.sources)
         if not keys or len(keys) > 128:
-            return ""
+            return None
         evidence = self.sources.sources_by_ids(sorted(keys))
         if set(evidence) != keys or any(s.session_id != session for s in evidence.values()):
-            return ""
+            return None
         stored = snapshot_from_payload(art.payload, subject_id=speaker, artifact_id="", revision=0)
         evaluated = datetime.fromisoformat(stored.evaluated_at)
         if evaluated > now:
-            return ""
+            return None
         policy = RelationshipScoringPolicy(**art.payload["policy"])
         verified = []
         for row in self.events.by_subject(speaker, policy.verifier_version):
@@ -106,13 +109,16 @@ class RelationshipExpressionService:
                 continue
             event = verified_event_from_row(row, self.sources, evidence=evidence)
             if event is None or event.scope.value != "private":
-                return ""
+                return None
             verified.append(event)
         if {key for event in verified for key in event.source_ids} != keys:
-            return ""
+            return None
         if project_relationship(verified, evaluated, policy) != stored:
-            return ""
-        current = project_relationship(verified, now, policy)
+            return None
+        return project_relationship(verified, now, policy)
+
+    def _style(self, speaker: str, session: str, now: datetime) -> str:
+        current = self.verified_snapshot(speaker, session, now)
         result = preview_expression(current, subject_id=speaker, as_of=now, situation=Situation.CASUAL,
                                     same_private_context=True, persona_allows_change=True)
         return _STYLE.get(result, "")

@@ -50,6 +50,7 @@ test('npm tarball installs into an isolated DSH profile with its documented tool
   const target = statSync(plugin);
   assert.deepEqual([installed.dev, installed.ino], [target.dev, target.ino]);
 
+  assert.match(run(process.execPath, [path.join(plugin, 'scripts', 'doctor.mjs'), '--help']), /--runtime/);
   const dump = path.join(tmp, 'dump.yml');
   writeFileSync(dump, '- id: dsh-seekmemory\n  name: dsh-seekmemory\n');
   assert.match(run(process.execPath, [path.join(plugin, 'scripts', 'postinstall-check.mjs'),

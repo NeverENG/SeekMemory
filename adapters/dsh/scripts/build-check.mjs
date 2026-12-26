@@ -45,7 +45,7 @@ for (const entry of pkg.files ?? []) walk(entry);
 const REQUIRED = [
   'package.json', 'dsh.plugin.json', 'cordis.patch.yml', 'LICENSE-MIT', 'README.md',
   'src/index.js', 'tools/install-profile.mjs', 'scripts/postinstall-check.mjs',
-  'scripts/postinstall-check.cmd', 'scripts/check-installed.mjs',
+  'scripts/postinstall-check.cmd', 'scripts/check-installed.mjs', 'scripts/doctor.mjs', 'src/loopback.js',
 ];
 for (const must of REQUIRED) {
   if (!existsSync(path.join(ROOT, must))) problems.push(`缺少必需文件: ${must}`);

@@ -496,6 +496,38 @@ export const mockClient: ManagementClient = {
       },
       checkpointPending: 2,
       schedulerCount: 4,
+      companion: {
+        relationship: {
+          state: "available",
+          label: "相处温和",
+          dimensions: {
+            familiarity: "较高",
+            trust: "偏积极",
+            warmth: "偏积极",
+            tension: "较低",
+            stability: "中等",
+            confidence: "较高",
+          },
+          evidenceCount: 12,
+        },
+        usage: { activeDays: 5, inputCount: 36, truncated: false },
+        platforms: [
+          {
+            name: "QQ 官方机器人",
+            received: 32,
+            commands: 6,
+            failed: 0,
+            lastSeen: 1800000000,
+          },
+          {
+            name: "Telegram",
+            received: 18,
+            commands: 3,
+            failed: 1,
+            lastSeen: 1799998600,
+          },
+        ],
+      },
       config: {
         owner_umo: "napcat:FriendMessage:10001",
         observe_groups: true,

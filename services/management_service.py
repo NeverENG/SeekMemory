@@ -12,6 +12,7 @@ except ImportError:
 from . import management_queries as queries, management_commands as commands
 from .management_queries import timestamp
 from .recall_service import RecallService
+from .self_management import PrivateMemories
 
 
 class ManagementService:
@@ -64,6 +65,12 @@ class ManagementService:
     def pack_artwork(self, reference: str, expected_digest: str | None = None) -> dict:
         """Read validated artwork metadata / 读取已验证的插画元数据。"""
         return queries.pack_artwork(self.packs, reference, expected_digest)
+
+    def private_message(self, text: str, *, session: str, speaker: str, source_id: str) -> str:
+        """Serve an authorized self-service request using the recall privacy policy."""
+        view = PrivateMemories(self.artifacts, self.cache, self.sources, self.recall_service.owner_umo(),
+                               self.recall_service.privacy_policy)
+        return view.respond(text, session=session, speaker=speaker, source_id=source_id)
 
     def catalog(self) -> list[dict]:
         """Read management records including inactive memories / 读取含非有效记忆的管理记录。"""

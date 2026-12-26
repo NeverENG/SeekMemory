@@ -56,7 +56,42 @@ export const applicationSchema = z.object({
     .regex(/^[a-f0-9]{64}$/)
     .nullable(),
 }) satisfies z.ZodType<ApiSchemas["PackApplication"]>
+const companionSchema = z.strictObject({
+  relationship: z.strictObject({
+    state: z.enum(["available", "insufficient", "disabled"]),
+    label: z.string(),
+    dimensions: z
+      .strictObject({
+        familiarity: z.string(),
+        trust: z.string(),
+        warmth: z.string(),
+        tension: z.string(),
+        stability: z.string(),
+        confidence: z.string(),
+      })
+      .nullable(),
+    evidenceCount: z.number().int().min(2).nullable(),
+  }),
+  usage: z
+    .strictObject({
+      activeDays: z.number().int().min(0).max(7),
+      inputCount: z.number().int().min(0).max(200),
+      truncated: z.boolean(),
+    })
+    .nullable(),
+  platforms: z.array(
+    z.strictObject({
+      name: z.string(),
+      received: z.number().int().nonnegative(),
+      commands: z.number().int().nonnegative(),
+      failed: z.number().int().nonnegative(),
+      lastSeen: z.number().nonnegative(),
+    })
+  ),
+}) satisfies z.ZodType<ApiSchemas["CompanionStatus"]>
+
 export const statusSchema = z.object({
+  companion: companionSchema.exactOptional(),
   capabilities: z.object({ maintenanceTasks: z.boolean() }).exactOptional(),
   ready: z.boolean(),
   checks: z.array(

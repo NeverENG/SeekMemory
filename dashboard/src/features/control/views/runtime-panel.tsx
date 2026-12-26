@@ -1,5 +1,6 @@
 import { Badge, Button, JsonView } from "@/ui"
 import type { ManagementClient, RuntimeStatus } from "../model"
+import { CompanionPanel } from "./companion-panel"
 import { PersonaEvidence } from "./persona-evidence"
 
 function toneForCapacity(state: string): "success" | "warning" | "info" {
@@ -29,7 +30,20 @@ export function RuntimePanel({
       <div className="workspace-intro">
         <h1 className="text-2xl font-semibold">运行检测与任务</h1>
       </div>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {status?.companion && <CompanionPanel data={status.companion} />}
+      {status?.ready &&
+        !status.companion &&
+        maintenanceAvailable &&
+        !status.config["owner_umo"] && (
+          <section className="surface-panel space-y-2 p-5">
+            <h2 className="text-lg font-semibold">连接主人私聊</h2>
+            <p className="text-sm leading-6 text-muted-foreground">
+              在 AstrBot 插件配置中，把 owner_umo
+              设为你的私聊会话标识，格式为“平台实例:FriendMessage:用户编号”。保存并重载插件后，私聊发送“记忆帮助”或“查看陪伴状态”。
+            </p>
+          </section>
+        )}
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         {[
           ["定时任务", String(status?.schedulerCount ?? "—")],
           [

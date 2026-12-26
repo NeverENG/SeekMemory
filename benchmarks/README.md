@@ -349,3 +349,17 @@ done
 ```
 
 新增 90 例。自然语气 24 例检查日常社交消息和不应触发的场景。多事项 18 例复用 AstrBot 测试宿主、临时 SQLite 和虚拟时钟，逐次校验发送时间、收件会话、主题、次数和模型调用。开放式纠错 30 例检查更正、撤销、越权和误写。召回扩展 18 例覆盖相邻属性、不同时间、证据冲突和错主体。原审计 24 例已用于定位问题，现作为固定回归。所有结果均为离线规则与集成检查，不能估算线上准确率。
+
+### 陪伴、记忆管理和平台回复
+
+以下脚本接受 `--repo "$BASE"`。使用从 `c01eda6` 或更新版本导出的完整源码和测试夹具，每次单独启动进程。结果只包含统计和样本代号。
+
+```sh
+python -m benchmarks.continuity
+python -m benchmarks.self_management
+python -m benchmarks.bot_status
+python -m benchmarks.dialogue_quality --dry-run
+python -m benchmarks.dialogue_quality --holdout --dry-run
+```
+
+前 76 例分别验证跨天与上周续聊（40）、本人管理（20）、模拟多平台命令回复（16）。后两组分别是 20 例开发集和 10 例留出集，离线只检验插件上下文，使用本机模型的运行方式见[多轮对话质量评测](dialogue_quality.md)。平台模拟不能证明真实运营商送达。
