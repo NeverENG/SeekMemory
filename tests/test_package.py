@@ -94,7 +94,7 @@ class PackageTests(unittest.TestCase):
             "local_only = True", encoding="utf-8"
         )
 
-    def test_gateway_is_separate_reproducible_and_boots_without_checkout(self):
+    def _prepare_gateway(self) -> None:
         for name in EXTRA:
             target = self.root / name
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -103,6 +103,9 @@ class PackageTests(unittest.TestCase):
                        check=True, cwd=self.root)
         (self.root / "adapters/dsh/src/local-only.js").touch()
         self.output.mkdir()
+
+    def test_gateway_is_separate_reproducible_and_boots_without_checkout(self):
+        self._prepare_gateway()
         checksum = self.output / "SHA256SUMS"
         checksum.write_text("plugin")
         archive = package_gateway(self.root, self.output)
@@ -148,6 +151,59 @@ except KeyboardInterrupt:
         (self.root / "adapters/dsh/tools/connect-local.mjs").unlink()
         with self.assertRaises(ValueError):
             package_gateway(self.root, self.output)
+
+    def test_gateway_zip_launch_capture_and_uninstall(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("Gateway DSH integration requires Node.js 22.16+")
+        version = subprocess.check_output([node, "-p", "process.versions.node"], text=True)
+        if tuple(map(int, version.split(".")[:2])) < (22, 16):
+            self.skipTest("Gateway DSH integration requires Node.js 22.16+")
+        self._prepare_gateway()
+        with ZipFile(package_gateway(self.root, self.output)) as bundle:
+            bundle.extractall(self.output / "space here")
+        gateway = self.output / "space here/SeekMemory-Gateway"
+        home = self.output / "home"
+        profile = home / "profiles/web"
+        profile.mkdir(parents=True)
+        pkg = profile / "package.json"
+        patch = profile / "cordis.patch.yml"
+        pkg.write_bytes(b"{}")
+        patch.write_bytes(b"# original\n[]\n")
+        env = {**os.environ, **dict.fromkeys(
+            ("HOME", "USERPROFILE", "DSH_HOME", "XDG_CONFIG_HOME"), str(home))}
+        cli = str(gateway / "scripts/start_gateway.py")
+        # Pipe the single-use URL directly to the probe. The kernel starts serving
+        # only after open() returns, so the browser stub must not wait for HTTP.
+        launch = """
+import contextlib, runpy, sys, webbrowser
+def opened(url):
+    print(url, file=sys.__stdout__, flush=True)
+    return True
+webbrowser.open = opened
+sys.argv = sys.argv[1:]
+with contextlib.redirect_stdout(sys.stderr):
+    runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+        with subprocess.Popen([sys.executable, "-IBS", "-c", launch, cli, "--launch"],
+                              env=env, cwd=home, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL) as child:
+            try:
+                subprocess.run([node, str(ROOT / "tests/fixtures/gateway_probe.mjs"), str(gateway)],
+                               env=env, cwd=home, stdin=child.stdout, check=True, timeout=25)
+            finally:
+                child.terminate()
+                try:
+                    child.wait(timeout=8)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    raise
+        subprocess.run([sys.executable, "-IBS", cli, "--uninstall", "web"], env=env,
+                       cwd=home, check=True, timeout=10, stdout=subprocess.DEVNULL)
+        self.assertEqual(pkg.read_bytes(), b"{}")
+        self.assertEqual(patch.read_bytes(), b"# original\n[]\n")
+        self.assertFalse(os.path.lexists(profile / "node_modules/dsh-seekmemory"))
+        self.assertTrue((home / ".seekmemory/kernel/memory.db").is_file())
 
     def test_runtime_allowlist_and_reproducible_checksum(self) -> None:
         """排除开发及本地文件，保留运行资源。"""
