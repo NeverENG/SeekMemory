@@ -1,3 +1,5 @@
+import { useEffect, useRef } from "react"
+import { VersionList } from "./version-list"
 import { useDraftGuard } from "@/features/shell/draft-guard"
 import {
   Button,
@@ -41,6 +43,10 @@ export function ArtifactEditor({
     onReload: vm.reload,
     subject: "修订草稿",
   })
+  const payloadField = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    if (vm.loadCount) payloadField.current?.focus()
+  }, [vm.loadCount])
   const busy = vm.saving || vm.reloading
   return (
     <DetailDrawer
@@ -118,6 +124,7 @@ export function ArtifactEditor({
       {vm.detail && (
         <fieldset hidden={!!prompt} disabled={busy} className="min-w-0">
           <Tabs
+            key={vm.loadCount}
             defaultValue="edit"
             items={[
               {
@@ -130,12 +137,19 @@ export function ArtifactEditor({
                       {vm.detail.artifact.header.revision}
                       。保存会新增版本，不覆盖历史。
                     </p>
+                    {vm.fromRevision !== null && (
+                      <p role="status" className="text-sm text-primary">
+                        已载入 v{vm.fromRevision}{" "}
+                        的内容，尚未保存。请核对可见范围与状态。
+                      </p>
+                    )}
                     <label
                       htmlFor="artifact-payload"
                       className="block space-y-2 text-sm"
                     >
                       <span>记忆内容（JSON）</span>
                       <Textarea
+                        ref={payloadField}
                         id="artifact-payload"
                         aria-label="记忆内容 JSON"
                         className="font-mono text-xs"
@@ -212,32 +226,12 @@ export function ArtifactEditor({
                 label: "版本与来源",
                 content: (
                   <div className="space-y-4 p-6">
-                    <h3 className="font-semibold">版本快照与 blob</h3>
-                    {vm.detail.versions.map((version, index) => (
-                      <section
-                        key={
-                          typeof version["revision"] === "number"
-                            ? version["revision"]
-                            : index
-                        }
-                        className="space-y-2"
-                      >
-                        <JsonView value={version} />
-                        <Button
-                          variant="outline"
-                          onClick={() => {
-                            const content = version["content"]
-                            if (typeof content === "string")
-                              vm.setPayload(content)
-                          }}
-                        >
-                          载入该版本内容到修订草稿
-                        </Button>
-                      </section>
-                    ))}
-                    <p className="text-xs text-muted-foreground">
-                      载入后返回“修订”检查并保存；恢复旧内容也会产生新版本。
-                    </p>
+                    <VersionList
+                      key={vm.detailRequest}
+                      detail={vm.detail}
+                      draft={vm.payload}
+                      onLoad={vm.loadVersion}
+                    />
                     <h3 className="font-semibold">不可变来源证据</h3>
                     <JsonView value={vm.detail.sources} />
                     <h3 className="font-semibold">当前头部与 lineage</h3>

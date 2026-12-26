@@ -1,3 +1,4 @@
+import { versionChoice } from "./version-choice.ts"
 import { useCallback, useEffect, useRef, useState } from "react"
 import {
   updateSchema,
@@ -15,8 +16,11 @@ export function useEditor(
   const [loaded, setLoaded] = useState<{
     detail: ArtifactDetail
     original: string
+    request: number
   } | null>(null)
   const detail = loaded?.detail ?? null
+  const [fromRevision, setFromRevision] = useState<number | null>(null)
+  const [loadCount, setLoadCount] = useState(0)
   const [payload, setPayload] = useState("")
   const [scope, setScope] = useState<UpdateCommand["scope"]>("private")
   const [state, setState] = useState<UpdateCommand["state"]>("active")
@@ -44,8 +48,9 @@ export function useEditor(
       setError("")
       setConfirmed(false)
       setReason("")
+      setFromRevision(null)
       const original = JSON.stringify(data.artifact.payload, null, 2)
-      setLoaded({ detail: data, original })
+      setLoaded({ detail: data, original, request })
       setPayload(original)
       setScope(data.artifact.header.scope)
       setState(data.artifact.header.state)
@@ -74,6 +79,20 @@ export function useEditor(
       acting.current = false
       setReloading(false)
     }
+  }
+  const loadVersion = (index: number) => {
+    const version = detail?.versions[index]
+    if (!detail || !version || acting.current) return
+    const choice = versionChoice(
+      detail.artifact.header.revision,
+      payload
+    )(version)
+    if (choice.payload === undefined) return
+    setPayload(choice.payload)
+    setFromRevision(choice.revision)
+    setConfirmed(false)
+    setNotice("")
+    setLoadCount((count) => count + 1)
   }
   const save = async () => {
     if (acting.current || !detail || !id || !confirmed || !reason.trim()) return
@@ -113,6 +132,10 @@ export function useEditor(
     }
   }
   return {
+    detailRequest: loaded?.request,
+    loadVersion,
+    fromRevision,
+    loadCount,
     attribution: detail ? selectAttribution(detail) : null,
     detail,
     payload,

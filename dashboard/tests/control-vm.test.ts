@@ -1,3 +1,4 @@
+import { versionChoice } from "../src/features/control/version-choice.ts"
 import { useEditor } from "../src/features/control/use-editor.ts"
 import assert from "node:assert/strict"
 import { test } from "node:test"
@@ -535,4 +536,95 @@ void test("修订冲突和重读失败保留原草稿，写入成功后回读失
   assert.equal(h.vm.detail?.artifact.header.revision, 4)
   assert.equal(h.vm.reason, "")
   assert.equal(h.vm.dirty, false)
+})
+
+void test("历史快照只接受可读的旧版对象，相同内容忽略键顺序并保留数组顺序", () => {
+  const draft = '{"a":{"x":1,"y":2},"b":[1,2]}'
+  for (const content of [
+    null,
+    undefined,
+    1,
+    "",
+    "{",
+    "null",
+    "42",
+    "[]",
+    '{"x":1e999}',
+  ]) {
+    assert.ok("reason" in versionChoice(3, draft)({ revision: 1, content }))
+  }
+  for (const revision of [0, -1, 1.5, "1", 3, 4]) {
+    assert.ok("reason" in versionChoice(3, draft)({ revision, content: "{}" }))
+  }
+  assert.ok(
+    "reason" in
+      versionChoice(
+        3,
+        draft
+      )({ revision: 1, content: '{ "b":[1,2],"a":{"y":2,"x":1}}' })
+  )
+  assert.ok(
+    "payload" in
+      versionChoice(
+        3,
+        draft
+      )({ revision: 1, content: '{"a":{"y":2,"x":1},"b":[2,1]}' })
+  )
+})
+
+void test("载入历史草稿不写入，保留修订基准、范围和原因，需重新确认", async (t) => {
+  const version = { revision: 1, content: '{"text":"old"}' }
+  let writes = 0
+  const client = clientWith({
+    async detail() {
+      return {
+        artifact: {
+          header: {
+            id: "a",
+            family: "memory",
+            revision: 3,
+            state: "active",
+            scope: "private",
+          },
+          payload: { text: "current" },
+        },
+        versions: [version],
+        sources: [],
+        ledger: [],
+      }
+    },
+    async update(command) {
+      writes++
+      assert.equal(command.expectedRevision, 3)
+      assert.equal(command.scope, "shared")
+      assert.equal(command.state, "forgotten")
+      assert.equal(command.reason, "review")
+      assert.deepEqual(command.payload, { text: "old" })
+    },
+  })
+  const h = await mountHook(client, (source) =>
+    useEditor(source, "a", async () => {})
+  )
+  t.after(() => h.close())
+  await act(async () => {
+    h.vm.setScope("shared")
+    h.vm.setState("forgotten")
+    h.vm.setReason("review")
+    h.vm.setConfirmed(true)
+    h.vm.setPayload("{")
+  })
+  await act(async () => {
+    h.vm.loadVersion(0)
+  })
+  assert.equal(h.vm.confirmed, false)
+  assert.equal(h.vm.dirty, true)
+  assert.equal(h.vm.fromRevision, 1)
+  await act(async () => h.vm.save())
+  assert.equal(writes, 0)
+  await act(async () => {
+    h.vm.setConfirmed(true)
+  })
+  await act(async () => h.vm.save())
+  assert.equal(writes, 1)
+  assert.equal(h.vm.fromRevision, null)
 })
