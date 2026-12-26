@@ -7,11 +7,9 @@ from __future__ import annotations
 import argparse
 from functools import partial
 import json
-import os
 from pathlib import Path
 import socket
 import sys
-from typing import BinaryIO
 
 if sys.version_info < (3, 10):
     raise SystemExit("需要 Python 3.10 或更新版本。")
@@ -20,16 +18,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from scripts import gateway_manager as manager  # noqa: E402
 from adapters.loopback.server import serve  # noqa: E402
-
-
-def _lock(handle: BinaryIO) -> None:
-    """Keep concurrent launchers out until the foreground server exits."""
-    if os.name == "nt":
-        import msvcrt
-        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-    else:
-        import fcntl
-        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
 def _check_existing(runtime: Path) -> None:
@@ -106,7 +94,7 @@ def main() -> int:
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (folder / ".gateway.lock").open("a+b") as handle:
         try:
-            _lock(handle)
+            manager.lock(handle)
         except OSError:
             if launch and (folder / ".dashboard.json").is_file():
                 from scripts.gateway_dashboard import open_browser

@@ -7,7 +7,9 @@ import plistlib
 import re
 import subprocess
 import sys
+import tempfile
 import time
+from typing import BinaryIO
 
 ROOT = Path(__file__).resolve().parents[1]
 LABEL = "org.seekmemory.gateway"
@@ -169,15 +171,86 @@ def status(folder: Path, watch: bool) -> int:
         time.sleep(3)
 
 
-def ensure_dashboard() -> None:
-    """Build the bundled SPA on first use, before touching any profile or database."""
-    if (ROOT / "pages/memory/index.html").is_file():
-        return
-    folder = ROOT / "dashboard"
-    print("首次启动需要构建 Dashboard，请稍候…", flush=True)
+def lock(handle: BinaryIO, *, wait: bool = False) -> None:
+    """Serialize builds or claim exclusive ownership of a gateway."""
+    if os.name == "nt":
+        import msvcrt
+        msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK if wait else msvcrt.LK_NBLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(handle, fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def _complete(view: Path) -> bool:
+    """Require loadable Vite entry assets, including both license notices."""
     try:
-        if not (folder / "node_modules/.bin/vite").exists():
-            subprocess.run(["pnpm", "install", "--frozen-lockfile"], check=True, cwd=folder)
-        subprocess.run(["pnpm", "build"], check=True, cwd=folder)
-    except (FileNotFoundError, subprocess.CalledProcessError):
-        raise SystemExit("构建失败。请安装 Node.js 和 pnpm，在 dashboard 目录运行 pnpm install --frozen-lockfile 与 pnpm build。") from None
+        html = (view / "index.html").read_text(encoding="utf-8")
+        refs = re.findall(r'(?:src|href)="([^"]+)"', html)
+        if not all(any(ref.endswith(ext) for ref in refs) for ext in (".js", ".css")):
+            return False
+        if not all(re.fullmatch(r"\./assets/[\w.-]+", ref) for ref in refs):
+            return False
+        for name in [*refs, "LICENSES.md", "ASSET-LICENSES.txt"]:
+            path = view / name
+            if not path.is_file() or not path.stat().st_size:
+                return False
+        return True
+    except (OSError, UnicodeError):
+        return False
+
+
+def _build_needed(folder: Path, view: Path) -> tuple[bool, bool]:
+    complete = _complete(view)
+    if not (folder / "package.json").is_file():
+        if not complete:
+            raise SystemExit("Dashboard 资源不完整，请重新安装完整版本。")
+        return False, False
+    index = view / "index.html"
+    built = index.stat().st_mtime_ns if index.is_file() else 0
+    vite = folder / "node_modules/.bin/vite"
+    installed = built or (vite.stat().st_mtime_ns if vite.is_file() else 0)
+    dependencies = ("package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml")
+    changed = any(p.is_file() and p.stat().st_mtime_ns > installed
+                  for p in (folder / name for name in dependencies))
+    inputs = [folder / "index.html", folder / "vite.config.ts", *folder.glob("tsconfig*.json")]
+    for tree in (folder / "src", folder / "public"):
+        inputs.extend((tree, *tree.rglob("*")))
+    stale = not complete or changed or any(p.exists() and p.stat().st_mtime_ns > built for p in inputs)
+    return stale, changed or not vite.is_file()
+
+
+def _publish_dashboard(folder: Path, view: Path) -> None:
+    view.parent.mkdir(exist_ok=True)
+    # Vite empties its output directory. Never build over a live UI.
+    with tempfile.TemporaryDirectory(dir=view.parent) as temp:
+        stage = Path(temp)
+        subprocess.run(["pnpm", "build", "--outDir", str(stage)], check=True, cwd=folder)
+        if not _complete(stage):
+            raise SystemExit("Dashboard 构建产物不完整，请检查构建日志。")
+        (view / "assets").mkdir(parents=True, exist_ok=True)
+        for path in (stage / "assets").iterdir():
+            path.replace(view / "assets" / path.name)
+        for name in ("LICENSES.md", "ASSET-LICENSES.txt", "index.html"):
+            (stage / name).replace(view / name)
+
+
+def ensure_dashboard() -> None:
+    """Refresh before touching DSH or memory. Keep lazy chunks for open tabs."""
+    folder = ROOT / "dashboard"
+    view = ROOT / "pages/memory"
+    try:
+        if not _build_needed(folder, view)[0]:
+            return
+        guard = ROOT / ".tmp/dashboard-build.lock"
+        guard.parent.mkdir(exist_ok=True)
+        with guard.open("a+b") as handle:
+            lock(handle, wait=True)
+            stale, install = _build_needed(folder, view)
+            if not stale:
+                return
+            print("Dashboard 缺少资源或有更新，正在构建，请稍候…", flush=True)
+            if install:
+                subprocess.run(["pnpm", "install", "--frozen-lockfile"], check=True, cwd=folder)
+            _publish_dashboard(folder, view)
+    except (OSError, subprocess.CalledProcessError):
+        raise SystemExit("构建失败。请检查写入权限、Node.js 和 pnpm，在 dashboard 目录运行 pnpm install --frozen-lockfile 与 pnpm build。") from None

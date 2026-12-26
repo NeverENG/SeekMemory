@@ -32,7 +32,7 @@ macOS 双击仓库根目录的 `start-gateway.command` 打开菜单。命令行�
 | 停止服务并关闭自启 | `python scripts/start_gateway.py --disable-autostart` |
 | 退出宿主后恢复指定配置，移除链接并关闭网关自启 | `python scripts/start_gateway.py --uninstall desktop` |
 
-首次缺少页面时需要 Node.js 和 pnpm，源代码更新后可用 `pnpm --dir dashboard build` 重新构建。只有一个 DSH 配置时，`--launch` 尝试自动接入。没有配置、存在多个配置或自定义补丁冲突时，仍可打开 Dashboard。多个配置可用 `--launch --connect-dsh web` 显式选择。接入后请重启宿主。
+从源码运行时，`--launch` 和 `--panel` 会检查 Dashboard 入口资源和源码修改时间。缺少资源或源码较新时需要 Node.js 和 pnpm。启动器在临时目录构建，通过检查后再替换入口，并为已打开的页面保留旧资源。构建失败会在接入 DSH 前停止。如果更新时保留了文件时间，或要清理旧资源，请先关闭管理页面，再运行 `pnpm --dir dashboard build`。只有一个 DSH 配置时，`--launch` 尝试自动接入。没有配置、存在多个配置或自定义补丁冲突时，仍可打开 Dashboard。多个配置可用 `--launch --connect-dsh web` 显式选择。接入后请重启宿主。
 
 菜单 7 和 `--panel` 现在打开具有管理权限的原 Dashboard。顶部的网关状态按钮可展开诊断详情，每 3 秒刷新。点击“重新检查”可立即读取状态。网关在线时，请在宿主发一条消息验证 DSH 接入。最近请求成功只表示该次请求通过，失败次数按本次启动累计，待抽取数量覆盖整个网关。关闭标签页不停止网关。登录票据一次有效，45 秒后过期。刷新、断开或链接失效时，页面会提示如何重新打开。默认目录可选菜单 7，自定义目录请用 `--panel` 并带上原来的 `--data-dir` 参数。无需手填令牌。请勿分享打开链接、`.dashboard.json` 或 `runtime.json`。仅查看终端状态请用 `--status`。
 
