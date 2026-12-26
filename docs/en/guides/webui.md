@@ -112,4 +112,6 @@ The pack editor opens one draft at a time. Once edited, closing it, navigating a
 
 The memory map uses Canvas perspective projection. It filters first, then displays the 80 most recently updated memories, with 40/80/120 choices. The surface mesh is decorative geometry, not semantic evidence; dashed links on selection represent associations supplied by the API. Drag to rotate, zoom, hover to preview and select to expand. Motion respects reduced-motion preferences. Protected nodes stay masked until an explicit protected-detail action.
 
+Only the memory library loads the full list of memories in the System section. Pausing logs or moving the tab to the background stops new log requests. A manual pause remains in effect when you return.
+
 Lifecycle logs refresh every three seconds and support pause, follow-latest and expandable details. Attention log states allow-reply and skip-reply indicate whether policy allowed or blocked this turn, not whether a message was delivered. Both states are available under More filters.

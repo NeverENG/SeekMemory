@@ -22,7 +22,9 @@ export function useRunTraces(client: ManagementClient, initialRun = "") {
   const load = useCallback((): Promise<void> => {
     const version = ++generation.current
     return Promise.resolve()
-      .then(() => client.traces(query))
+      .then(() =>
+        version === generation.current ? client.traces(query) : null
+      )
       .then((result) => {
         if (version !== generation.current) return
         setSnapshot(result)

@@ -107,7 +107,8 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
-const mountControl = (client: ManagementClient) => mountHook(client, useControl)
+const mountControl = (client: ManagementClient) =>
+  mountHook(client, (c) => useControl(c, "memory"))
 
 async function mountHook<T>(
   client: ManagementClient,
@@ -803,4 +804,51 @@ void test("普通记忆正文和高级模式共用草稿，不隐藏其他字段
   await act(async () => h.vm.save())
   assert.equal(writes, 1)
   assert.equal(h.vm.body, "original")
+})
+
+void test("各管理分区只读取当前所需数据，任务轮询结束后停读", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] })
+  for (const section of [
+    "memory",
+    "runtime",
+    "logs",
+    "traces",
+    "diagnose",
+  ] as const) {
+    const calls = { records: 0, status: 0, events: 0 }
+    const client = clientWith({
+      async records() {
+        calls.records++
+        return records
+      },
+      async status() {
+        calls.status++
+        return calls.status === 1
+          ? { ...idle, activeTask: { id: "task", kind: "weekly" } }
+          : idle
+      },
+      async events() {
+        calls.events++
+        throw Error("unrelated")
+      },
+    })
+    const h = await mountHook(client, (c) => useControl(c, section))
+    try {
+      const expected = (count: number) => ({
+        records: section === "memory" ? count : 0,
+        status: section === "memory" || section === "runtime" ? count : 0,
+        events: 0,
+      })
+      assert.deepEqual(calls, expected(1), section)
+      assert.equal(h.vm.error, "")
+      await act(async () => t.mock.timers.tick(2000))
+      assert.deepEqual(calls, expected(2), section)
+      await act(async () => t.mock.timers.tick(6000))
+      assert.deepEqual(calls, expected(2), section)
+      await act(async () => h.vm.refreshAfterWrite())
+      assert.deepEqual(calls, expected(3), section)
+    } finally {
+      await h.close()
+    }
+  }
 })

@@ -52,7 +52,7 @@ export function useLogFeed(
           }, 3000)
       }
     }
-    void poll()
+    void Promise.resolve().then(poll)
     return () => {
       disposed = true
       clearTimeout(timer)
