@@ -1,20 +1,44 @@
+import { deferredPage } from "./deferred-page"
 import { ResourceState } from "./page-parts"
 import { useCallback, useLayoutEffect, useRef, useState } from "react"
 import { Button } from "@/ui"
 import type { ManagementClient, RuntimeStatus } from "@/features/control/model"
 import { ArtifactEditor } from "@/features/control/views/artifact-editor"
-import { ControlWorkspace } from "@/features/control/views/control-workspace"
 import { HomePage } from "@/features/home/views/home-page"
-import { PersonaPage } from "@/features/persona/views/persona-page"
-import { MemoryMap } from "@/features/memory-graph/views/memory-map"
-import { ImpressionsPage } from "@/features/impressions/views/impressions-page"
-import { DreamPage } from "@/features/dream/views/dream-page"
-import { StorePage } from "@/features/persona-store/views/store-page"
 import { RouteGuard, useRoute, type Guard } from "./routing"
 import { useResource } from "./use-resource"
 import { Sidebar } from "./sidebar"
 import "./console.css"
 import "./console-effects.css"
+
+const ControlWorkspace = deferredPage(() =>
+  import("@/features/control/views/control-workspace").then(
+    (module) => module.ControlWorkspace
+  )
+)
+const PersonaPage = deferredPage(() =>
+  import("@/features/persona/views/persona-page").then(
+    (module) => module.PersonaPage
+  )
+)
+const StorePage = deferredPage(() =>
+  import("@/features/persona-store/views/store-page").then(
+    (module) => module.StorePage
+  )
+)
+const DreamPage = deferredPage(() =>
+  import("@/features/dream/views/dream-page").then((module) => module.DreamPage)
+)
+const ImpressionsPage = deferredPage(() =>
+  import("@/features/impressions/views/impressions-page").then(
+    (module) => module.ImpressionsPage
+  )
+)
+const MemoryMap = deferredPage(() =>
+  import("@/features/memory-graph/views/memory-map").then(
+    (module) => module.MemoryMap
+  )
+)
 
 export function ConsoleWorkspace({
   client,

@@ -9,6 +9,8 @@ The plugin and its Dashboard have separate host requirements. The AstrBot 4.24.1
 
 The standalone home page uses the status returned when you connect. It offers initial persona selection only when the engine is ready and has no current persona. If the engine is starting, refresh from the sidebar later. If reading status fails, choose “重试连接”.
 
+The console loads additional page scripts when you open those pages. If a page fails to load, select “重试” or switch pages from the sidebar without disconnecting.
+
 The sidebar refresh button reads the console status again. Switching pages, opening an editor or entering text while waiting discards the late refresh. If the read fails, the current page stays open and you can select “重试刷新”. Expired sessions still disconnect.
 
 ## Build the local gateway bundle

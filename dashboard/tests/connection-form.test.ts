@@ -153,6 +153,32 @@ void test("console connection handles retries and displays only host-supported r
       "http://127.0.0.1:8766/api/"
     )
     assert.ok(node.querySelector("#console-token"))
+    type Page = (props: { label: string }) => ReactNode
+    const { deferredPage } = z
+      .object({
+        deferredPage: z.custom<(load: () => Promise<Page>) => Page>(
+          (value) => typeof value === "function"
+        ),
+      })
+      .parse(await vite.ssrLoadModule("/src/features/shell/deferred-page.tsx"))
+    let attempts = 0
+    const Deferred = deferredPage(async () => {
+      if (++attempts === 1) throw Error("PRIVATE_SENTINEL")
+      return ({ label }) => createElement("h1", null, label)
+    })
+    assert.equal(attempts, 0)
+    await act(async () =>
+      root.render(createElement(Deferred, { label: "recovered" }))
+    )
+    assert.match(node.textContent ?? "", /页面资源加载失败/)
+    assert.doesNotMatch(node.textContent ?? "", /PRIVATE_SENTINEL/)
+    await act(async () => button("重试").click())
+    assert.equal(node.querySelector("h1")?.textContent, "recovered")
+    await act(async () =>
+      root.render(createElement(Deferred, { label: "updated" }))
+    )
+    assert.equal(node.querySelector("h1")?.textContent, "updated")
+    assert.equal(attempts, 2)
     type RuntimeProps = {
       status: RuntimeStatus
       busy: boolean
