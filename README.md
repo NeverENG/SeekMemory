@@ -295,6 +295,8 @@ python scripts/start_gateway.py --launch
 
 选 0 仅启动网关，选 7 打开管理界面且不修改 DSH。前台运行时保留窗口，按 Ctrl+C 停止。选 1 查看终端状态，选 6 恢复配置并关闭自启。记忆保存在 `~/.seekmemory/kernel/memory.db`。同一配置的会话共用一个主体，仅供单用户使用。详见 [DSH 接入与恢复](adapters/dsh/README.md)。
 
+独立网关可在本地打包。在干净检出中安装 Dashboard 依赖并构建页面后，运行 `python3 scripts/package_gateway.py`。解压 `dist/seekmemory-gateway.zip` 即可使用预构建管理页，无需在目标机器安装 Git 或 pnpm。参见[网关启动与恢复说明](scripts/gateway-quickstart.md)。
+
 ### 安装 AstrBot 插件
 
 优先使用 [最新 Release](https://github.com/NeverENG/SeekMemory/releases/latest) 中的 `astrbot_plugin_seekmemory.zip`，在 AstrBot 里通过 ZIP 安装。

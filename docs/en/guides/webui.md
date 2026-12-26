@@ -6,6 +6,12 @@ Install the SeekMemory Release plugin and reload it in AstrBot. Open the managem
 
 The AstrBot entry requires the host's authenticated administrator context; the standalone entry uses a separate administrator token. The interface can read the complete memory catalog and original evidence, so use it only in a trusted admin session.
 
+## Build the local gateway bundle
+
+In a clean checkout run `pnpm --dir dashboard install --frozen-lockfile`, `pnpm --dir dashboard build` and `python3 scripts/package_gateway.py`. This builds `dist/seekmemory-gateway.zip` and its `.zip.sha256` checksum locally. The AstrBot plugin ZIP retains its separate build process.
+
+Extract the entire folder and read the bundled `README.md`. Run `python3 scripts/start_gateway.py --panel` with Python 3.10 or later. No Git or pnpm installation is needed. DSH integration also needs Node.js 22.16 or later. Both the adapter and autostart reference the extracted path. Uninstall the integration and disable autostart from the original location before moving it.
+
 ## Verify DSH on first launch
 
 Open the gateway details when the top bar reads “网关在线 · 待验证”. Discovery reflects the gateway process environment and omits profile names and paths. If no profile appears, start DeepSeek Harness once, check `DSH_HOME` and select “重新检查”.

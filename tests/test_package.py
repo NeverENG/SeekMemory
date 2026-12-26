@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import shutil
 import subprocess
 import sys
@@ -14,6 +15,7 @@ from zipfile import ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from scripts.package_gateway import EXTRA, package_gateway  # noqa: E402
 from scripts.package_plugin import package_plugin  # noqa: E402
 from platform_support import symlink_or_skip  # noqa: E402
 
@@ -91,6 +93,61 @@ class PackageTests(unittest.TestCase):
         (self.root / "core/untracked.py").write_text(
             "local_only = True", encoding="utf-8"
         )
+
+    def test_gateway_is_separate_reproducible_and_boots_without_checkout(self):
+        for name in EXTRA:
+            target = self.root / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / name, target)
+        subprocess.run(["git", "add", "scripts", "adapters/dsh", "start-gateway.command"],
+                       check=True, cwd=self.root)
+        (self.root / "adapters/dsh/src/local-only.js").touch()
+        self.output.mkdir()
+        checksum = self.output / "SHA256SUMS"
+        checksum.write_text("plugin")
+        archive = package_gateway(self.root, self.output)
+        first = archive.read_bytes()
+        self.assertEqual(first, package_gateway(self.root, self.output).read_bytes())
+        self.assertEqual(checksum.read_text(), "plugin")
+        self.assertEqual(archive.with_suffix(".zip.sha256").read_text(),
+                         f"{hashlib.sha256(first).hexdigest()}  {archive.name}\n")
+        with ZipFile(archive) as bundle:
+            names = bundle.namelist()
+            self.assertEqual(len(names), len(set(names)))
+            self.assertTrue(all(p.startswith("SeekMemory-Gateway/") for p in names))
+            self.assertFalse(any(p.endswith(("/main.py", ".db", ".env", "local-only.js"))
+                                 or "/node_modules/" in p or "/test/" in p for p in names))
+            self.assertEqual(bundle.getinfo("SeekMemory-Gateway/start-gateway.command").external_attr >> 16, 0o100755)
+            bundle.extractall(self.output / "space here")
+        gateway = self.output / "space here/SeekMemory-Gateway"
+        home = self.output / "isolated"
+        home.mkdir()
+        code = """
+import pathlib, runpy, sys, webbrowser
+def opened(url):
+    (pathlib.Path.home() / "opened").touch()
+    raise KeyboardInterrupt
+webbrowser.open = opened
+sys.argv = [sys.argv[1], "--panel"]
+try:
+    runpy.run_path(sys.argv[0], run_name="__main__")
+except KeyboardInterrupt:
+    pass
+"""
+        subprocess.run([sys.executable, "-IBS", "-c", code, str(gateway / "scripts/start_gateway.py")],
+                       env={**os.environ, "HOME": str(home), "USERPROFILE": str(home),
+                            "DSH_HOME": str(home), "PATH": ""}, cwd=home, check=True, timeout=20, stdout=subprocess.DEVNULL)
+        self.assertTrue((home / "opened").exists())
+        self.assertTrue((home / ".seekmemory/kernel/memory.db").is_file())
+        stale = self.view / "assets/obsolete.js"
+        stale.write_text("old version")
+        with self.assertRaisesRegex(ValueError, "未引用"):
+            package_gateway(self.root, self.output)
+        self.assertEqual(first, archive.read_bytes())
+        stale.unlink()
+        (self.root / "adapters/dsh/tools/connect-local.mjs").unlink()
+        with self.assertRaises(ValueError):
+            package_gateway(self.root, self.output)
 
     def test_runtime_allowlist_and_reproducible_checksum(self) -> None:
         """排除开发及本地文件，保留运行资源。"""

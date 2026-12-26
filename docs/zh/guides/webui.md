@@ -6,6 +6,12 @@
 
 AstrBot 入口要求宿主提供已登录管理员请求上下文；独立入口使用单独的管理员令牌。管理页可以读取完整记忆和原始来源证据，请仅在可信管理员会话中使用。
 
+## 本地构建独立网关包
+
+在干净的源码检出中依次执行 `pnpm --dir dashboard install --frozen-lockfile`、`pnpm --dir dashboard build` 和 `python3 scripts/package_gateway.py`。输出为 `dist/seekmemory-gateway.zip` 和同名 `.zip.sha256` 校验文件。此命令只生成本地产物，AstrBot 插件 ZIP 仍由原流程单独构建。
+
+解压整个文件夹后阅读包内的 `README.md`。使用 Python 3.10 或更新版本运行 `python3 scripts/start_gateway.py --panel`，无需 Git 或 pnpm。接入 DSH 还需要 Node.js 22.16 或更新版本。适配器和用户自启会引用解压路径，移动目录前请先在原位置卸载接入并关闭自启。
+
 ## 首次验证 DSH 接入
 
 顶部显示「网关在线 · 待验证」时，打开网关详情。页面只显示网关当前环境的配置发现结果，不显示配置名称和路径。未发现配置时，先启动一次 DeepSeek Harness，检查 `DSH_HOME` 后点「重新检查」。
