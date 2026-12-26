@@ -10,6 +10,7 @@ const empty = { query: "", umo: "", speaker: "" }
 
 export function useDiagnostics(client: ManagementClient) {
   const [fields, setFields] = useState(empty)
+  const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState<Diagnostic | null>(null)
   const [error, setError] = useState<Error | null>(null)
   const [busy, setBusy] = useState(false)
@@ -30,6 +31,7 @@ export function useDiagnostics(client: ManagementClient) {
     if (!valid || active.current) return
     const request = Symbol()
     active.current = request
+    setAttempt((value) => value + 1)
     setBusy(true)
     setError(null)
     setResult(null)
@@ -62,6 +64,7 @@ export function useDiagnostics(client: ManagementClient) {
         edit({ umo: "loopback:default", speaker: "loopback:default" })
     },
     valid,
+    attempt,
     result,
     error: error?.message ?? "",
     retryable: error instanceof DiagnosticUnavailable,

@@ -271,3 +271,18 @@ export function selectDisclosure(result: Diagnostic) {
   if (!parsed.success) return []
   return Object.entries(parsed.data).map(([id, level]) => ({ id, level }))
 }
+
+/** Candidate eligibility and disclosure are independent observations, not proof of injection. */
+export function lookupCandidate(result: Diagnostic, input: string) {
+  const id = input.trim()
+  if (!id) return null
+  const visible = result.visible.includes(id)
+  const excluded = result.excluded.includes(id)
+  let candidate: "eligible" | "excluded" | "unlisted" | "conflict" = "unlisted"
+  if (visible && excluded) candidate = "conflict"
+  else if (visible) candidate = "eligible"
+  else if (excluded) candidate = "excluded"
+  const level =
+    selectDisclosure(result).find((item) => item.id === id)?.level ?? null
+  return { candidate, level }
+}

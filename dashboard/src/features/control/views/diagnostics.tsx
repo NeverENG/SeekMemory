@@ -1,6 +1,10 @@
-import { useRef } from "react"
+import { useRef, useState } from "react"
 import { Badge, Button, Input, JsonView, Textarea } from "@/ui"
-import type { ManagementClient } from "../model"
+import {
+  lookupCandidate,
+  type Diagnostic,
+  type ManagementClient,
+} from "../model"
 import { useDiagnostics } from "../use-diagnostics"
 
 const disclosureLabels: Record<string, string> = {
@@ -8,6 +12,108 @@ const disclosureLabels: Record<string, string> = {
   paraphrase: "改述",
   hint: "提示",
   silence: "静默",
+}
+
+function disclosureLabel(level: string) {
+  return Object.hasOwn(disclosureLabels, level)
+    ? disclosureLabels[level]
+    : "未知级别"
+}
+
+const candidateLabels = {
+  eligible: "通过候选检查",
+  excluded: "本次排除",
+  unlisted: "本次候选池未列出",
+  conflict: "候选记录冲突，请核对原始数据",
+}
+
+function CandidateCheck({ result }: { result: Diagnostic }) {
+  const [id, setId] = useState("")
+  const [match, setMatch] = useState<ReturnType<typeof lookupCandidate>>(null)
+  return (
+    <section className="surface-panel min-w-0 space-y-3 p-4 sm:p-5">
+      <h2 className="text-lg font-semibold">按记忆 ID 核对</h2>
+      <p className="text-sm text-muted-foreground">
+        通过候选检查 {result.visible.length} 条 · 本次排除{" "}
+        {result.excluded.length} 条
+      </p>
+      <form
+        className="flex flex-wrap items-center gap-2"
+        autoComplete="off"
+        onSubmit={(event) => {
+          event.preventDefault()
+          setMatch(lookupCandidate(result, id))
+        }}
+      >
+        <Input
+          type="search"
+          aria-label="完整记忆 ID"
+          placeholder="输入完整记忆 ID"
+          autoCapitalize="none"
+          spellCheck={false}
+          className="min-w-0 grow basis-48"
+          value={id}
+          onChange={(event) => {
+            setId(event.target.value)
+            setMatch(null)
+          }}
+        />
+        <Button type="submit" variant="outline" disabled={!id.trim()}>
+          在本次结果中查找
+        </Button>
+      </form>
+      <div role="status">
+        {match && (
+          <div className="space-y-1 rounded-lg bg-muted/40 p-3 text-sm leading-6">
+            <p>候选资格 · {candidateLabels[match.candidate]}</p>
+            <p>
+              披露判定 ·{" "}
+              {match.level === null
+                ? "无逐条记录"
+                : disclosureLabel(match.level)}
+            </p>
+            {match.candidate === "unlisted" && (
+              <p>请核对 ID 和大小写。仅凭本次结果无法判断记忆是否存在。</p>
+            )}
+          </div>
+        )}
+      </div>
+      <p className="text-xs leading-5 text-muted-foreground">
+        从记忆详情复制 ID
+        即可在本页核对。候选检查包括可见范围和指定交付条件。通过检查仍可能未被选中或注入。
+      </p>
+    </section>
+  )
+}
+
+function RawDiagnostic({ result }: { result: Diagnostic }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <details
+      className="surface-panel min-w-0 p-4 sm:p-5"
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary className="cursor-pointer font-medium">
+        查看决策指标与候选 ID 原始数据
+      </summary>
+      {open && (
+        <div className="mt-4 space-y-4">
+          <h3>决策指标</h3>
+          <JsonView value={result.info} />
+          <div className="grid gap-4 md:grid-cols-2">
+            <section className="min-w-0 space-y-2">
+              <h3>通过候选检查 · {result.visible.length}</h3>
+              <JsonView value={result.visible} />
+            </section>
+            <section className="min-w-0 space-y-2">
+              <h3>本次排除 · {result.excluded.length}</h3>
+              <JsonView value={result.excluded} />
+            </section>
+          </div>
+        </div>
+      )}
+    </details>
+  )
 }
 
 export function Diagnostics({ client }: { client: ManagementClient }) {
@@ -24,6 +130,7 @@ export function Diagnostics({ client }: { client: ManagementClient }) {
     speaker,
     setSpeaker,
     result,
+    attempt,
     disclosure,
     error,
     retryable,
@@ -132,7 +239,7 @@ export function Diagnostics({ client }: { client: ManagementClient }) {
         </p>
       )}
       {result && (
-        <div className="space-y-5">
+        <div key={attempt} className="space-y-5">
           {result.info["mock"] === true && (
             <Badge variant="outline">
               Mock 匹配与披露示意 · 不代表真实召回规则
@@ -161,6 +268,7 @@ export function Diagnostics({ client }: { client: ManagementClient }) {
           <p className="rounded-xl border bg-primary/5 p-6 text-sm leading-7 wrap-anywhere whitespace-pre-wrap">
             {result.block || "本次不会注入记忆"}
           </p>
+          <CandidateCheck result={result} />
           <section className="surface-panel space-y-3 p-5">
             <h2 className="text-lg font-semibold">逐条披露结果</h2>
             <p className="text-xs leading-6 text-muted-foreground">
@@ -178,29 +286,12 @@ export function Diagnostics({ client }: { client: ManagementClient }) {
                   className="flex items-start justify-between gap-3 py-3"
                 >
                   <code className="min-w-0 text-xs wrap-anywhere">{id}</code>
-                  <Badge variant="outline">
-                    {disclosureLabels[level] ?? `未知级别：${level}`}
-                  </Badge>
+                  <Badge variant="outline">{disclosureLabel(level)}</Badge>
                 </li>
               ))}
             </ul>
           </section>
-          <h2 className="text-lg font-semibold">决策指标</h2>
-          <JsonView value={result.info} />
-          <div className="grid gap-4 md:grid-cols-2">
-            <section className="space-y-2">
-              <h3>scope 可见候选 · {result.visible.length}</h3>
-              <JsonView value={result.visible} />
-            </section>
-            <section className="space-y-2">
-              <h3>scope 排除 · {result.excluded.length}</h3>
-              <JsonView value={result.excluded} />
-            </section>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            scope
-            候选仅表示通过范围过滤，不代表最终被选中或注入；已遗忘与已合并记录不进入此候选池。
-          </p>
+          <RawDiagnostic result={result} />
         </div>
       )}
     </section>

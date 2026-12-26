@@ -97,6 +97,8 @@ Open read-only recall diagnostics from the gateway drawer. In fixed single-user 
 
 Enter the query, full session UMO, and actual speaker ID to preview the assembled block, candidates, and disclosure decisions. Diagnostics use the real recall path but do not call a model, write memory, or consume designated one-time delivery state. They preview memory context, not the full model answer; random exploration may change candidates between runs.
 
+Enter the full ID from memory details in the ID lookup and press Enter. The case-sensitive lookup runs locally on this result. Eligibility includes visibility and designated delivery conditions. Exclusions have no per-item reason. An unlisted ID does not prove absence, and a missing disclosure record does not imply silence. Expand the raw data section to inspect decision metrics and full candidate lists.
+
 ## Status and maintenance tasks
 
 The runtime page shows the configured recall count, the runtime character budget and the scope of recent source retrieval. It shows a differing configured budget separately. Requests, relevance and privacy rules can further limit what is used. After adjusting the character budget or source retrieval in AstrBot, reload the plugin and verify the reported values. The collapsed read-only configuration can contain session identifiers. The standalone console does not supply recall preferences. Its link opens the persona store or studio.
