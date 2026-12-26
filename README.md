@@ -283,6 +283,16 @@ python scripts/try_memory.py --interactive
 
 这里由你直接指定要保存的事实，看到的是实际召回片段。程序不生成聊天回复，不读取已有记忆库，正常退出后清理临时库。请用虚构内容体验。
 
+### 启动持久网关并接入 DeepSeek Harness
+
+macOS 双击 `start-gateway.command`，回车只启动网关。首次接入个人 DSH 时，先启动一次宿主创建配置，退出宿主后在提示处输入配置名（如 `desktop`）。也可以在仓库根目录运行以下命令。
+
+```bash
+python scripts/start_gateway.py --connect-dsh desktop
+```
+
+接入需要 Node.js 22.16+。网关启动后重新打开宿主，保留网关窗口。以后运行 `python scripts/start_gateway.py` 即可。按 Ctrl+C 停止，记忆保存在 `~/.seekmemory/kernel/memory.db`。同一配置的会话共用一个主体，仅供单用户使用。详见 [DSH 接入与恢复](adapters/dsh/README.md)。
+
 ### 安装 AstrBot 插件
 
 优先使用 [最新 Release](https://github.com/NeverENG/SeekMemory/releases/latest) 中的 `astrbot_plugin_seekmemory.zip`，在 AstrBot 里通过 ZIP 安装。

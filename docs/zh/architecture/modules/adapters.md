@@ -47,6 +47,8 @@ AstrBot 最低声明版本 v4.24.1 的标准非流式流水线在 `ResultDecorat
 
 ## 本机回环记忆适配层
 
+`scripts/start_gateway.py` 为单用户网关提供目录锁和默认发现文件 `~/.seekmemory/kernel/runtime.json`。只有显式选择 `--connect-dsh PROFILE` 时才调用 `adapters/dsh/tools/connect-local.mjs` 备份并链接已有的空白配置。该入口固定使用 `loopback:default`，不适用于共享宿主。
+
 `adapters/loopback/runtime.py` 组装现有 Store、Buffer、RecallService 和 StatusService；`adapters/loopback/server.py` 负责本机 HTTP、令牌验证、请求映射及资源关闭。`scripts/serve.py` 只负责解析命令行并保留原来的启动方式（`python scripts/serve.py --data-dir <dir>`）。这属于宿主传输与组合根，不属于 core 规则或 services 用例；不依赖 AstrBot SDK。真实入口另在 `adapters/loopback/runtime_ingress.py` 组合进程内 AgentRuntime：用户消息经 HostGateway 生成 RuntimeInput，Source 仍由现有 `/capture` 的 Buffer 路径唯一保存，助手消息沿用同一捕获与 reply_to 关联。
 
 此入口的 `/capture` 保存 Source 并排队，`/recall` 读取已有 Artifact；`/extract/plan` 返回就绪话题的可执行 ChatRequest（无任务返回 204），`/extract/commit` 只接受同一进程发出的任务编号和对应来源 ID，以既有验证和 CAS 提交流水线写入；错误模型输出保留排队数据供重试，重复或未知任务返回 409。正在补偿的写入保持任务状态并返回 503，不在 GET 计划请求中偷偷写入；任务仅保存在本机进程内，进程重启后旧编号失效，宿主须重新取计划。契约检查用本地捕获的消息做真正的提交，不会消费无关主题的任务；未抽取的召回仍标为未完成，不宣称已验证。`/recall` 的每次请求预算与命中上限只可在服务默认上限之内收紧，不修改共享服务配置；HTTP 错误不向调用方回显底层异常文本；无认证的健康检查不暴露本地数据库路径。新建数据目录使用仅所有者权限，运行时令牌元数据以仅所有者权限原子替换；调用方仍需保证传入的既有数据目录本身私有。数据格式、公开配置和端点路径不变。

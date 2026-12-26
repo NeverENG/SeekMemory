@@ -4,6 +4,19 @@
 
 内核留在 Python 侧、以本机 loopback 契约对外；这个包只做协议桥：**捕获 → 召回 → 人格**，内核不可达时整体 fail-open（对话不受影响）。
 
+## 从源码接入个人 DSH
+
+在同一台机器上准备 Python 3.10+ 和 Node.js 22.16+，启动一次 DSH 创建配置后退出宿主。在 SeekMemory 仓库根目录执行以下命令。使用其他配置时将 `desktop` 换成实际名称，例如 `web`。
+
+```bash
+python scripts/start_gateway.py --connect-dsh desktop
+```
+
+- 工具在 `$DSH_HOME/profiles`（默认 `~/.dsh/profiles`）查找已有配置，将原始清单和已有补丁备份到 `seekmemory-backups`，链接当前源码，并写入发现文件的绝对路径。请保留源码目录。自定义补丁或冲突安装需手动合并。
+- 所有会话共用 `loopback:default`，请勿用于多人宿主。工具不配置模型或自动开启抽取。保留网关窗口，重启宿主，发一条消息，再在仓库根目录运行 `node adapters/dsh/scripts/doctor.mjs` 检查连接及活动。
+- 以后运行 `python scripts/start_gateway.py` 即可。默认数据目录为 `~/.seekmemory/kernel`。若首次指定 `--data-dir`，之后启动也要使用同一目录。请勿分享含令牌的 `runtime.json`。
+- 恢复时先退出宿主，核对安装后是否有其他修改。从打印的备份目录恢复 `package.json` 和原有 `cordis.patch.yml`，原先没有补丁时移除工具生成的补丁。仅移除配置下的 `node_modules/dsh-seekmemory` 链接，保留源码和记忆库。
+
 ## 归属（ownership）
 
 本适配器**随本仓库维护**，位于 `adapters/dsh/`，与 `adapters/` 下的 AstrBot 适配器并列，是同一个内核的第二个宿主；不是仓库之外的第三方包。
