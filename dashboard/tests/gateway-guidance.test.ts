@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import {
   activity,
-  observeCaptures,
+  observeActivity,
   gatewayGuidance,
   type GatewayActivity,
 } from "../src/features/connection/model.ts"
@@ -56,7 +56,7 @@ void test("the latest request controls recovery advice, not historical errors", 
 
 void test("disconnect and ledger failures override pending guidance", () => {
   const pending = { ...snapshot, pending: 3, dsh: { ...row, captures: 2 } }
-  assert.match(gatewayGuidance(pending, false).detail, /模型/)
+  assert.match(gatewayGuidance(pending, false).detail, /宿主抽取设置/)
   const ledger = { ...pending, ledgerInvalid: true }
   assert.match(gatewayGuidance(ledger, false).title, /账本/)
   assert.match(gatewayGuidance(ledger, true).title, /连接中断/)
@@ -115,18 +115,41 @@ void test("capture windows start fresh, preserve retries and reset on counter ro
     ...snapshot,
     dsh: { ...row, captures, requests },
   })
-  const start = observeCaptures(null, sample(8))
-  const retry = observeCaptures(start, sample(8))
-  const updated = observeCaptures(retry, sample(10))
-  assert.equal(updated?.start, 8)
+  const start = observeActivity(null, sample(8))
+  const retry = observeActivity(start, sample(8))
+  const updated = observeActivity(retry, sample(10))
+  assert.equal(updated?.newCaptures, 2)
   assert.equal(updated?.captures, 10)
-  assert.equal(observeCaptures(updated, sample(9))?.start, 9)
-  assert.equal(observeCaptures(updated, sample(10, 10))?.start, 10)
+  assert.equal(observeActivity(updated, sample(9))?.newCaptures, 0)
+  assert.equal(observeActivity(updated, sample(10, 10))?.newCaptures, 0)
   assert.equal(
-    observeCaptures(updated, { ...snapshot, ledgerInvalid: true }),
+    observeActivity(updated, { ...snapshot, ledgerInvalid: true }),
     null
   )
-  assert.equal(observeCaptures(null, sample(10))?.start, 10)
-  const idle = observeCaptures(null, { ...snapshot, dsh: null })
-  assert.equal(observeCaptures(idle, sample(1))?.start, 0)
+  assert.equal(observeActivity(null, sample(10))?.newCaptures, 0)
+  const idle = observeActivity(null, { ...snapshot, dsh: null })
+  assert.equal(observeActivity(idle, sample(1))?.newCaptures, 1)
+})
+
+void test("DSH commits and global pending counts move independently", () => {
+  const sample = (extractions: number, pending: number | null) => ({
+    ...snapshot,
+    pending,
+    dsh: { ...row, requests: 21, captures: 6, extractions },
+  })
+  const initial = observeActivity(null, sample(3, 4))
+  const drain = observeActivity(initial, sample(3, 2))
+  assert.equal(drain?.pendingStart, 4)
+  assert.equal(drain?.newCommits, 0)
+  const growing = observeActivity(drain, sample(5, 7))
+  assert.equal(growing?.newCommits, 2)
+  assert.equal(growing?.pendingStart, 4)
+  const rollback = observeActivity(growing, sample(4, 8))
+  assert.equal(rollback?.newCommits, 0)
+  assert.equal(rollback?.pendingStart, 8)
+  const unknown = observeActivity(null, sample(3, null))
+  assert.equal(observeActivity(unknown, sample(5, 0))?.pendingStart, null)
+  assert.equal(observeActivity(initial, sample(4, null))?.pendingStart, 4)
+  const idle = observeActivity(null, { ...snapshot, dsh: null })
+  assert.equal(observeActivity(idle, sample(1, 3))?.newCommits, 1)
 })

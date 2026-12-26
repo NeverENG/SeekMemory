@@ -3,10 +3,14 @@ import { Activity, ArrowUpRight, ChevronDown } from "lucide-react"
 import { Button, DetailDrawer } from "@/ui"
 import {
   gatewayGuidance,
-  observeCaptures,
-  type CaptureWindow,
+  observeActivity,
+  type ActivityWindow,
   type GatewayActivity,
 } from "./model"
+
+function pendingCount(value: number | null) {
+  return value === null ? "未知" : `${value} 条`
+}
 
 export function GatewayStatus({
   read,
@@ -16,7 +20,7 @@ export function GatewayStatus({
   const [data, setData] = useState<GatewayActivity | null>(null)
   const [error, setError] = useState(false)
   const [open, setOpen] = useState(false)
-  const [observation, setObservation] = useState<CaptureWindow | null>(null)
+  const [observation, setObservation] = useState<ActivityWindow | null>(null)
   const changeOpen = (next: boolean) => {
     setObservation(null)
     setOpen(next)
@@ -33,7 +37,7 @@ export function GatewayStatus({
         const next = await read()
         if (active) {
           if (open)
-            setObservation((previous) => observeCaptures(previous, next))
+            setObservation((previous) => observeActivity(previous, next))
           setData(next)
           setError(false)
         }
@@ -92,11 +96,20 @@ export function GatewayStatus({
               {detail}
             </p>
             {!problem && data && (
-              <p className="mt-3 border-t pt-3 text-sm font-medium tabular-nums">
-                {observation
-                  ? `本轮新增捕获请求 ${observation.captures - observation.start} 次`
-                  : "正在准备捕获计数…"}
-              </p>
+              <div className="mt-3 space-y-1 border-t pt-3 text-sm font-medium wrap-anywhere tabular-nums">
+                {observation ? (
+                  <>
+                    <p>本轮新增捕获请求 {observation.newCaptures} 次</p>
+                    <p>本轮 DSH 抽取提交 {observation.newCommits} 次</p>
+                    <p>
+                      全网关待抽取 {pendingCount(observation.pendingStart)} →{" "}
+                      {pendingCount(data.pending)}
+                    </p>
+                  </>
+                ) : (
+                  "正在准备本轮计数…"
+                )}
+              </div>
             )}
           </div>
           {!row &&
@@ -157,6 +170,27 @@ export function GatewayStatus({
           </div>
           {data && (
             <>
+              {!data.ledgerInvalid && (
+                <details className="mb-4 rounded-xl border p-4 text-sm">
+                  <summary className="cursor-pointer font-medium">
+                    宿主抽取设置与计数说明
+                  </summary>
+                  <div className="mt-3 space-y-2 leading-6 wrap-anywhere text-muted-foreground">
+                    <p>
+                      DSH 适配器默认关闭自动抽取。请在宿主中核对{" "}
+                      <code>extractEnabled</code>、<code>llmProvider</code> 和{" "}
+                      <code>llmModel</code>。启用后模型调用可能收费。
+                    </p>
+                    <p>
+                      启用后，空闲时约每分钟检查一次，失败后会延长间隔。刷新面板不会触发抽取。
+                    </p>
+                    <p>
+                      仅统计 DSH
+                      成功提交的抽取请求。一次提交可能写入零条记忆。待抽取条数对比本轮开始和当前的全网关快照，也会受其他宿主影响。
+                    </p>
+                  </div>
+                </details>
+              )}
               <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 {Object.entries({
                   待抽取: data.pending,

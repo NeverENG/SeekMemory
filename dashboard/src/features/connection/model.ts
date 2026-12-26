@@ -28,23 +28,40 @@ export const activity = z.object({
 
 export type GatewayActivity = z.infer<typeof activity>
 
-export type CaptureWindow = {
-  start: number
-  captures: number
+export type ActivityWindow = {
   requests: number
+  captures: number
+  extractions: number
+  newCaptures: number
+  newCommits: number
+  pendingStart: number | null
 }
 
 // Only snapshots fetched while the drawer is open belong to this observation.
-export function observeCaptures(
-  previous: CaptureWindow | null,
+// The gateway-wide pending gauge can fall without any DSH commit.
+export function observeActivity(
+  previous: ActivityWindow | null,
   data: GatewayActivity
-): CaptureWindow | null {
+): ActivityWindow | null {
   if (data.ledgerInvalid) return null
-  const captures = data.dsh?.captures ?? 0
-  const requests = data.dsh?.requests ?? 0
+  const { requests = 0, captures = 0, extractions = 0 } = data.dsh ?? {}
   const reset =
-    !previous || captures < previous.captures || requests < previous.requests
-  return { start: reset ? captures : previous.start, captures, requests }
+    !previous ||
+    captures < previous.captures ||
+    requests < previous.requests ||
+    extractions < previous.extractions
+  return {
+    requests,
+    captures,
+    extractions,
+    newCaptures: reset
+      ? 0
+      : previous.newCaptures + (captures - previous.captures),
+    newCommits: reset
+      ? 0
+      : previous.newCommits + (extractions - previous.extractions),
+    pendingStart: reset ? data.pending : previous.pendingStart,
+  }
 }
 
 function setupAdvice(setup: GatewayActivity["dshSetup"]) {
@@ -124,7 +141,7 @@ export function gatewayGuidance(data: GatewayActivity | null, error: boolean) {
     title: "DSH 最近一次请求成功",
     problem: false,
     detail: data.pending
-      ? "网关还有待抽取的消息。若数量持续不降，请检查宿主是否已启用自动抽取并配置模型。"
+      ? "网关仍有待抽取消息。请查看下方的宿主抽取设置说明。"
       : "在宿主中发一条消息，观察本轮捕获请求是否增加。",
   }
 }

@@ -16,6 +16,12 @@ A source link alone cannot confirm activity. Restart the corresponding host, sen
 
 Background requests also count as activity. The top bar keeps its pending label until the first capture. Open gateway details and wait for the capture counter to appear before sending a message. Manual checks keep the baseline. Closing the drawer, losing the connection or observing a counter rollback resets it. Captures may include other sessions, assistant replies and retries. They cannot confirm storage of a particular message. Host error reports and HTTP failures are counted separately.
 
+### Check extraction progress
+
+Gateway details show successful DSH extraction submissions during this observation separately from pending messages across the gateway. The arrow compares the starting count with the latest reading. An unknown value prevents comparison. Other hosts may process messages, and a successful submission can write zero memories.
+
+Automatic extraction defaults to off in the DSH adapter. One-click setup leaves it off for new profiles. Check `extractEnabled`, `llmProvider` and `llmModel` in the host. Enabling extraction can incur model charges. The loop checks about once a minute when idle and backs off after failures. Rechecking Dashboard status never triggers extraction.
+
 ## Reopen the local gateway
 
 After refreshing, disconnecting or letting a launch link expire, choose option 7 in the launcher menu. Alternatively, expand the terminal instructions on the recovery page, copy `python scripts/start_gateway.py --panel` and run it from the repository root. Include your original `--data-dir` argument for a custom directory. This keeps the DSH configuration and requires no administrator token.
