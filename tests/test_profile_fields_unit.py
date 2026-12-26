@@ -60,3 +60,12 @@ class ProfileFieldsTest(unittest.TestCase):
                      "他在图书馆做作业", "他换了工作服", "他是摄影师的朋友"):
             with self.subTest(text=text):
                 self.assertEqual(fact_values(text), {})
+
+    def test_schedule_topic_and_recipient_are_distinct_from_personal_name(self) -> None:
+        self.assertEqual(requested_fields("我们的团建最后定在哪天？"), {"schedule:团建"})
+        self.assertEqual(fact_values("我们的团建改到周五了"), {"schedule:团建": "周五"})
+        self.assertEqual(fact_values("快递收件人换成张静了"), {"recipient": "张静"})
+        self.assertEqual(fact_values("我的身份证上的名字是许云"), {"name": "许云"})
+        for text in ("姐姐生日是九月初三", "我可能是店长", "快递收件人是未知", "团建改到周五吗"):
+            with self.subTest(text=text):
+                self.assertEqual(fact_values(text), {})

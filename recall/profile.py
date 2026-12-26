@@ -8,6 +8,8 @@ import re
 from collections.abc import Callable
 from typing import Any
 
+from .attributes import attribute_value, requested_attributes
+
 # Keep attribute questions separate from unrelated conversations about third parties.
 _QUERY = {
     "name": re.compile(
@@ -42,7 +44,7 @@ _MODIFIERS = re.compile(r"(?:现在|当前|目前|如今|以前|之前|平时|�
 def requested_fields(text: str) -> frozenset[str]:
     """Return explicit self-profile attributes requested by a query / 识别明确询问的本人属性。"""
     line = _MODIFIERS.sub("", re.sub(r"\s+", "", str(text or "")))
-    return frozenset(field for field, pattern in _QUERY.items() if pattern.search(line))
+    return frozenset(field for field, pattern in _QUERY.items() if pattern.search(line)) | requested_attributes(line)
 
 
 def is_specific_profile(text: str) -> bool:
@@ -90,7 +92,7 @@ _SECTOR = re.compile(r"(?:在|进入|投身|转入)([\w+#. -]{1,18}(?:行业|领
 _WORK = re.compile(r"(?:是?做|负责|从事)([\w+#. -]{1,18}?)的?工作$")
 _ROLE = re.compile(
     r"(?:在[^，。；]{0,16})?(?:是|做|当|做的是|当的是|成了|成为)(?:一名|一位|一个|个)?"
-    r"([\w+#. -]{0,18}?(?:师|员|医生|兽医|牙医|中医|护士|保安|护工|技工|裁缝|导游|模特|经理|主管|总监|开发|程序猿|产品|设计|运营|销售|"
+    r"([\w+#. -]{0,18}?(?:师|员|医生|兽医|牙医|中医|护士|保安|护工|技工|裁缝|导游|模特|经理|店长|校长|院长|馆长|厂长|组长|队长|主管|总监|开发|程序猿|产品|设计|运营|销售|"
     r"前端|后端|测试|运维|会计|律师|学生|教授|作家|司机|厨师|技工|工人|电工|木匠|学徒|主编|采购|美工|自由职业者|翻译|警察|记者|编辑|导演|画家|歌手|"
     r"电商|电气工程|市场营销|客服|人事|财务|文案|文秘))(?:的)?$"
 )
@@ -113,6 +115,10 @@ def fact_values(text: str) -> dict[str, str]:
         person = _PERSON.match(clause)
         clause = _CURRENT.sub("", _PERSON.sub("", clause)).strip().removesuffix("了")
         if not person and index and clause.startswith(("叫", "名叫")):
+            continue
+        extra = attribute_value(clause)
+        if extra:
+            values.update(extra)
             continue
         for key, pattern in (("name", _NAME), ("name", _ALIAS), ("occupation", _JOB),
                              ("occupation", _ROLE), ("occupation", _SECTOR), ("occupation", _WORK),
