@@ -99,6 +99,7 @@ class IngestService:
         provider_for: ProviderFactory,
         owner_id: Callable[[], str],
         logger: ServiceLogger,
+        parent_sources: SourceStore | None = None,
         relationship_sources: SourceStore | None = None,
         relationship_events: RelationshipEventStore | None = None,
         cache_repairs: CacheRepairs | None = None,
@@ -106,6 +107,8 @@ class IngestService:
         self.buffer = buffer
         self.artifacts = artifacts
         self.sources = sources
+        # Only recovered dialogue turns use host-local time. Keep evidence timestamps intact.
+        self.parent_sources = sources if parent_sources is None else parent_sources
         self.extraction = extraction
         self.cache = cache
         self.graph = graph
@@ -453,7 +456,7 @@ class IngestService:
         items = list(items)
         owner = self.owner_id() if owner_id is None else owner_id
         try:
-            context = recover_parents(items, self.sources)
+            context = recover_parents(items, self.parent_sources)
         except Exception as exc:
             if strict:
                 raise
@@ -627,7 +630,7 @@ class IngestService:
             turn for turn in rows
             if turn.session_id == session_id and turn.topic_id == topic_id
         ][: max(1, int(max_turns))]
-        context = recover_parents(selected, self.sources)
+        context = recover_parents(selected, self.parent_sources)
         source_ids = tuple(turn.source_id for turn in selected)
         return ExtractionTask(
             task_id=_task_id(),
@@ -665,7 +668,7 @@ class IngestService:
         if receipt is not None:
             return self._persist_plan(receipt, lambda _name: nullcontext(), self.logger.info)
         try:
-            context = recover_parents(rows, self.sources)
+            context = recover_parents(rows, self.parent_sources)
             plan = build_plan(
                 rows, context, str(raw or ""), self.cache,
                 rows[0].session_id or self.owner_id(), self.logger.info,

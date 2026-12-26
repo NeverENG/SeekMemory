@@ -704,6 +704,11 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(outcome.written, 1)
         saved = self.plugin.store.sources.sources_by_ids(["old-user"])["old-user"]
         self.assertEqual(saved.at, original_at)
+        ingest = self.plugin.services.ingest_service
+        for raw in (ingest.sources, ingest.relationship_sources):
+            self.assertEqual(raw.sources_by_ids(["old-user"])["old-user"].at, original_at)
+        self.assertEqual(ingest.parent_sources.sources_by_ids(["old-user"])["old-user"].at,
+                         "2026-10-27T23:00:00")
 
     async def test_deferred_wait_dispatches_once(self) -> None:
         source_module = importlib.import_module(f"{ROOT.name}.core.source")

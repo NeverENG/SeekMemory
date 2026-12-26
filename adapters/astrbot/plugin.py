@@ -283,6 +283,7 @@ class AstrBotPlugin(star.Star):
             buffer=self.buffer,
             artifacts=self.store.artifacts if self.store is not None else None,
             sources=self.store.sources if self.store is not None else None,
+            parent_sources=AstrBotSourceView(self.store.sources) if self.store is not None else None,
             extraction=self.store.extraction if self.store is not None else None,
             cache=self.cache,
             graph=self.graph,
