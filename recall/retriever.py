@@ -4,8 +4,6 @@
 """
 from __future__ import annotations
 
-from dataclasses import replace
-
 try:
     from ..app.ports import ArtifactCache
     from ..core.domain.memory.artifact import Artifact
@@ -24,6 +22,12 @@ except ImportError:
     from recall.spread import activate
 
 
+def _activation(query: str, pool: list[Artifact], graph: Graph,
+                cache: ArtifactCache) -> dict[str, float]:
+    """Compute graph evidence before any deduplication / 去重前从完整候选池计算图激活。"""
+    return activate(seeds(query, pool), graph, cache)
+
+
 class GraphRetriever:
     """Read graph activation for supplied candidates / 为给定候选读取图激活。"""
     def __init__(self, graph: Graph, cache: ArtifactCache) -> None:
@@ -32,8 +36,7 @@ class GraphRetriever:
 
     def retrieve(self, query: str, pool: list[Artifact]) -> list[RetrievalCandidate]:
         """Return graph and lexical evidence for supplied candidates without writes / 为给定候选返回图及字面证据，不执行写入。"""
-        seed_ids = seeds(query, pool)
-        activation = activate(seed_ids, self.graph, self.cache)
+        activation = _activation(query, pool, self.graph, self.cache)
         return [RetrievalCandidate(art, float(activation.get(art.header.id, 0.0)))
                 for art in pool]
 
@@ -58,15 +61,15 @@ class HybridRetriever:
     def retrieve(self, query: str, pool: list[Artifact]) -> list[RetrievalCandidate]:
         """Return graph and lexical evidence for supplied candidates without writes / 为给定候选返回图及字面证据，不执行写入。"""
         self._ensure_index()
-        candidates = GraphRetriever(self.graph, self.cache).retrieve(query, pool)
+        activation = _activation(query, pool, self.graph, self.cache)
         lexical = self.index.search(query, pool)
         unique: dict[str, RetrievalCandidate] = {}
-        for candidate in candidates:
-            artifact_id = candidate.artifact.header.id
-            current = unique.get(artifact_id)
-            if current is None or candidate.activation > current.activation:
-                unique[artifact_id] = replace(
-                    candidate,
+        # Both scores are keyed by ID. Ties keep the first object in pool order.
+        for art in pool:
+            artifact_id = art.header.id
+            if artifact_id not in unique:
+                unique[artifact_id] = RetrievalCandidate(
+                    art, float(activation.get(artifact_id, 0.0)),
                     lexical=lexical.get(artifact_id, 0.0),
                 )
         return list(unique.values())

@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -172,6 +173,39 @@ class RetrieverTest(unittest.TestCase):
         self.assertEqual(len(by_id), 2)
         self.assertGreater(by_id[relevant.header.id].lexical, 0.0)
         self.assertEqual(by_id[unrelated.header.id].lexical, 0.0)
+
+    def test_hybrid_constructs_only_first_candidate_per_id_after_scoring(self):
+        first = memory("周末安排")
+        latest = revise(first, payload={**first.payload, "text": "量化交易"})
+        other = memory("爬山")
+        self.cache.put(latest)
+        self.cache.put(other)
+        pool = [first, other, latest]
+        graph = GraphRetriever(self.graph, self.cache).retrieve("量化交易", pool)
+        self.assertEqual([item.artifact for item in graph], pool)
+        retriever = HybridRetriever(self.graph, self.cache)
+        with patch("recall.retriever.RetrievalCandidate", wraps=RetrievalCandidate) as build:
+            self.assertEqual(retriever.retrieve("量化交易", []), [])
+            result = retriever.retrieve("量化交易", pool)
+            self.assertEqual(build.call_count, 2)
+        self.assertIs(result[0].artifact, first)
+        self.assertIs(result[1].artifact, other)
+        self.assertEqual([item.activation for item in result], [item.activation for item in graph[:2]])
+        self.assertGreater(result[0].lexical, 0.0)
+        self.assertEqual(result[1].lexical, 0.0)
+
+    def test_duplicate_seeds_still_occupy_their_original_slots(self):
+        exact = memory("量化交易")
+        partial = memory("量化交易项目")
+        pool = [partial] + [exact] * 5
+        for art in (partial, exact):
+            self.cache.put(art)
+        retriever = HybridRetriever(self.graph, self.cache)
+        result = retriever.retrieve("量化交易", pool)
+        self.assertEqual([item.artifact for item in result], [partial, exact])
+        self.assertEqual([item.activation for item in result], [0.0, 1.0])
+        self.assertEqual(retriever.retrieve("", pool),
+                         [RetrievalCandidate(partial), RetrievalCandidate(exact)])
 
     def test_graph_activation_survives_lexical_merge(self):
         seed = memory("量化交易项目")
