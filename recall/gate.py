@@ -49,6 +49,11 @@ def pinned(cache, subject: str = "") -> list:
         active = list(cache.active())
     except Exception:  # noqa: BLE001 - Missing pins do not block chat / 常驻项缺失不阻塞聊天。
         return []
+    return rank_pins(active, subject)
+
+
+def rank_pins(active: list, subject: str, *, impressions_enabled: bool = True) -> list:
+    """Rank only the supplied eligible rows, keeping persona independent of impressions."""
     who = str(subject or "")
     allowed = set(OWNER_SAID_BY) if who in ("", "owner") else {who}
     if who:
@@ -58,7 +63,8 @@ def pinned(cache, subject: str = "") -> list:
         try:
             if art.header.family == "persona":
                 personas.append(art)
-            elif (str(art.payload.get("level") or "") == "impression"
+            elif (impressions_enabled and art.header.family == "memory"
+                  and str(art.payload.get("level") or "") == "impression"
                   and str(art.header.said_by or "") in allowed):
                 impressions.append(art)
         except Exception:  # noqa: BLE001 - Skip a malformed row / 跳过格式错误的行。

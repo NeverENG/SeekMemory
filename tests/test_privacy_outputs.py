@@ -50,13 +50,36 @@ class PrivacyOutputTest(unittest.TestCase):
             self.config.get, "bot:FriendMessage:p1", speaker, dry_run=True,
         )
 
+    def test_impressions_need_a_self_assessment_or_retrieval_evidence(self):
+        art = self.save("memory", {"text": "喜欢手工模型", "level": "impression"})
+        for prompt in ("你好", "现在几点了", "上次面试过了吗", "你对他的印象如何",
+                       "她对我的印象是什么", "你觉得我这个人适合写代码吗"):
+            with self.subTest(prompt=prompt):
+                block, info = self.recall("g1", prompt, "u1")
+                self.assertNotIn(art.header.id, info["pinned_ids"])
+                self.assertNotIn("喜欢手工模型", block)
+        for prompt in ("你觉得我这个人怎么样？", "我是个什么样的人", "说说你对我的印象"):
+            with self.subTest(prompt=prompt):
+                block, info = self.recall("g1", prompt, "u1")
+                self.assertIn(art.header.id, info["pinned_ids"])
+                self.assertIn("喜欢手工模型", block)
+        block, info = self.recall("g1", "还记得手工模型吗", "u1")
+        self.assertIn("喜欢手工模型", block)
+        self.assertNotIn(art.header.id, info["pinned_ids"])
+
+    def test_reporting_another_person_does_not_make_it_my_impression(self):
+        art = self.save("memory", {"text": "爱写日记", "level": "impression"}, subject="u2")
+        block, info = self.recall("g1", "你觉得我怎么样", "u1")
+        self.assertNotIn(art.header.id, info["pinned_ids"])
+        self.assertNotIn("爱写日记", block)
+
     def test_pinned_shared_impression_does_not_leak_raw_text_cross_session(self):
         art = self.save(
             "memory",
             {"text": "pinned secret phrase", "level": "impression"},
             scope="shared", subject="u1", said_by="u1", source_umo="g1",
         )
-        block, info = self.recall("g2", "hello", "u1", private=False)
+        block, info = self.recall("g2", "你对我的印象是什么", "u1", private=False)
         self.assertNotIn("pinned secret phrase", block)
         self.assertNotEqual(info["disclosure"].get(art.header.id), "full")
         self.assertIn(art.header.id, info["pinned_ids"])

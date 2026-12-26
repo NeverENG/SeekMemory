@@ -5,6 +5,8 @@
 from __future__ import annotations
 
 import datetime
+from collections.abc import Callable
+from typing import Any
 
 try:
     from ..app.ports import ArtifactStore, SourceStore
@@ -18,7 +20,8 @@ from .source_query import query_recent
 
 def supplement(picked: list, *, mode: str, text: str, sources: SourceStore,
                artifacts: ArtifactStore, conf, umo: str, owner_umo: str,
-               speaker: str, private: bool, lookup, window, log) -> dict:
+               speaker: str, private: bool, lookup, window, log,
+               accepts: Callable[[Any], bool]) -> dict:
     """Append eligible current memories to picked and return content-free counts.
 
     将符合条件的当前记忆加入候选，返回无正文计数；不写入记忆或缓存。
@@ -78,7 +81,7 @@ def supplement(picked: list, *, mode: str, text: str, sources: SourceStore,
                 existing = {art.header.id for art in picked}
                 eligible = []
                 for art in source_arts:
-                    if art.header.id in existing:
+                    if art.header.id in existing or not accepts(art):
                         continue
                     if not visible([art], umo, owner_umo, lookup):
                         continue

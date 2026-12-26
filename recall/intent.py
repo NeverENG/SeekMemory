@@ -35,6 +35,22 @@ PROFILE_RECALL = re.compile(
 )
 
 
+SELF_IMPRESSION = re.compile(
+    r"^(?:请问|你能不能|你能|能不能|能否|可以|请|想知道|我想知道)?(?:说说|讲讲|聊聊|说一下)?[，,\s]*"
+    r"(?:你(?:觉得|认为)我(?:这个人|这人)?(?:怎么样|如何|咋样|有(?:什么|哪些)(?:特点|优点|缺点))"
+    r"|你(?:怎么(?:看待|评价)|如何评价)我(?:这个人)?"
+    r"|我(?:是|算是)(?:一?个)?(?:什么样|怎样|怎么样)的人"
+    r"|你?对我的印象(?:是(?:什么|怎样的)|如何|怎么样)?"
+    r"|(?:评价|描述)一下我(?:这个人)?|我的性格(?:怎么样|如何|是什么样的))"
+    r"(?:呢|呀|啊|吗|吧)?[？?。！!～~\s]*$"
+)
+
+
+def asks_self_impression(text: str) -> bool:
+    """Only broad self-assessment requests justify unsolicited impression context."""
+    return bool(SELF_IMPRESSION.fullmatch(str(text or "").strip()))
+
+
 def is_topic_recall(text: str) -> bool:
     """Recognize an explicit conversation-memory question / 识别明确的聊天回忆问题。"""
     return bool(TOPIC_RECALL.search(str(text or "")))

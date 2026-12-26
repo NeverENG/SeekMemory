@@ -46,6 +46,10 @@ Start Ollama on `127.0.0.1:11434` before running `--vector`. The two arms share 
 
 The 300,000-message profile needs about 1.14 GiB for 1024-dimensional float32 vectors. Reuse `--vector-cache` to resume or skip completed document batches, and use a new directory if the model or corpus changes. If an abrupt stop leaves `running.lock`, remove that file only after confirming its recorded process has stopped. Reuse still requires Ollama for model validation and query encoding. Reports include fingerprints, per-probe results, and privacy findings; keep holdout probes, weights, vectors, and generated reports local.
 
+## 人物印象回归
+
+运行 `python -m benchmarks.impression_recall`，或用 `--repo <源码快照目录>` 在单独进程对照旧实现。固定的十个合成场景检查最终上下文、主体、有效期和跨会话披露。任一不符返回非零。场景直接构造带证据的 Artifact，不评估模型抽取或生成。下方固定记忆回归的组件行仍使用无查询条件的常驻列表，生产策略变化看 `full_pipeline` 行。
+
 ## 固定记忆回归
 
 ```bash
