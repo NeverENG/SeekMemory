@@ -225,7 +225,7 @@ class RunTraceTests(unittest.TestCase):
             n for n in plugin_source.body
             if isinstance(n, ast.ClassDef) and n.name == "AstrBotPlugin"
         )
-        hook_names = {"inject_memory", "_expression", "capture_reply", "record_delivery",
+        hook_names = {"inject_memory", "_expression", "_continuity", "capture_reply", "record_delivery",
                       "observe_agent_begin"}
         plugin_names = {"_runtime_memory_context"}
         methods = [n for n in hooks_cls.body

@@ -9,6 +9,7 @@ import json
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -60,6 +61,64 @@ class ApiContractTests(unittest.IsolatedAsyncioTestCase):
                 validate_contract(
                     "status", {**result, "budget": {**result["budget"], **change}}
                 )
+
+    async def test_companion_status_is_owner_bound_read_only_and_content_free(self):
+        access = importlib.import_module("_seekmemory_contract.services.access_service")
+        source = importlib.import_module("_seekmemory_contract.core.source").Source
+        rules = importlib.import_module("_seekmemory_contract.core.relationship_rules")
+        consolidate = importlib.import_module("_seekmemory_contract.maintain.relationship").consolidate_relationships
+        db = self.plugin.store
+        session = "qq_official:FriendMessage:private-owner"
+        now = datetime(2026, 12, 30, tzinfo=timezone.utc)
+        self.plugin.owner_umo = session
+        self.plugin.clock = now.timestamp
+        self.plugin.services.access_service = access.AccessService(access.AccessPolicy(owner_umo=session))
+        await self.call("status", username="", expected=401)
+        await self.call("status", query={"session": "someone-else"}, expected=400)
+        await self.call("status", method="POST", expected=405)
+        empty = (await self.call("status"))["companion"]
+        self.assertEqual(empty["platforms"], [])
+        self.assertEqual(empty["relationship"]["state"], "insufficient")
+        self.assertEqual(empty["usage"]["inputCount"], 0)
+        for index in range(6):
+            key = f"private-event-{index}"
+            at = (now - timedelta(days=index, hours=1)).isoformat()
+            db.sources.append_sources([source(key, key, session, "private-owner", "user", "RAW_PRIVATE", at)])
+            candidate = rules.RelationshipCandidate(
+                "private-owner", rules.RelationshipReason.CARE, rules.RelationshipStrength.STRONG,
+                key, (key,), session, rules.ConversationScope.PRIVATE,
+            )
+            identity = rules.relationship_event_id(candidate)
+            db.relationship_events.record_pending({
+                "event_id": identity, "verifier_version": rules.VERIFIER_VERSION,
+                "subject_id": "private-owner", "reason": "care", "strength": "strong", "scope": "private",
+                "event_at": at, "primary_source_id": key, "source_ids": (key,),
+            })
+            db.relationship_events.decide(identity, rules.VERIFIER_VERSION, "verified")
+        self.assertEqual(consolidate(db.artifacts, db.sources, db.relationship_events,
+                                     self.plugin.cache, as_of=now), 1)
+        platform = {"name": "QQ 官方机器人", "received": 8, "commands": 1, "failed": 0, "lastSeen": now.timestamp()}
+        self.plugin.hooks = SimpleNamespace(platform_activity=lambda: [platform])
+        before = list(db.ledger.entries())
+        with patch.object(db.sources, "append_sources", side_effect=AssertionError("unexpected capture")):
+            data = (await self.call("status"))["companion"]
+        self.assertEqual(list(db.ledger.entries()), before)
+        self.assertEqual(data["platforms"], [platform])
+        self.assertEqual(data["relationship"]["state"], "available")
+        self.assertEqual(data["relationship"]["evidenceCount"], 6)
+        self.assertEqual(data["usage"], {"inputCount": 6, "activeDays": 6, "truncated": False})
+        for forbidden in ("private-owner", "RAW_PRIVATE", "private-event", "relationship_", "qq_official"):
+            self.assertNotIn(forbidden, str(data))
+        self.plugin._c = {"relationship_mode": "off"}.get
+        disabled = (await self.call("status"))["companion"]
+        self.assertEqual(disabled["relationship"]["state"], "disabled")
+        self.assertIsNone(disabled["relationship"]["dimensions"])
+        self.plugin.services.access_service = access.AccessService(access.AccessPolicy())
+        self.assertNotIn("companion", await self.call("status"))
+        self.plugin.services.access_service = access.AccessService(access.AccessPolicy(mode="everyone"))
+        for invalid in ("", "bot:GroupMessage:someone", "bot:FriendMessage:", "bot:FriendMessage:u:other"):
+            self.plugin.owner_umo = invalid
+            self.assertNotIn("companion", await self.call("status"))
 
     async def test_status_topics_exposes_counts_and_times_without_message_text(
         self,

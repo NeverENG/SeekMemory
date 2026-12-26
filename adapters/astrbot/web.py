@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING
 
 from ...app.management_limits import request_body_limit
 from ...services.trace_query import query_traces
+from ...services.private_status import PrivateStatus
+from .time import UTC8
 
 if TYPE_CHECKING:
     from ...main import Main
@@ -46,6 +48,27 @@ class WebRoutes:
         """
         routes = self.plugin.context.registered_web_apis
         routes[:] = [route for route in routes if route[1] != self.handle]
+
+    def _companion(self) -> dict | None:
+        """No client-supplied identity. An unavailable optional view never breaks status."""
+        plugin = self.plugin
+        owner = getattr(plugin, "owner_umo", "")
+        if not owner or not plugin.ready or plugin.store is None:
+            return None
+        try:
+            db = plugin.store
+            view = PrivateStatus(db.artifacts, db.sources, db.relationship_events, owner)
+            summary = view.owner_summary(
+                plugin.services.access_service,
+                now=datetime.fromtimestamp(plugin.clock(), UTC8),
+                enabled=str(plugin._c("relationship_mode", "observe")).lower() in ("observe", "enforce"),
+            )
+            if summary is not None:
+                activity = getattr(getattr(plugin, "hooks", None), "platform_activity", None)
+                summary["platforms"] = activity() if callable(activity) else []
+            return summary
+        except Exception:
+            return None
 
     async def _status(self) -> dict:
         """Summarize engine, provider, task and configuration state without model calls; provider lookup failures affect only their checks.
@@ -106,7 +129,9 @@ class WebRoutes:
                     }
                 )
         active = plugin.jobs.task is not None and not plugin.jobs.task.done()
+        companion = self._companion()
         return {
+            **({"companion": companion} if companion is not None else {}),
             "ready": plugin.ready,
             "checks": checks,
             "activeTask": {
@@ -196,6 +221,8 @@ class WebRoutes:
                 ]
                 return json_response({"events": events, "capacity": 500})
             if action == "status":
+                if request.query:
+                    return error_response("状态查询不接受参数", status_code=400)
                 return json_response(await self._status())
             if (
                 not plugin.ready

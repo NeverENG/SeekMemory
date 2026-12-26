@@ -30,3 +30,8 @@ class ConversationBenchmarkTest(unittest.TestCase):
                             ("open_correction", 30), ("recall_audit", 24), ("recall_transfer", 18)):
             with self.subTest(name=name):
                 self.check_report(self.run_suite(name), count)
+
+    def test_companion_and_private_commands(self):
+        for name, count in (("continuity", 40), ("self_management", 20), ("bot_status", 16)):
+            with self.subTest(name=name):
+                self.check_report(self.run_suite(name), count)

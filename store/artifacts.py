@@ -192,6 +192,29 @@ class ArtifactRepository(TreeTransactions, SqliteRepository):
         rows = self.conn.execute(sql + " ORDER BY n.created_at, n.id", args).fetchall()
         return [art for art in map(row_to_artifact, rows) if art is not None]
 
+    def recent_operations(self, node_id: str) -> list[dict]:
+        """Read a bounded revision summary without loading historical payloads."""
+        rows = self.conn.execute(
+            "SELECT revision, op, at FROM artifact_versions "
+            "WHERE entity = ? ORDER BY revision DESC LIMIT 5", (node_id,),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def private_facts(self, session: str, subjects: frozenset[str], state: str) -> list[Artifact]:
+        """Bound candidates by current-version evidence. Caller still checks every source."""
+        if not session or not subjects or state not in ("active", "forgotten"):
+            return []
+        marks = ",".join("?" for _ in subjects)
+        rows = self.conn.execute(
+            SELECT_SQL + " WHERE n.family = 'memory' AND n.level = 'fact' AND n.scope = 'private' "
+            f"AND n.state = ? AND n.subject_id IN ({marks}) AND EXISTS ("
+            "SELECT 1 FROM artifact_evidence e JOIN sources s ON s.id = e.source "
+            "WHERE e.entity = n.id AND e.revision = n.revision AND s.umo = ?) "
+            "ORDER BY n.updated_at DESC, n.id DESC LIMIT 120",
+            (state, *subjects, session),
+        ).fetchall()
+        return [art for art in map(row_to_artifact, rows) if art is not None]
+
     def list_recent(self, limit: int) -> list[Artifact]:
         """Read a bounded recent-memory snapshot before decoding payloads / 先限量读取近期记忆快照，再解析正文。"""
         if not 1 <= limit <= 120:

@@ -14,8 +14,12 @@ from ...app.runtime.contracts import ActionKind, ActionRequest, ActionStatus, Ru
 from ...app.runtime.tools import tool_result_failed
 from ...app.runtime.policy.followup import closed_topics, followup_delay, requested_followup
 from ...perceive.calls import log_call
+from ...services.self_management import recognizes as manages_memory
+from ...services.continuity import continuity_hint
+from .time import UTC8
 from .attention import AttentionHooks
 from .runtime import AstrBotRuntimeAdapter
+from .platform_status import ActivityMonitor, PLATFORMS, command_executor, recognizes as checks_status
 from .ports import HookHost
 
 
@@ -26,6 +30,8 @@ class AstrBotHooks:
         self.host = host
         self.clock = getattr(host, "clock", None) or (lambda: 0.0)
         self._action_attempts: dict = {}
+        self._activity = ActivityMonitor()
+        self._management_receipts: dict[str, None] = {}
 
     @property
     def _bindings(self) -> HookHost:
@@ -41,6 +47,14 @@ class AstrBotHooks:
         在宿主工作停止后清理进程内回调关联，避免重启使用上次运行的工具尝试。
         """
         self._action_attempts.clear()
+        self._management_receipts.clear()
+        self._activity = ActivityMonitor()
+
+    def platform_activity(self) -> list[dict]:
+        """Return only platform labels and aggregate counters for the admin view."""
+        return [{"name": name, "received": row.received, "commands": row.commands,
+                 "failed": row.failed, "lastSeen": row.last_seen}
+                for name, row in sorted(self._activity.rows.items())]
 
     def _maybe_prune_runtime_episodes(self) -> None:
         """Run bounded audit cleanup at the existing minimum interval / 按既有最小间隔执行有数量上限的审计清理。"""
@@ -98,6 +112,32 @@ class AstrBotHooks:
         except Exception:  # A missing host capability never interrupts ordinary recall.
             return ""
 
+    def _continuity(self, event: AstrMessageEvent, turn: RuntimeInput, info: dict,
+                    prompt: str, used: int) -> str:
+        """Optional same-chat cue, bounded separately from ordinary context assembly."""
+        try:
+            host = self._bindings
+            if (not turn.private or host.store is None or host.services.capacity_service.degrade_recall
+                    or not host._c("source_recall_enabled", True) or not AstrBotRuntimeAdapter.matches_input(event)
+                    or not host.services.access_service.may_remember(turn.session_id, turn.speaker_id)):
+                return ""
+            disclosed = {key for key in info.get("final_ids", ())
+                         if info.get("disclosure", {}).get(key) == "full"
+                         and (art := host.cache.get(key)) is not None and art.header.family == "memory"
+                         and art.header.state == "active" and art.header.revision == 1}
+            note = continuity_hint(
+                host.store.sources, session=turn.session_id, speaker=turn.speaker_id,
+                source_id=AstrBotRuntimeAdapter.user_source_id(event), text=turn.text,
+                now=datetime.fromtimestamp(self.clock(), UTC8), disclosed=disclosed,
+                limit=int(host._c("source_recall_max_candidates", 80)),
+            )
+            if (not note or len(prompt) + len(note) + 1 > host.budget.system_chars
+                    or used + len(note) + 1 > host.budget.injection_chars):
+                return ""
+            return "\n" + note
+        except Exception:
+            return ""
+
     async def inject_memory(self, event: AstrMessageEvent, req) -> None:
         """Build disclosed context, attach it to the request, then explicitly record inclusion / 构造已披露上下文，附到请求后明确记录包含情况。"""
         trace_allowed = False
@@ -150,6 +190,7 @@ class AstrBotHooks:
                 context={key: info[key] for key in ("mode", "picked", "chars")},
             )
 
+            used = 0
             if block:
                 # Preserve the existing memory frame in the model request.
                 # 在模型请求中保留既有记忆文本框架。
@@ -162,10 +203,14 @@ class AstrBotHooks:
                 )
                 base = req.system_prompt or ""
                 note = self._expression(runtime_input, info.get("final_ids", ()), framed, base)
+                used = len(framed) + len(note)
                 req.system_prompt = base + framed + note
                 self._bindings.services.runtime.record_context_injection(context)
                 if self._bindings._c("debug_log", False):
                     logger.info(f"[seekmemory] 注入 {len(block)} 字")
+            cue = self._continuity(event, runtime_input, info, req.system_prompt or "", used)
+            if cue:
+                req.system_prompt = (req.system_prompt or "") + cue
             status = AstrBotRuntimeAdapter.get_extra(event, "_seekmemory_correction", "")
             if status and runtime_input.private and AstrBotRuntimeAdapter.matches_input(event):
                 note = {
@@ -233,11 +278,15 @@ class AstrBotHooks:
             except Exception:
                 pass
             AstrBotRuntimeAdapter.bind_user(event, receipt)
+            AstrBotRuntimeAdapter.apply_decision(event, receipt.decision)
+            if receipt.source_id and receipt.decision.reason not in ("stale_event", "replayed_event"):
+                self._activity.receive(event, self.clock())
+            if runtime_input.private and (manages_memory(text) or checks_status(text) or text == PLATFORMS):
+                await self._manage_memory(event, runtime_input, receipt)
+                return
             if receipt.decision.reason not in ("stale_event", "replayed_event"):
                 self._correct_profile(event, runtime_input, receipt.source_id)
                 self._schedule_proactive(umo, text, sender, private=runtime_input.private, source_id=receipt.source_id)
-            AstrBotRuntimeAdapter.apply_decision(event, receipt.decision)
-
             AstrBotRuntimeAdapter.apply_llm_gate(
                 event,
                 receipt.decision,
@@ -245,6 +294,43 @@ class AstrBotHooks:
             )
         except Exception:
             pass
+
+    async def _manage_memory(self, event, turn: RuntimeInput, receipt) -> None:
+        """Handle explicit commands without model generation or re-ingesting list contents."""
+        event.stop_event()
+        decision = receipt.decision
+        session, speaker = turn.session_id, turn.speaker_id
+        services = self._bindings.services
+        if (not receipt.source_id or decision.reason in ("stale_event", "replayed_event")
+                or not (decision.must_reply or decision.action.value == "reply")
+                or not AstrBotRuntimeAdapter.matches_input(event)
+                or session.startswith(":") or session.split(":")[1:] != ["FriendMessage", speaker]
+                or not services.access_service.may_recall(session, speaker)
+                or not services.access_service.may_remember(session, speaker)
+                or self._bindings.action_executor is None):
+            return
+        # Without run admission the ordinary recorder can return an already
+        # captured Source. Suppress duplicate host sends even for read commands.
+        if receipt.source_id in self._management_receipts:
+            return
+        self._management_receipts[receipt.source_id] = None
+        if len(self._management_receipts) > 512:
+            self._management_receipts.pop(next(iter(self._management_receipts)))
+        try:
+            reply = self._activity.reply(self._bindings, turn, receipt.source_id, event, self.clock())
+        except Exception:
+            reply = "未能确认操作结果，请重新查看记忆。"
+        if not reply:
+            return
+        executor = command_executor(self._bindings.action_executor, event)
+        result = await executor.execute(
+            ActionRequest(session_id=session, kind=ActionKind.SEND_TEXT, text=reply),
+            run_id=self._bindings.run_tracer.run_id(event),
+            callback_key=f"memory:{receipt.turn_id}", at=self.clock(),
+        )
+        self._activity.result(event, result.ok)
+        if result.ok:
+            services.runtime.mark_delivered(session, now=self.clock(), read_through_seq=receipt.read_through_seq)
 
     def _correct_profile(self, event, turn, source_id: str) -> None:
         """Keep correction failures isolated from normal host ingestion and gating."""

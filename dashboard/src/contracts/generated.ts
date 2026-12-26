@@ -495,7 +495,39 @@ export interface components {
             name?: string;
             packApplication?: components["schemas"]["PackApplication"] | null;
         };
+        /** @description AstrBot 主人私聊的陪伴概览与当前进程平台计数。由服务端绑定身份，无消息原文或会话标识。 */
+        CompanionStatus: {
+            relationship: {
+                /** @enum {string} */
+                state: "available" | "insufficient" | "disabled";
+                label: string;
+                dimensions: {
+                    familiarity: string;
+                    trust: string;
+                    warmth: string;
+                    tension: string;
+                    stability: string;
+                    confidence: string;
+                } | null;
+                evidenceCount: number | null;
+            };
+            /** @description 含今天的最近七天（UTC+8），最多检查本会话最近 200 条记录。读取失败时为空。 */
+            usage: {
+                activeDays: number;
+                inputCount: number;
+                truncated: boolean;
+            } | null;
+            platforms: {
+                name: string;
+                received: number;
+                commands: number;
+                failed: number;
+                /** @description 最近活动的 Unix 时间戳，单位为秒。 */
+                lastSeen: number;
+            }[];
+        };
         RuntimeStatus: {
+            companion?: components["schemas"]["CompanionStatus"];
             capabilities?: {
                 maintenanceTasks: boolean;
             };
@@ -951,6 +983,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RuntimeStatus"];
+                };
+            };
+            /** @description AstrBot 状态查询不接受参数，不能指定其他用户或会话。 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description 未登录管理员 */

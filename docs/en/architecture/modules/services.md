@@ -35,6 +35,12 @@ After capturing a private message and checking write permission, AstrBot calls `
 
 For preferences, relationships and life events, `personal_statement.py` requires both old and new values with a matching action or named person. Examples include “我喜欢喝的不是咖啡，是红茶”, “小林不是我的同事，是我的同学” and `把“我搬到了南京”改成“我搬到了杭州”`. Supported actions include hobbies, food, moving, graduating, starting work and travel. Casual statements, speculation and changes across categories do not trigger a revision. Correcting a personal relationship does not affect the bot’s relationship scores. To undo, use “撤销上次偏好更正” or replace 偏好 with 关系 or 事件. With multiple facts in a category, the service checks the last source of at most 64 candidates for a unique latest correction.
 
+### Private memory controls
+
+AstrBot calls `ManagementService.private_message` only for a standard direct chat with an authorized reply, recall and write access, and a captured user command. Send “查看我的记忆” with an optional page number. Up to 120 recent private facts are considered for the subject, conversation and state. Each page shows five eligible facts of up to 100 characters with no derived parents, current validity, exclusively same-chat user evidence and full disclosure. Codes bind the conversation, speaker, record and revision. “查看记忆来源 CODE” returns evidence counts and recent dates. “查看记忆历史 CODE” returns up to five recent revision operations. Neither includes raw messages or historical payloads.
+
+“确认遗忘 CODE” moves the fact to `forgotten`, excluding it from recall. The reply and “查看已遗忘记忆” provide a new code for “确认恢复 NEWCODE”. Only facts forgotten through this flow can be restored. Forgetting requires no active dependents and two free evidence slots within the 64-source limit. Both actions append a revision, command evidence and ledger entry while preserving original messages and history. No schema change is required. Restore needed facts before downgrading. A failed delivery does not undo a committed revision. Check the list again to confirm. Other records and chat history remain unaffected.
+
 ## Scheduling and admin work
 
 BackgroundService starts and stops nightly/idle/Dream/weekly/checkpoint/runtime-worker cadence. WebUI Jobs serializes manual and scheduled maintenance into one active task. On plugin shutdown, background and management tasks stop before the database closes. Services do not register host events; adapters route events into them.

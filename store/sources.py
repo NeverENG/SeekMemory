@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import sqlite3
+from datetime import timedelta
 from typing import Any
 
 try:
@@ -101,6 +102,28 @@ class SourceRepository(SqliteRepository):
         ids = self._chronological_ids("1", (), since=str(since or ""), limit=int(limit))
         sources = self.sources_by_ids(ids)
         return [sources[source_id] for source_id in ids]
+
+    def session_sources(self, session: str, *, since: str, limit: int) -> list[Source]:
+        """Bound same-session evidence by instant before reading message bodies."""
+        if not session or not since or limit <= 0:
+            return []
+        # Include adjacent calendar dates when offsets differ. The existing
+        # instant comparator applies the precise cutoff before limiting.
+        cutoff = parse_time(since)
+        if cutoff is None:
+            return []
+        lower = (cutoff - timedelta(days=2)).date().isoformat()
+        ids = self._chronological_ids("umo = ? AND at >= ?", (session, lower), since=since, limit=limit)
+        rows = self.sources_by_ids(ids)
+        return [rows[key] for key in ids]
+
+    def evidence_entities(self, source_id: str) -> list[str]:
+        """Include historical and forgotten links so a cue cannot revive hidden evidence."""
+        rows = self.conn.execute(
+            "SELECT entity FROM artifact_evidence WHERE source = ? "
+            "UNION SELECT node FROM evidence WHERE source = ?", (source_id, source_id)
+        )
+        return [str(row[0]) for row in rows]
 
     def _chronological_ids(self, where: str, args: tuple, *, since: str = "",
                            limit: int = 1) -> list[str]:

@@ -1,0 +1,92 @@
+"""Read-only private return cues, built from a closed set of personal plans."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+import re
+from typing import Protocol, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ..core.domain.memory.source import Source
+
+
+class ContinuityReader(Protocol):
+    def session_sources(self, session: str, *, since: str, limit: int) -> list[Source]: ...
+    def evidence_entities(self, source_id: str) -> list[str]: ...
+
+
+_RETURN = re.compile(
+    r"(?:我回来[了啦]|我又来了|早[上]?好|早安|晚上好|你好|好久不见|"
+    r"(?:我们|咱们)?(?:继续|接着)聊(?:聊)?(?:昨天|上次|之前|上周)?(?:的事|的话题)?)"
+    r"(?:呀|啊|吧|啦)?[。！!～~]*"
+)
+_TOPICS = r"面试|考试|答辩|比赛|搬家|入职|演出"
+_PLAN = re.compile(
+    r"我(?P<day>今天|明天|后天|下周)(?:上午|下午|晚上|早上)?(?:有一场|有个|有|要去|要|去|准备参加|参加|得去)?"
+    rf"(?P<topic>{_TOPICS})(?:了|啦)?[。！!]*"
+)
+_STOP = re.compile(
+    r"别|不用|不要|无需|不想|取消|撤销|改期|推迟|提前|忘掉|忘记|遗忘|删除|删掉|算了|保密|"
+    r"不提|别提|隐私|不再|不聊|不问|不说|结束|完了|已完成|搞定|通过了|没过|记错|更正|纠正"
+)
+_OFFSETS = {"今天": 0, "明天": 1, "后天": 2}
+
+
+def _time(source: Source, now: datetime) -> datetime:
+    at = datetime.fromisoformat(source.at.replace("Z", "+00:00"))
+    if at.tzinfo is None:
+        raise ValueError("missing source offset")
+    return at.astimezone(now.tzinfo)
+
+
+def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, source_id: str,
+                    text: str, now: datetime, disclosed: set[str], limit: int) -> str:
+    """Suggest at most one topic for the first return. Never quote evidence or assert an outcome."""
+    if (not speaker or not source_id or not session or session.startswith(":")
+            or session.split(":")[1:] != ["FriendMessage", speaker]
+            or now.tzinfo is None or limit < 2 or len(text) > 40 or not _RETURN.fullmatch(text)):
+        return ""
+    # Only an explicit request may reach past the normal 72-hour horizon.
+    last_week = "上周" in text
+    monday = now.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=now.weekday())
+    since = monday - timedelta(days=7) if last_week else now - timedelta(hours=72)
+    rows = reader.session_sources(session, since=since.isoformat(), limit=min(limit, 48))
+    if not rows or rows[0].id != source_id or rows[0].text.strip() != text:
+        return ""
+    current = rows[0]
+    current_at = _time(current, now)
+    if (current.role != "user" or current.speaker_id != speaker or current.session_id != session
+            or not 0 <= (now - current_at).total_seconds() <= 300):
+        return ""
+    for row in rows[1:]:
+        when = _time(row, now)
+        if row.session_id != session or when < since or when >= current_at:
+            return ""
+        if row.role == "assistant":
+            if when.date() == now.date() and re.search(_TOPICS, row.text):
+                return ""
+            continue
+        if row.role != "user" or row.speaker_id != speaker:
+            return ""
+        line = row.text.strip()
+        if _STOP.search(line):
+            return ""
+        plan = _PLAN.fullmatch(line)
+        if not plan:
+            if re.search(_TOPICS, line) or _RETURN.fullmatch(line):
+                return ""
+            continue
+        age = now - when
+        days = (now.date() - when.date()).days
+        if last_week and when >= monday:
+            return ""
+        offset = 7 - when.weekday() if plan["day"] == "下周" else _OFFSETS[plan["day"]]
+        if days < 1 or days < offset or age < timedelta(hours=8):
+            return ""
+        if "昨天" in text and days != 1:
+            return ""
+        if not set(reader.evidence_entities(row.id)).issubset(disclosed):
+            return ""
+        topic = plan["topic"]
+        return f"【跨天续聊】本轮只问一个问题。请在问句中明确说出“{topic}”并询问近况，不猜测结果。"
+    return ""

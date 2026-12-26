@@ -70,6 +70,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/RuntimeStatus'
+        '400':
+          description: AstrBot 状态查询不接受参数，不能指定其他用户或会话。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: 请求来源不允许（独立控制台）
           content:
@@ -1760,9 +1766,91 @@ components:
       - text
       - revisions
       additionalProperties: false
+    CompanionStatus:
+      type: object
+      description: AstrBot 主人私聊的陪伴概览与当前进程平台计数。由服务端绑定身份，无消息原文或会话标识。
+      required: [relationship, usage, platforms]
+      additionalProperties: false
+      properties:
+        relationship:
+          type: object
+          required: [state, label, dimensions, evidenceCount]
+          additionalProperties: false
+          properties:
+            state:
+              type: string
+              enum: [available, insufficient, disabled]
+            label:
+              type: string
+            dimensions:
+              anyOf:
+              - type: object
+                required: [familiarity, trust, warmth, tension, stability, confidence]
+                additionalProperties: false
+                properties:
+                  familiarity:
+                    type: string
+                  trust:
+                    type: string
+                  warmth:
+                    type: string
+                  tension:
+                    type: string
+                  stability:
+                    type: string
+                  confidence:
+                    type: string
+              - type: 'null'
+            evidenceCount:
+              anyOf:
+              - type: integer
+                minimum: 2
+              - type: 'null'
+        usage:
+          description: 含今天的最近七天（UTC+8），最多检查本会话最近 200 条记录。读取失败时为空。
+          anyOf:
+          - type: object
+            required: [activeDays, inputCount, truncated]
+            additionalProperties: false
+            properties:
+              activeDays:
+                type: integer
+                minimum: 0
+                maximum: 7
+              inputCount:
+                type: integer
+                minimum: 0
+                maximum: 200
+              truncated:
+                type: boolean
+          - type: 'null'
+        platforms:
+          type: array
+          items:
+            type: object
+            required: [name, received, commands, failed, lastSeen]
+            additionalProperties: false
+            properties:
+              name:
+                type: string
+              received:
+                type: integer
+                minimum: 0
+              commands:
+                type: integer
+                minimum: 0
+              failed:
+                type: integer
+                minimum: 0
+              lastSeen:
+                type: number
+                description: 最近活动的 Unix 时间戳，单位为秒。
+                minimum: 0
     RuntimeStatus:
       type: object
       properties:
+        companion:
+          $ref: '#/components/schemas/CompanionStatus'
         capabilities:
           type: object
           properties:
