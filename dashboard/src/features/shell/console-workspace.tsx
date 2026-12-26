@@ -112,54 +112,54 @@ export function ConsoleWorkspace({ client }: { client: ManagementClient }) {
       break
   }
   return (
-    <div
-      className={`console-workspace ${collapsed ? "sidebar-collapsed" : ""}`}
-    >
-      <Sidebar
-        page={route.page}
-        section={route.section}
-        collapsed={collapsed}
-        onToggle={() => setCollapsed(!collapsed)}
-        ready={!!status.data?.ready}
-        loading={status.loading}
-        onRefresh={() => {
-          void afterSave()
-        }}
-      />
-      <div className="console-content">
-        {status.error && (
-          <div role="alert" className="console-status-error">
-            {status.error}
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                void status.reload()
-              }}
-            >
-              重试连接
-            </Button>
-          </div>
-        )}
-        <main
-          key={`${route.page}-${route.section ?? ""}-${route.node}-${route.revision}-${generation}`}
-        >
-          <RouteGuard.Provider value={register}>
+    <RouteGuard.Provider value={register}>
+      <div
+        className={`console-workspace ${collapsed ? "sidebar-collapsed" : ""}`}
+      >
+        <Sidebar
+          page={route.page}
+          section={route.section}
+          collapsed={collapsed}
+          onToggle={() => setCollapsed(!collapsed)}
+          ready={!!status.data?.ready}
+          loading={status.loading}
+          onRefresh={() => {
+            void afterSave()
+          }}
+        />
+        <div className="console-content">
+          {status.error && (
+            <div role="alert" className="console-status-error">
+              {status.error}
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  void status.reload()
+                }}
+              >
+                重试连接
+              </Button>
+            </div>
+          )}
+          <main
+            key={`${route.page}-${route.section ?? ""}-${route.node}-${route.revision}-${generation}`}
+          >
             {content || (
               <div className="console-empty">
                 当前宿主尚未提供此控制台接口，请更新插件。
               </div>
             )}
-          </RouteGuard.Provider>
-        </main>
+          </main>
+        </div>
+        <ArtifactEditor
+          key={editor}
+          client={client}
+          id={editor}
+          close={() => setEditor(null)}
+          onSaved={afterSave}
+        />
       </div>
-      <ArtifactEditor
-        key={editor}
-        client={client}
-        id={editor}
-        close={() => setEditor(null)}
-        onSaved={afterSave}
-      />
-    </div>
+    </RouteGuard.Provider>
   )
 }

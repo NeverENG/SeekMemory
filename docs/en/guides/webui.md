@@ -64,6 +64,8 @@ For development, run `pnpm --dir dashboard dev:standalone` and add `--allow-orig
 
 - Filter records by category, state, scope, keyword, and source session. Details can show the Artifact, versions, version-scoped evidence, Sources, and ledger entries.
 - When editing payload, scope, or state, enter a reason and confirm. The server validates the family and checks expectedRevision. If another task changed the record, refresh its detail before deciding whether to retry.
+- With unsaved edits in “编辑与审计”, closing, reloading or switching pages prompts for confirmation. Choose “保留草稿” or press Escape at the prompt to keep editing. Reloading replaces the draft only after a successful read. Drafts live only in the open page. Save before disconnecting.
+- If the revision was saved but the detail read failed, use “重新加载” to review the latest version without resubmitting.
 - Forgotten items can be restored to active by creating a revision. Merged records cannot be restored independently or edited into a fabricated merge relation.
 - The persona timeline shows historical revisions and supports rollback. Rollback creates a new revision on the same Persona ID; history is not deleted.
 

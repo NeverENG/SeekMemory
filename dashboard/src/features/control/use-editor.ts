@@ -1,18 +1,22 @@
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import {
   updateSchema,
   selectAttribution,
   type ArtifactDetail,
   type ManagementClient,
   type UpdateCommand,
-} from "./model"
+} from "./model.ts"
 
 export function useEditor(
   client: ManagementClient,
   id: string | null,
   onSaved: () => Promise<void>
 ) {
-  const [detail, setDetail] = useState<ArtifactDetail | null>(null)
+  const [loaded, setLoaded] = useState<{
+    detail: ArtifactDetail
+    original: string
+  } | null>(null)
+  const detail = loaded?.detail ?? null
   const [payload, setPayload] = useState("")
   const [scope, setScope] = useState<UpdateCommand["scope"]>("private")
   const [state, setState] = useState<UpdateCommand["state"]>("active")
@@ -21,34 +25,59 @@ export function useEditor(
   const [error, setError] = useState("")
   const [notice, setNotice] = useState("")
   const [saving, setSaving] = useState(false)
-  const [reload, setReload] = useState(0)
-  useEffect(() => {
-    let active = true
-    if (id)
-      void client
-        .detail(id)
-        .then((data) => {
-          if (!active) return
-          setError("")
-          setConfirmed(false)
-          setReason("")
-          setDetail(data)
-          setPayload(JSON.stringify(data.artifact.payload, null, 2))
-          setScope(data.artifact.header.scope)
-          setState(data.artifact.header.state)
-        })
-        .catch((failure: unknown) => {
-          if (active)
-            setError(
-              failure instanceof Error ? failure.message : "详情读取失败"
-            )
-        })
-    return () => {
-      active = false
+  const [reloading, setReloading] = useState(false)
+  const acting = useRef(false)
+  const gate = useRef({ generation: 0 })
+  const dirty =
+    !!detail &&
+    (payload !== loaded?.original ||
+      scope !== detail.artifact.header.scope ||
+      state !== detail.artifact.header.state ||
+      reason !== "" ||
+      confirmed)
+  const read = useCallback(async () => {
+    if (!id) return
+    const request = ++gate.current.generation
+    try {
+      const data = await client.detail(id)
+      if (gate.current.generation !== request) return
+      setError("")
+      setConfirmed(false)
+      setReason("")
+      const original = JSON.stringify(data.artifact.payload, null, 2)
+      setLoaded({ detail: data, original })
+      setPayload(original)
+      setScope(data.artifact.header.scope)
+      setState(data.artifact.header.state)
+    } catch (failure) {
+      if (gate.current.generation === request)
+        setError(failure instanceof Error ? failure.message : "详情读取失败")
     }
-  }, [client, id, reload])
+  }, [client, id])
+  useEffect(() => {
+    const current = gate.current
+    const initial = current.generation
+    void Promise.resolve().then(() => {
+      if (current.generation === initial) void read()
+    })
+    return () => {
+      current.generation++
+    }
+  }, [read])
+  const reload = async () => {
+    if (acting.current) return
+    acting.current = true
+    setReloading(true)
+    try {
+      await read()
+    } finally {
+      acting.current = false
+      setReloading(false)
+    }
+  }
   const save = async () => {
-    if (!detail || !id || !confirmed) return
+    if (acting.current || !detail || !id || !confirmed || !reason.trim()) return
+    acting.current = true
     setSaving(true)
     setError("")
     setNotice("")
@@ -64,12 +93,22 @@ export function useEditor(
         confirmed,
       })
       await client.update(command)
-      await onSaved()
+      // A committed revision must never be offered for resubmission if refresh fails.
+      setLoaded(null)
+      setConfirmed(false)
       setNotice("已保存为新修订，旧版本保留在历史中。")
-      setReload((value) => value + 1)
+      await Promise.all([
+        read(),
+        Promise.resolve()
+          .then(onSaved)
+          .catch(() => {
+            setNotice("已保存为新修订，列表刷新失败，请稍后刷新。")
+          }),
+      ])
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "保存失败")
     } finally {
+      acting.current = false
       setSaving(false)
     }
   }
@@ -87,13 +126,12 @@ export function useEditor(
     confirmed,
     setConfirmed,
     error,
-    notice,
+    notice: dirty ? "" : notice,
     saving,
     save,
-    reload: () => {
-      setDetail(null)
-      setError("")
-      setReload((value) => value + 1)
-    },
+    reload,
+    dirty,
+    acting,
+    reloading,
   }
 }

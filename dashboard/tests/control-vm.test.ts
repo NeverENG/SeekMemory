@@ -1,3 +1,4 @@
+import { useEditor } from "../src/features/control/use-editor.ts"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { Window } from "happy-dom"
@@ -462,4 +463,76 @@ void test("background tabs freeze recent runs without undoing manual pause", asy
   await hide(true)
   await hide(false)
   assert.equal(reads, 2)
+})
+
+void test("修订冲突和重读失败保留原草稿，写入成功后回读失败不能再次提交", async (t) => {
+  let readable = true
+  let revision = 3
+  let writes = 0
+  const client = clientWith({
+    async detail() {
+      if (!readable) throw new Error("读取失败")
+      return {
+        artifact: {
+          header: {
+            id: "a",
+            family: "memory",
+            revision,
+            state: "active",
+            scope: "private",
+          },
+          payload: { text: "test" },
+        },
+        sources: [],
+        ledger: [],
+        versions: [],
+      }
+    },
+    async update(command) {
+      writes++
+      assert.equal(command.expectedRevision, 3)
+      if (writes === 1) throw new Error("版本冲突")
+      revision++
+    },
+  })
+  const h = await mountHook(client, (source) =>
+    useEditor(source, "a", async () => {})
+  )
+  t.after(() => h.close())
+  assert.equal(h.vm.dirty, false)
+  const original = h.vm.payload
+  await act(async () => {
+    h.vm.setPayload("{")
+  })
+  assert.equal(h.vm.dirty, true)
+  await act(async () => {
+    h.vm.setPayload(original)
+    h.vm.setReason("test")
+    h.vm.setConfirmed(true)
+    h.vm.setScope("shared")
+  })
+  await act(async () => h.vm.save())
+  assert.match(h.vm.error, /版本冲突/)
+  readable = false
+  await act(async () => h.vm.reload())
+  assert.equal(h.vm.detail?.artifact.header.revision, 3)
+  assert.equal(h.vm.scope, "shared")
+  assert.equal(h.vm.reason, "test")
+  assert.equal(h.vm.confirmed, true)
+  assert.equal(h.vm.dirty, true)
+  await act(async () => {
+    await Promise.all([h.vm.save(), h.vm.save()])
+  })
+  assert.equal(writes, 2)
+  assert.match(h.vm.notice, /已保存/)
+  assert.match(h.vm.error, /读取失败/)
+  assert.equal(h.vm.dirty, false)
+  assert.equal(h.vm.confirmed, false)
+  await act(async () => h.vm.save())
+  assert.equal(writes, 2)
+  readable = true
+  await act(async () => h.vm.reload())
+  assert.equal(h.vm.detail?.artifact.header.revision, 4)
+  assert.equal(h.vm.reason, "")
+  assert.equal(h.vm.dirty, false)
 })

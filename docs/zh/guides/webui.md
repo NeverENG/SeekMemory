@@ -63,7 +63,9 @@ python3 scripts/console_http.py --data-dir ./data/console --port 8766
 ## 记忆库
 
 - 使用类别、状态、scope、关键词和来源会话筛选记录；详情可查看当前 Artifact、版本、版本级证据、来源和账本。
-- 编辑 payload、scope 或 state 时填写修改原因并确认。服务端会按 family 校验并检查 expectedRevision；若其他任务已修改该记录，页面收到冲突后应刷新详情再决定是否重做。
+- 编辑 payload、scope 或 state 时填写修改原因并确认。服务端会按 family 校验并检查 expectedRevision；遇到版本冲突时，先保留需要的内容，再重新加载最新版本进行核对。
+- 「编辑与审计」中有未保存的修改时，关闭、重新加载和切换页面均需确认。选择「保留草稿」或在确认时按 Esc 可继续编辑。重新加载成功后才替换草稿。草稿只保留在当前页面，断开连接前请先保存。
+- 若已提示保存成功，但详情读取失败，点击「重新加载」核对最新版本，无需重复提交。
 - Forgotten 可通过新修订恢复为 active。Merged 记录不能独立恢复，也不能用编辑伪造 merge 关系。
 - 人格时间线可查看历史版本并回滚。回滚会在同一 Persona ID 上创建新 revision，不会删除历史。
 
