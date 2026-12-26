@@ -23,6 +23,7 @@ from .bounded_io import DeadlineReader, IngressError
 from .contract import (CAPABILITIES, CONTRACT_MAX, CONTRACT_MIN, CONTRACT_VERSION,
                        route_table)
 from .metrics import GatewayMetrics
+from .platforms import PlatformActivity
 from .runtime import APP_VERSION, HOST_CONTRACT, STARTED_AT
 from .worker import JOB_TIMEOUT_SECONDS, ServiceWorker, WorkItem
 
@@ -40,6 +41,8 @@ _REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 def make_handler(worker: ServiceWorker, token: str, *, health: dict[str, Any],
                  metrics: GatewayMetrics, quiet: bool = False):
+    activity = PlatformActivity()
+
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.0"
 
@@ -48,6 +51,8 @@ def make_handler(worker: ServiceWorker, token: str, *, health: dict[str, Any],
             self.rfile = DeadlineReader(self.connection, self.rfile, HEADER_SECONDS)
             self._request_id = ""
             self._sent_status = 500
+            self._activity_route = ""
+            self._event_kind = ""
 
         def handle(self) -> None:
             try:
@@ -79,8 +84,12 @@ def make_handler(worker: ServiceWorker, token: str, *, health: dict[str, Any],
 
         def _send(self, code: int, payload: dict | None,
                   headers: dict[str, str] | None = None) -> None:
-            self._sent_status = code
-            self.send_response(code if payload is not None else 204)
+            self._sent_status = code if payload is not None else 204
+            if self._activity_route:
+                activity.record(self.headers.get_all("x-seekmemory-platform", []),
+                                self._activity_route, self._event_kind, self._sent_status)
+                self._activity_route = ""
+            self.send_response(self._sent_status)
             self.send_header("x-request-id", self._request_id)
             for key, value in (headers or {}).items():
                 self.send_header(key, value)
@@ -113,6 +122,9 @@ def make_handler(worker: ServiceWorker, token: str, *, health: dict[str, Any],
                 self._dispatch(method, path)
             finally:
                 elapsed = (time.monotonic() - started) * 1000
+                # Do not propagate arbitrary path fragments to public probe counters.
+                if path != "/healthz" and (method, path) not in ROUTE_TABLE:
+                    path = "unknown"
                 metrics.finish(path, self._sent_status, elapsed)
                 if not quiet:
                     print(f"[serve] {path} {self._sent_status} {elapsed:.1f}ms "
@@ -131,7 +143,12 @@ def make_handler(worker: ServiceWorker, token: str, *, health: dict[str, Any],
                 route, needs_body = entry
                 if route == "status":
                     return self._send_status()
+                if route == "platforms":
+                    return self._send_platforms()
+                self._activity_route = route
                 body = self._read_body() if needs_body else None
+                if route == "runtime_event" and body is not None:
+                    self._event_kind = body.get("kind", "")
                 self._submit(route, body, query)
             except IngressError as exc:
                 self.close_connection = True  # Unread body bytes must not become another request.
@@ -168,6 +185,18 @@ def make_handler(worker: ServiceWorker, token: str, *, health: dict[str, Any],
             payload["capabilities"] = list(CAPABILITIES)
             payload["subject_fingerprint"] = worker.fingerprint()
             self._send(200, payload)
+
+        def _send_platforms(self) -> None:
+            # One shared subject/token cannot authorize a personal relationship view.
+            self._send(200, {
+                "since": STARTED_AT,
+                "gateway": {
+                    "ready": bool(health.get("ready") and worker.status_snapshot() is not None),
+                    "queue": {"depth": worker.depth(), "max": worker.max_queue},
+                },
+                "platforms": activity.snapshot(),
+                "relationship": {"available": False, "reason": "shared_subject"},
+            }, headers={"Cache-Control": "no-store"})
 
         def _send_status(self) -> None:
             snapshot = worker.status_snapshot()

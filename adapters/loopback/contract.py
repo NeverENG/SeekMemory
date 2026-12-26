@@ -17,6 +17,7 @@ CAPABILITIES = (
     "recall",
     "persona",
     "status",
+    "platforms",
     "extract_plan",
     "extract_commit",
 )
@@ -30,6 +31,7 @@ ROUTES: tuple[tuple[str, str, str, bool], ...] = (
     ("GET", "/persona", "persona", False),
     ("POST", "/persona", "persona_write", True),
     ("GET", "/status", "status", False),
+    ("GET", "/platforms", "platforms", False),
     ("GET", "/extract/plan", "extract_plan", False),
     ("POST", "/extract/commit", "extract_commit", True),
 )

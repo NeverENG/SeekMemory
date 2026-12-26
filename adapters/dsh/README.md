@@ -45,6 +45,7 @@ src/message.js        createUserMessage 动态导入 + 手工兜底
 mock/kernel.mjs       M0 mock 内核：契约的可执行样例，含故障注入开关
 scripts/check-manifest.mjs   G13/G4 静态检查（无值导入、无 nullable、闸门写法）
 scripts/build-check.mjs      打包白名单自检（files / 入口 / dsh.bundle.patch）
+scripts/doctor.mjs           只读检查本机 Gateway 与 DSH 活动
 scripts/postinstall-check.mjs 跨平台安装后自检（node 版；.cmd 是 Windows 包装）
 scripts/smoke-contract.mjs   契约冒烟（11 项）
 scripts/check-kernel-contract.mjs  内核端点契约符合性（15 项，对任意 serve.py 都能跑）
@@ -58,6 +59,35 @@ test/postinstall-check.mjs   自检脚本用例（dump 判定 + 子进程路径�
 test/install-profile.mjs     安装器 junction 四场景（全新 / 重复 / 换目录 / 实体目录）
 test/package-distribution.mjs  从 npm tarball 安装并验证包内工具与许可
 ```
+
+## 一条命令检查连接
+
+进入仓库的 `adapters/dsh` 或已安装的 `node_modules/dsh-seekmemory` 目录，运行以下命令。
+
+```bash
+npm run doctor
+```
+
+诊断默认读取用户主目录下的 `.seekmemory/kernel/runtime.json`。这与下方安装示例一致，不会替插件修改 `runtimePath`。自定义目录时，请指定与实际插件一致的文件或目录。
+
+```bash
+# macOS / Linux
+node scripts/doctor.mjs --runtime "$HOME/.seekmemory/kernel/runtime.json"
+```
+
+```powershell
+# Windows PowerShell
+node scripts/doctor.mjs --data-dir "$HOME\.seekmemory\kernel"
+```
+
+命令只读取本机的 `/healthz`、`/status` 和 `/platforms`。输出包含连接与鉴权结果、内核待抽取量、队列、最近一次 DSH 业务请求的 UTC 时间及状态，以及本次 Gateway 启动后的捕获、召回、交付、抽取提交和错误次数。统计重启后重置。最近一次请求成功不能证明 DSH 仍在线，召回请求次数也不代表命中次数。旧 Gateway 缺少平台接口时仍报告基础检查结果。
+
+- 暂无活动时，先在 DSH 发送一条消息，再检查。仍为空时请检查插件是否加载，及其 `runtimePath` 是否指向同一个实例。
+- 鉴权失败时请核对 Gateway 重新生成的 `runtime.json`。遇到 HTTP 403 请核对 `subjectKey` 与 `owner_umo`。不要公开文件或令牌。
+- 待抽取量持续增长时，请检查是否已配置宿主抽取。默认不开启模型抽取。
+- 退出码 0 表示检查通过或旧版兼容降级，1 表示需排查，2 表示参数有误。
+
+适配器固定连接 `127.0.0.1`，不跟随重定向，不经宿主的全局 HTTP 代理。所有请求携带 `X-SeekMemory-Platform: dsh` 作为平台统计标签，仍需原有认证。诊断不显示令牌、会话标识或消息内容，不发送测试消息，也不计入业务请求。
 
 ## 开发验证（仅仓库检出）
 

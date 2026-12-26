@@ -44,7 +44,7 @@ test('authenticated loopback smoke against the executable mock contract', { time
   const context = await bridge.context('owner', { sessionId: fixture.input.session_id, value: fixture.input.text });
   assert.deepEqual(context.data, fixture.context);
   const denied = await fetch(`http://127.0.0.1:${endpoint.port}/runtime/events`, {
-    method: 'POST', body: '{}', signal: AbortSignal.timeout(1000),
+    headers: { 'X-SeekMemory-Platform': 'dsh' }, redirect: 'error', method: 'POST', body: '{}', signal: AbortSignal.timeout(1000),
   });
   assert.equal(denied.status, 401);
 });

@@ -11,6 +11,7 @@
     "recall",
     "persona",
     "status",
+    "platforms",
     "extract_plan",
     "extract_commit"
   ],
@@ -22,6 +23,7 @@
     {"method": "GET", "path": "/persona", "service": "persona", "body": false},
     {"method": "POST", "path": "/persona", "service": "persona_write", "body": true},
     {"method": "GET", "path": "/status", "service": "status", "body": false},
+    {"method": "GET", "path": "/platforms", "service": "platforms", "body": false},
     {"method": "GET", "path": "/extract/plan", "service": "extract_plan", "body": false},
     {"method": "POST", "path": "/extract/commit", "service": "extract_commit", "body": true}
   ]

@@ -9,7 +9,7 @@
  * 所以开发者把真内核推上来之后，第一件事就是：
  *   node scripts/check-kernel-contract.mjs --runtime <内核写出的 runtime.json>
  *
- * 断言只依赖 issue #107 的 P3 所列 7 个端点，不绑定任何实现细节：
+ * 基础断言依赖 issue #107 的 P3 所列 7 个端点，有 platforms 能力时另测认证探针。
  *   GET  /healthz       200 + host_contract 数字
  *   POST /capture       200/202 + source_id 或 accepted
  *   POST /recall        200 + block 字符串
@@ -23,6 +23,7 @@
  */
 
 import { readFileSync } from 'node:fs';
+import { loopbackRequest } from '../src/loopback.js';
 
 const argv = process.argv.slice(2);
 const arg = (name, fallback = '') => {
@@ -39,8 +40,11 @@ if (!runtimePath) {
 let runtime;
 try {
   runtime = JSON.parse(readFileSync(runtimePath, 'utf8'));
-} catch (err) {
-  console.error(`FAIL  读不到 runtime.json: ${runtimePath} (${err.message})`);
+  if (!Number.isInteger(runtime?.port) || runtime.port < 1 || runtime.port > 65535) {
+    throw new Error('invalid port');
+  }
+} catch {
+  console.error('FAIL  无法读取有效的 runtime.json');
   process.exit(2);
 }
 
@@ -60,17 +64,17 @@ async function call(path, { method = 'GET', body, auth = token } = {}) {
   const headers = {};
   if (auth) headers.authorization = `Bearer ${auth}`;
   if (body !== undefined) headers['content-type'] = 'application/json';
-  const res = await fetch(`${base}${path}`, {
+  const res = await loopbackRequest(runtime.port, path, {
     method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   let data = null;
-  const text = await res.text();
+  const text = res.text;
   try {
     data = text ? JSON.parse(text) : null;
   } catch {
-    data = { __nonJson: text.slice(0, 120) };
+    data = null;
   }
   return { status: res.status, data };
 }
@@ -85,10 +89,12 @@ const payload = {
   msg_id: 'contract-msg-1',
 };
 
+let platforms = false;
 // 1. healthz
 {
   const r = await call('/healthz');
   const hc = r.data?.host_contract;
+  platforms = Array.isArray(r.data?.capabilities) && r.data.capabilities.includes('platforms');
   expect('GET /healthz → 200', r.status === 200, `status=${r.status}`);
   // 硬断言：版本不符就是不符，适配器会拒绝注入，不能放过去
   expect('healthz.host_contract === 1', hc === 1, `实际 ${JSON.stringify(hc)}（适配器期望 1）`);
@@ -102,7 +108,7 @@ const payload = {
   const hasAccepted = r.data?.accepted === true;
   expect('POST /capture → 200/202', okStatus, `status=${r.status}`);
   expect('capture 返回 source_id 或 accepted', hasId || hasAccepted,
-    `source_id=${JSON.stringify(r.data?.source_id)} accepted=${JSON.stringify(r.data?.accepted)}`);
+    `has_id=${hasId} accepted=${hasAccepted}`);
 }
 
 // 3. recall
@@ -131,6 +137,15 @@ const payload = {
   const isObj = r.data !== null && typeof r.data === 'object' && !Array.isArray(r.data);
   expect('GET /status → 200', r.status === 200, `status=${r.status}`);
   expect('status 返回对象', isObj, `实际 ${Array.isArray(r.data) ? 'array' : typeof r.data}`);
+}
+
+if (platforms) {
+  const r = await call('/platforms');
+  const rows = r.data?.platforms;
+  const dsh = Array.isArray(rows) && rows.find(row => row.platform === 'dsh');
+  expect('GET /platforms → DSH activity', r.status === 200 && dsh?.captures >= 1 && dsh?.recalls >= 1);
+  const denied = await call('/platforms', { auth: 'definitely-wrong-token' });
+  expect('GET /platforms 需要认证', denied.status === 401);
 }
 
 // 6. extract/plan: a runnable task is required when the real kernel has pending input.

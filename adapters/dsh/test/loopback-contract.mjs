@@ -154,3 +154,20 @@ test('DSH does not report an oversized capture as saved and accepts the next mes
     assert.deepEqual(pending.data.source_ids, [accepted.data.source_id],
       'rejected input must not appear among persisted extraction evidence');
   });
+
+test('diagnostic reads real platform counts without adding synthetic activity', { timeout: 35_000 }, async t => {
+  const runtimePath = await startKernel(t);
+  const client = new KernelClient(normalize({ runtimePath }));
+  const doctor = fileURLToPath(new URL('../scripts/doctor.mjs', import.meta.url));
+  const check = () => {
+    const result = spawnSync(process.execPath, [doctor, '--runtime', runtimePath], {
+      encoding: 'utf8', timeout: 10_000, windowsHide: true,
+    });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    return result.stdout;
+  };
+  assert.match(check(), /暂无 DSH/);
+  assert.equal((await client.recall({ query: 'hello', subjectKey: 'loopback:default' })).ok, true);
+  assert.match(check(), /请求 1.*召回 1/);
+  assert.match(check(), /请求 1.*召回 1/);
+});
