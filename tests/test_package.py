@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+from http.client import HTTPConnection
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -144,21 +147,43 @@ class PackageTests(unittest.TestCase):
         home = self.output / "isolated"
         home.mkdir()
         code = """
-import pathlib, runpy, sys, webbrowser
+import pathlib, runpy, sys, threading, webbrowser
 def opened(url):
     (pathlib.Path.home() / "opened").touch()
-    raise KeyboardInterrupt
+    threading.Event().wait()
 webbrowser.open = opened
 sys.argv = [sys.argv[1], "--panel"]
-try:
-    runpy.run_path(sys.argv[0], run_name="__main__")
-except KeyboardInterrupt:
-    pass
+runpy.run_path(sys.argv[0], run_name="__main__")
 """
-        subprocess.run([sys.executable, "-IBS", "-c", code, str(gateway / "scripts/start_gateway.py")],
-                       env={**os.environ, "HOME": str(home), "USERPROFILE": str(home),
-                            "DSH_HOME": str(home), "PATH": ""}, cwd=home, check=True, timeout=20, stdout=subprocess.DEVNULL)
-        self.assertTrue((home / "opened").exists())
+        env = {**os.environ, "HOME": str(home), "USERPROFILE": str(home),
+               "DSH_HOME": str(home), "PATH": ""}
+        args = [sys.executable, "-IBS", "-c", code, str(gateway / "scripts/start_gateway.py")]
+        with subprocess.Popen(args, env=env, cwd=home, stdout=subprocess.DEVNULL) as child:
+            try:
+                deadline = time.monotonic() + 15
+                while not (home / "opened").exists():
+                    self.assertIsNone(child.poll())
+                    self.assertLess(time.monotonic(), deadline)
+                    time.sleep(0.05)
+                # A foreground browser must not block kernel startup or shutdown.
+                folder = home / ".seekmemory/kernel"
+                port = json.loads((folder / "runtime.json").read_text())["port"]
+                conn = HTTPConnection("127.0.0.1", port, timeout=3)
+                try:
+                    conn.request("GET", "/healthz")
+                    self.assertTrue(json.loads(conn.getresponse().read())["ok"])
+                finally:
+                    conn.close()
+            finally:
+                child.terminate()
+                try:
+                    child.wait(timeout=8)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    raise
+        if os.name == "posix":
+            self.assertFalse((folder / "runtime.json").exists())
+            self.assertFalse((folder / ".dashboard.json").exists())
         self.assertTrue((home / ".seekmemory/kernel/memory.db").is_file())
         stale = self.view / "assets/obsolete.js"
         stale.write_text("old version")
@@ -191,8 +216,7 @@ except KeyboardInterrupt:
         env = {**os.environ, **dict.fromkeys(
             ("HOME", "USERPROFILE", "DSH_HOME", "XDG_CONFIG_HOME"), str(home))}
         cli = str(gateway / "scripts/start_gateway.py")
-        # Pipe the single-use URL directly to the probe. The kernel starts serving
-        # only after open() returns, so the browser stub must not wait for HTTP.
+        # Pipe the single-use URL directly to the probe.
         launch = """
 import contextlib, runpy, sys, webbrowser
 def opened(url):

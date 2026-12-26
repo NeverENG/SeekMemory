@@ -6,6 +6,8 @@
 
 若提示 Dashboard 资源不完整，请核对 ZIP 校验和并重新完整解压。无需清空记忆库。
 
+默认浏览器无法打开或一直等待时，保留网关终端。在同一目录另开终端，运行 `/bin/sh start-gateway.command --status` 查看状态，或改用 `--watch` 持续查看（诊断需要 Node.js 22.16+）。恢复本机浏览器后，用 `--panel` 重新打开。Windows 请使用 `python scripts/start_gateway.py` 加相同参数。自定义目录请始终附上原来的 `--data-dir`。
+
 1. macOS 双击 `start-gateway.command`，选 7 打开管理界面。也可在解压目录运行 `/bin/sh start-gateway.command --panel`。此操作保留宿主配置。
 2. 仅供个人使用。需要接入时，先打开一次 DSH 创建配置，随后退出宿主。运行 `/bin/sh start-gateway.command --launch`，只有一个配置时将备份并接入。多个配置时先用 `/bin/sh start-gateway.command --status` 核对名称与接入状态，再在网关详情「如何接入 DSH 配置」中输入目标配置名，复制并运行接入命令。重启宿主并发送消息，查看管理页顶部的捕获计数。自动抽取默认关闭。
 3. 前台运行时保留终端，按 Ctrl+C 停止。默认记忆库在 `~/.seekmemory/kernel`，请勿同时用其他进程写入。使用自定义目录时，每次都附上相同的 `--data-dir` 参数。
@@ -16,6 +18,8 @@
 Extract the entire folder to a stable location. Use Python 3.10+ and, for DeepSeek Harness (DSH), Node.js 22.16+. The Dashboard is prebuilt. Git and pnpm are unnecessary. The commands below are for macOS and Linux. On Windows replace `/bin/sh start-gateway.command` with `python scripts/start_gateway.py`.
 
 If the launcher reports incomplete Dashboard assets, verify the ZIP checksum and extract the complete bundle again. Keep your memory directory intact.
+
+If the default browser fails to open or keeps waiting, leave the gateway terminal open. In another terminal in the same folder, run `/bin/sh start-gateway.command --status` or use `--watch` for live checks (Node.js 22.16+ required). Once the local browser is available, reopen with `--panel`. On Windows, use `python scripts/start_gateway.py` with the same flags. Always include the original `--data-dir` for a custom directory.
 
 1. On macOS double-click `start-gateway.command` and choose 7, or run `/bin/sh start-gateway.command --panel` from this folder. This preserves host configuration.
 2. For single-user DSH integration, start DSH once to create a profile and then quit it. Run `/bin/sh start-gateway.command --launch`. A unique profile is backed up and connected automatically. For several profiles append `--connect-dsh PROFILE`. Restart DSH, send a message and check captures in the top bar. Automatic extraction defaults to off.

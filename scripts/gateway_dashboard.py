@@ -75,8 +75,19 @@ def launch_url(folder: Path) -> str:
 
 
 def open_browser(folder: Path) -> None:
-    if not webbrowser.open(launch_url(folder)):
-        print("无法打开本机浏览器，请检查默认浏览器后重新选择打开管理界面。", flush=True)
+    _open_url(launch_url(folder))
+
+
+def _open_url(url: str) -> None:
+    try:
+        if webbrowser.open(url):
+            return
+    except Exception:
+        # Browser errors can include the full single-use URL.
+        pass
+    print("未能自动打开 Dashboard。请另开终端用 --status 查看网关状态，或用 --watch 持续查看。"
+          "恢复本机默认浏览器后，用 --panel 或菜单 7 重新打开。自定义目录请沿用原 --data-dir 参数。",
+          flush=True)
 
 
 class DashboardServer(console.ConsoleServer):
@@ -133,7 +144,10 @@ def dashboard(folder: Path, worker: ServiceWorker, activity, *, launch: bool):
         try:
             _publish_runtime(path, meta)
             if launch:
-                open_browser(folder)
+                # Some browser handlers wait for the browser to exit. The kernel
+                # must reach serve_forever even while the handler is waiting.
+                url = launch_url(folder)
+                threading.Thread(target=_open_url, args=(url,), daemon=True).start()
             yield
         finally:
             _remove_published(path, meta)

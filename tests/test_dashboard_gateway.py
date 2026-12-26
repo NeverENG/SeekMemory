@@ -1,4 +1,5 @@
 """Exercise the real console and gateway against one temporary owner."""
+import io
 import json
 import os
 from pathlib import Path
@@ -7,12 +8,37 @@ import sys
 import tempfile
 import time
 import unittest
+import webbrowser
 from http.client import HTTPConnection
+from unittest.mock import patch
 
-from scripts.gateway_dashboard import launch_url
+from scripts.gateway_dashboard import launch_url, open_browser
 
 
 class DashboardGatewayTest(unittest.TestCase):
+    def test_browser_failure_shows_terminal_recovery_without_ticket(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            folder = Path(d)
+            with self.assertRaises(FileNotFoundError):
+                open_browser(folder)
+            for failure in (None, OSError("PRIVATE_SENTINEL"), webbrowser.Error("PRIVATE_SENTINEL")):
+                with (
+                    self.subTest(error=type(failure).__name__),
+                    patch("scripts.gateway_dashboard.launch_url", return_value="#launch=PRIVATE_SENTINEL"),
+                    patch("webbrowser.open", return_value=False, side_effect=failure),
+                    patch("sys.stdout", new_callable=io.StringIO) as output,
+                ):
+                    open_browser(folder)
+                    for flag in ("--status", "--watch", "--panel", "--data-dir"):
+                        self.assertIn(flag, output.getvalue())
+                    self.assertNotIn("PRIVATE_SENTINEL", output.getvalue())
+            with (
+                patch("scripts.gateway_dashboard.launch_url", return_value="fixture"),
+                patch("webbrowser.open", side_effect=KeyboardInterrupt),
+                self.assertRaises(KeyboardInterrupt),
+            ):
+                open_browser(folder)
+
     def test_shared_worker_and_one_use_login(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
@@ -47,7 +73,6 @@ class DashboardGatewayTest(unittest.TestCase):
                 call("/api/manage/status", gw["token"], code=401)
                 call("/api/launch", ticket, {}, origin="http://example.org", code=403)
                 call("/api/launch", "invalid", {}, code=401)
-                from unittest.mock import patch
                 with patch("scripts.gateway_dashboard.time.time", return_value=time.time() - 60):
                     expired = launch_url(root).split("#launch=")[1]
                 call("/api/launch", expired, {}, code=401)
