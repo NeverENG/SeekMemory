@@ -1,0 +1,179 @@
+"""A withdrawn background opportunity must not start an external send."""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from app.runtime import (ActionExecutor, ActionLedger, ActionResult, ActionStatus, AgentRuntime,
+                         InMemoryStateStore, ProactiveDecision, RunContext, RunRecorder, RuntimeInput)
+
+
+class SendClaimTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.sent, self.episodes, self.actions = [], [], []
+        self.store = InMemoryStateStore()
+        self.context = RunContext("a", "pending", source_id="src")
+        self.runtime = self.make_runtime(False)
+
+    def make_runtime(self, enabled):
+        return AgentRuntime(
+            self.store, wait_seconds=5, clock=lambda: 105,
+            recorder=RunRecorder(sources=None, buffer=None, checkpoint=None,
+                                 episodes=SimpleNamespace(record=self.episodes.append)),
+            model_gateway=SimpleNamespace(complete=self.complete),
+            message_sender=SimpleNamespace(send=self.send), run_control_enabled=enabled,
+        )
+
+    async def complete(self, *_):
+        return "reply"
+
+    async def send(self, session_id, text):
+        self.sent.append((session_id, text))
+        return True
+
+    def wait(self):
+        return self.runtime.accept_user(RuntimeInput("a", "pending"), event_id="first", now=100)
+
+    async def test_private_opt_out_during_generation_clears_ordinary_wait(self):
+        self.wait()
+
+        async def complete(*_):
+            self.runtime.accept_user(RuntimeInput("a", "不用回复", private=True), event_id="second", now=106)
+            return "obsolete"
+
+        self.runtime.model_gateway.complete = complete
+        result = await self.runtime.dispatch_deferred(self.context)
+        self.assertEqual(result.error, "superseded")
+        self.assertEqual((self.sent, self.episodes), ([], []))
+        self.assertEqual(self.store.get("a").unread_count, 2)
+        self.assertEqual(self.store.get("a").next_retry_at, 0)
+
+    async def test_normal_delivery_while_waiting_for_send_consumes_old_input(self):
+        self.runtime = self.make_runtime(True)
+        receipt = self.wait()
+
+        async def before_send():
+            self.runtime.record_delivery(run_id="normal", session_id="a", decision="reply",
+                                         reason="direct", read_through_seq=receipt.read_through_seq)
+
+        result = await self.runtime.dispatch_deferred(self.context, before_send=before_send)
+        self.assertEqual(result.error, "superseded")
+        self.assertEqual(self.sent, [])
+        self.assertEqual([e.run_id for e in self.episodes], ["normal"])
+        self.assertEqual(self.store.get("a").unread_count, 0)
+
+    async def test_proactive_reschedule_or_clear_preserves_new_marker(self):
+        async def complete(*_):
+            if delay:
+                self.runtime.schedule_proactive("a", delay, now=106)
+            else:
+                self.runtime.clear_proactive("a")
+            return "obsolete"
+
+        self.runtime.model_gateway.complete = complete
+        for delay in (0, 20):
+            self.runtime.schedule_proactive("a", 0, now=105)
+            result = await self.runtime.dispatch_proactive(self.context, ProactiveDecision(True, "due"))
+            self.assertEqual(result.error, "superseded")
+            self.assertEqual(self.store.get("a").proactive_due_at, 126 if delay else 0)
+            self.assertEqual(self.store.get("a").proactive_attempts, 0)
+        self.assertEqual((self.sent, self.episodes), ([], []))
+
+    async def test_revoke_after_action_attempt_stops_before_port(self):
+        self.wait()
+
+        def append(record):
+            self.actions.append(record.status)
+            if record.status == ActionStatus.ATTEMPTED:
+                self.runtime.clear_wait("a")
+
+        async def execute(request):
+            self.sent.append(request)
+            return ActionResult(True)
+
+        self.runtime.action_executor = ActionExecutor(
+            SimpleNamespace(execute=execute), ActionLedger(SimpleNamespace(append=append)),
+        )
+        result = await self.runtime.dispatch_deferred(self.context)
+        self.assertEqual(result.error, "superseded")
+        self.assertEqual(self.actions, [ActionStatus.ATTEMPTED, ActionStatus.CANCELLED])
+        self.assertEqual((self.sent, self.episodes), ([], []))
+
+    async def test_other_lane_does_not_interfere_and_started_send_is_acknowledged(self):
+        self.wait()
+
+        async def complete(*_):
+            self.runtime.clear_wait("b")
+            return "current"
+
+        async def send(*_):
+            self.runtime.clear_wait("a")
+            self.runtime.accept_user(RuntimeInput("a", "new"), event_id="new", now=109)
+            return True
+
+        self.runtime.model_gateway.complete = complete
+        self.runtime.message_sender.send = send
+        result = await self.runtime.dispatch_deferred(self.context)
+        self.assertTrue(result.delivered)
+        self.assertEqual(self.store.get("a").unread_count, 1)
+        self.assertEqual(self.store.get("a").wait_until, 114)
+        self.assertEqual(len(self.episodes), 1)
+
+    async def test_pending_host_delivery_blocks_send_until_state_is_repaired(self):
+        receipt = self.wait()
+        put = self.store.put
+
+        def unavailable(_):
+            raise OSError("store unavailable")
+
+        async def complete(*_):
+            self.store.put = unavailable
+            self.runtime.record_delivery(run_id="normal", session_id="a", decision="reply",
+                                         reason="direct", read_through_seq=receipt.read_through_seq)
+            self.store.put = put
+            return "obsolete"
+
+        self.runtime.model_gateway.complete = complete
+        result = await self.runtime.dispatch_deferred(self.context)
+        self.assertEqual(result.error, "writeback_pending")
+        self.assertFalse(result.delivered)
+        self.assertEqual(self.sent, [])
+        self.runtime.retry_writebacks()
+        self.assertEqual([e.run_id for e in self.episodes], ["normal"])
+        self.assertEqual(self.store.get("a").unread_count, 0)
+
+    async def test_unavailable_state_prevents_send_without_leaking_exception_or_clearing_wait(self):
+        self.wait()
+        original = self.store.get
+
+        def fail(*_):
+            raise OSError("private failure")
+
+        async def complete(*_):
+            self.store.get = fail
+            return "obsolete"
+
+        self.runtime.model_gateway.complete = complete
+        result = await self.runtime.dispatch_deferred(self.context)
+        self.assertEqual(result.error, "state_unavailable")
+        self.assertEqual((self.sent, self.episodes), ([], []))
+        self.assertEqual(original("a").wait_until, 105)
+
+    async def test_cancellation_does_not_consume_replacement_proactive_opportunity(self):
+        self.runtime.schedule_proactive("a", 0, now=105)
+
+        async def complete(*_):
+            self.runtime.schedule_proactive("a", 50, now=106)
+            raise asyncio.CancelledError()
+
+        self.runtime.model_gateway.complete = complete
+        with self.assertRaises(asyncio.CancelledError):
+            await self.runtime.dispatch_proactive(self.context, ProactiveDecision(True, "due"))
+        self.assertEqual(self.sent, [])
+        self.assertEqual(self.store.get("a").proactive_attempts, 0)
+        self.assertEqual(self.store.get("a").proactive_due_at, 156)

@@ -18,6 +18,10 @@ recall selects active Artifacts relevant to the current input, decides what can 
 
 Persona selection is independent of impression ranking. Only explicit requests for an overall assessment of the speaker can pin up to two impressions after visibility, validity, date and subject checks. Other questions may still retrieve relevant impressions through ordinary evidence. Self-profile requests match subject_id against a known speaker and applicable owner aliases. Authorship alone is insufficient. Name, occupation and origin questions also require attribute cues in the body. Retrieval, recent fallback, Source supplementation and tree expansion share these constraints before disclosure. The Chinese heuristics cannot verify arbitrary natural-language claims.
 
+For Chinese questions about names, forms of address, occupations and origins, `profile.py` requires affirmative body evidence. First-person preference questions check the subject and, where explicit, cues for the activity or object. Ordinary factual Source supplements need lexical overlap. Conversation recaps and profile requests can use recent evidence subject to their existing scope and attribute checks.
+
+When active values disagree, `conflicts.py` reads up to 64 linked Sources in one batch and favors the speaker’s own evidence in the current conversation. Conflicting local claims require a strictly later explicit correction supporting the new value. Ties between values, missing evidence and unresolved conflicts withhold contested rows. This also covers additional rows discovered by Source fallback. Queries never rewrite history. The heuristics do not cover every alias, concurrent job or complex sentence.
+
 Source fallback recency compares absolute instants for offset-aware timestamps; naive timestamps retain local wall-time comparison in the runtime's timezone. Original Sources are not rewritten.
 
 ## Disclosure and delivery

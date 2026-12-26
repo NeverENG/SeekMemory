@@ -13,6 +13,7 @@ from .contracts import ActionKind, ActionRecord, ActionSink, ActionStatus
 from .port.capabilities import ActionRepository
 from .episode import safe_error_code
 from .runs import RunClosedError, RunHandle, RunSupersededError
+from .send_claim import SendClaim
 
 
 def action_idempotency_key(
@@ -191,7 +192,7 @@ class ActionExecutor:
         callback_key: str,
         at: float | None = None,
         attempt: int = 1,
-        guard: RunHandle | None = None,
+        guard: RunHandle | SendClaim | None = None,
     ):
         """Check an optional run at the action boundary; never cancel started effects.
 

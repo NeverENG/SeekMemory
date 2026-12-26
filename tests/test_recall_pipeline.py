@@ -298,6 +298,22 @@ class SourceRecallPipelineTest(unittest.TestCase):
             dry_run=True,
         )
 
+    def test_specific_question_does_not_gain_unrelated_recent_evidence(self):
+        self.add_source("recent", "喜欢散步")
+        self.add_artifact("喜欢散步", source_ids=("recent",), cache=False)
+        block, info = self.recall("你还记得上次团建的餐厅吗")
+        self.assertEqual(block, "")
+        self.assertEqual(info["source_recall"]["picked"], 0)
+
+    def test_source_only_profile_claim_cannot_reintroduce_conflict(self):
+        self.add_source("first", "我叫方原")
+        self.add_source("second", "我叫方圆")
+        self.add_artifact("我叫方原", source_ids=("first",))
+        self.add_artifact("我叫方圆", source_ids=("second",), cache=False)
+        block, info = self.recall("我的名字是什么")
+        self.assertEqual(block, "")
+        self.assertEqual(info["source_recall"]["picked"], 0)
+
     def test_memory_sufficient_does_not_query_sources(self):
         self.add_artifact("quantum trading alpha")
         self.add_artifact("quantum trading beta")

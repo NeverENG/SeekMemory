@@ -79,3 +79,41 @@ class ProfileRecallTest(unittest.TestCase):
     def test_non_profile_question_keeps_shared_group_context(self) -> None:
         self.save("小王喜欢蓝莓蛋糕", "u2")
         self.assertIn("蓝莓蛋糕", self.query("小王喜欢蓝莓蛋糕吗")[0])
+
+    def test_spoken_questions_recover_the_requested_fact_without_shared_terms(self) -> None:
+        name = self.save("用户希望被称为阿澄", "u1")
+        job = self.save("他目前是一名景观设计师", "u1")
+        origin = self.save("她的故乡是泉州", "u1")
+        for question, expected in (("平时你咋叫我来着？", name), ("该怎么称呼我呀", name),
+                                   ("还记得我干哪行吗", job), ("我的工作是啥来着", job),
+                                   ("你记得我老家在哪儿不？", origin), ("我是哪个地方的人", origin)):
+            with self.subTest(question=question):
+                block, info = self.query(question)
+                self.assertEqual(info["final_ids"], (expected.header.id,))
+                self.assertIn(expected.payload["text"], block)
+
+    def test_non_assertions_and_non_personal_facts_are_not_answers(self) -> None:
+        for text in ("我的名字是什么？", "名字叫啥", "他叫过一辆出租车", "用户叫我帮忙取快递",
+                     "用户的猫叫橘子", "主人的公司名叫云朵", "他不叫林舟", "姓名：未知",
+                     "主人不是工程师", "职业是未知", "他的职业是医生吗", "他在做饭",
+                     "她是机器人", "他是个好人", "他的老家不在南京", "她来自哪里？",
+                     "他问朋友：你叫什么名字？"):
+            self.save(text, "u1")
+        for question in ("你记得我叫什么名字吗", "我做啥工作的", "我来自哪儿"):
+            with self.subTest(question=question):
+                block, info = self.query(question)
+                self.assertEqual(block, "")
+                self.assertEqual(info["final_ids"], ())
+
+    def test_shared_information_about_another_person_does_not_become_self_profile(self) -> None:
+        other = self.save("小周的基础信息是摄影师", "u2")
+        block, info = self.query("小周的基础信息是什么")
+        self.assertIn(other.header.id, info["final_ids"])
+        self.assertIn("摄影师", block)
+
+    def test_first_person_preferences_require_the_speaker_as_subject(self) -> None:
+        self.save("最喜欢吃草莓蛋糕", "u2")
+        self.save("最喜欢看科幻电影", "u1")
+        self.assertEqual(self.query("我最喜欢吃什么蛋糕？")[0], "")
+        own = self.save("最喜欢吃奶油蛋糕", "u1")
+        self.assertEqual(self.query("我最喜欢吃什么蛋糕？")[1]["final_ids"], (own.header.id,))

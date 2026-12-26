@@ -18,6 +18,7 @@ from .contracts import (
 from .actions import ActionExecutor
 from .recorder import RunRecorder
 from .runs import RunHandle
+from .send_claim import SendBlocked, SendClaim
 from .unread_context import UnreadSourceReader, assemble_unread_input
 from .topics import TopicCandidate
 from .writeback import DeliveryReceipt, DeliveryWritebacks
@@ -139,10 +140,8 @@ class Dispatch:
 
     async def _send_text(
         self, session_id: str, text: str, *, run_id: str, callback_key: str,
-        guard: RunHandle | None = None,
+        guard: SendClaim | None = None,
     ) -> bool:
-        if guard is not None:
-            guard.raise_if_invalid()
         if self.action_executor is not None:
             options = {"guard": guard} if guard is not None else {}
             result = await self.action_executor.execute(
@@ -167,6 +166,24 @@ class Dispatch:
             return True
         raise RuntimeError("runtime_port_missing")
 
+
+    async def _send_claimed(
+        self, claim: SendClaim, reply: str, callback_key: str,
+        before_send: Callable[[], Awaitable[None]] | None,
+    ) -> RunResult | None:
+        """Only this claim can suppress the send. Provider errors retain their usual path."""
+        if claim.handle is not None and before_send is not None:
+            await before_send()
+            claim.handle.raise_if_invalid()
+        try:
+            await self._send_text(
+                claim.lane_id, reply, run_id=claim.run_id, callback_key=callback_key, guard=claim,
+            )
+        except SendBlocked as exc:
+            if exc.claim is not claim:
+                raise
+            return RunResult(claim.run_id, claim.lane_id, False, error=exc.code)
+        return None
 
     async def dispatch_deferred(
         self,
@@ -253,15 +270,12 @@ class Dispatch:
                 guard.raise_if_invalid()
             if not str(reply or "").strip():
                 raise RuntimeError("empty_response")
-            if guard is not None and before_send is not None:
-                await before_send()
-                guard.raise_if_invalid()
-            await self._send_text(
-                session_id,
-                reply,
-                run_id=run_id,
-                callback_key=f"deferred:{run_id}", guard=guard,
+            blocked = await self._send_claimed(
+                SendClaim(self.store, self.writebacks, session_id, claimed, run_id, guard, read_through_seq),
+                reply, f"deferred:{run_id}", before_send,
             )
+            if blocked is not None:
+                return blocked
         except (Exception, asyncio.CancelledError) as exc:
             superseded = self._supersession_result(
                 exc, guard, run_id=run_id, session_id=session_id,
@@ -381,15 +395,12 @@ class Dispatch:
                 guard.raise_if_invalid()
             if not str(reply or "").strip():
                 raise RuntimeError("empty_response")
-            if guard is not None and before_send is not None:
-                await before_send()
-                guard.raise_if_invalid()
-            await self._send_text(
-                session_id,
-                reply,
-                run_id=run_id,
-                callback_key=f"proactive:{run_id}", guard=guard,
+            blocked = await self._send_claimed(
+                SendClaim(self.store, self.writebacks, session_id, claimed, run_id, guard),
+                reply, f"proactive:{run_id}", before_send,
             )
+            if blocked is not None:
+                return blocked
         except (Exception, asyncio.CancelledError) as exc:
             superseded = self._supersession_result(
                 exc, guard, run_id=run_id, session_id=session_id,
@@ -400,11 +411,12 @@ class Dispatch:
                 return superseded
             try:
                 state = transitions.snapshot(self.store.get(session_id))
-                state.last_proactive_at = moment
-                state.proactive_attempts = int(state.proactive_attempts or 0) + 1
-                state.last_action = "wait"
-                state.last_reason = decision.reason
-                self._save(state)
+                if not transitions.proactive_changed(state, claimed):
+                    state.last_proactive_at = moment
+                    state.proactive_attempts = int(state.proactive_attempts or 0) + 1
+                    state.last_action = "wait"
+                    state.last_reason = decision.reason
+                    self._save(state)
                 at = datetime.datetime.fromtimestamp(
                     moment, datetime.timezone.utc
                 ).isoformat(timespec="seconds")
