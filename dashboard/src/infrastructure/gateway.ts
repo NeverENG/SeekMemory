@@ -1,27 +1,5 @@
 import { z } from "zod"
-
-const count = z.number().int().nonnegative()
-const activity = z.object({
-  pending: count.nullable(),
-  depth: count,
-  max: count,
-  ledgerInvalid: z.boolean(),
-  dsh: z
-    .object({
-      requests: count,
-      errors: count,
-      captures: count,
-      recalls: count,
-      extractions: count,
-      deliveries: count,
-      last_status: count,
-      last_seen_at: z.number().nonnegative().max(8.64e12),
-      health: z.enum(["ok", "error"]),
-    })
-    .nullable(),
-})
-
-export type GatewayActivity = z.infer<typeof activity>
+import { activity } from "../features/connection/model.ts"
 
 async function localRequest(
   endpoint: string,
