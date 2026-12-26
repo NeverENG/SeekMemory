@@ -4,6 +4,8 @@ SeekMemory provides traceable, revisable memory for long-running conversations. 
 
 ## Start here
 
+From a source checkout with Python 3.10+, run `python scripts/try_memory.py` for an offline write, reopen and recall example. Add `--interactive` to try an empty store. Enter `记住 I like coffee`, `重开` (reopen), `问 coffee` and `退出` (exit). You supply the fact directly. No model is called. The temporary store is removed on normal exit.
+
 - [Architecture overview](architecture/overview.md): domain model, module boundaries, write path, and recall path.
 - [Module design](architecture/modules/core.md): responsibilities and collaboration by code module.
 - [Development setup and checks](guides/development.md): backend, dashboard, API, and test-layer workflows.

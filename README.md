@@ -263,6 +263,28 @@ webui/                宿主无关 API / journal / trace
 
 ## Quick Start
 
+### 先在本机试一次
+
+有源码和 Python 3.10+ 即可，不需要 AstrBot、模型密钥或额外依赖。macOS 可双击仓库根目录的 `try-memory.command` 直接进入交互模式。也可以在仓库根目录运行以下命令。
+
+```bash
+python scripts/try_memory.py
+python scripts/try_memory.py --interactive
+```
+
+第一条命令演示写入、重新打开记忆库、召回和未命中。第二条从空库开始，逐行输入以下内容即可自己试。
+
+```text
+记住 我周六去西湖骑车
+重开
+问 周六去哪里骑车？
+退出
+```
+
+这里由你直接指定要保存的事实，看到的是实际召回片段。程序不生成聊天回复，不读取已有记忆库，正常退出后清理临时库。请用虚构内容体验。
+
+### 安装 AstrBot 插件
+
 优先使用 [最新 Release](https://github.com/NeverENG/SeekMemory/releases/latest) 中的 `astrbot_plugin_seekmemory.zip`，在 AstrBot 里通过 ZIP 安装。
 
 源码安装：
