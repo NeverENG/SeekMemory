@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { Badge, DetailDrawer, Skeleton } from "@/ui"
 import type { MemorySource } from "../model"
 import { useMemoryLibrary } from "../use-memory-library"
@@ -21,10 +21,18 @@ export function MemoryWorkspace({
   const vm = useMemoryLibrary(source)
   const { selected, orderedRecords, navigateToMemory } = vm
   const status = source.status
-  const [detailOpen, setDetailOpen] = useState(false)
+  const [missing, setMissing] = useState(false)
+  const notice = useRef<HTMLParagraphElement>(null)
+  const detailOpen = vm.filters.selectedId !== null
+  const closeDetail = () => vm.setPage(vm.currentPage)
+  // Forget the old selection even if a later refresh brings the record back.
+  if (detailOpen && !selected) {
+    closeDetail()
+    setMissing(status === "ready")
+  }
   const onSelect = (id: string) => {
     vm.selectMemory(id)
-    setDetailOpen(true)
+    setMissing(false)
   }
   return (
     <div className="flex min-h-0 flex-1">
@@ -46,6 +54,16 @@ export function MemoryWorkspace({
           </div>
           {!onInspect && <Badge variant="outline">只读预览</Badge>}
         </header>
+        {missing && status === "ready" && (
+          <p
+            role="status"
+            tabIndex={-1}
+            ref={notice}
+            className="rounded-lg border bg-muted/40 p-3 text-sm leading-6"
+          >
+            刷新时未找到这条记忆。详情已关闭，请重新选择。
+          </p>
+        )}
         <MemoryList
           vm={vm}
           onSelect={onSelect}
@@ -55,11 +73,14 @@ export function MemoryWorkspace({
       </div>
       <DetailDrawer
         open={detailOpen && status === "ready" && !!selected}
-        onOpenChange={setDetailOpen}
+        onOpenChange={(open) => {
+          if (!open) closeDetail()
+        }}
+        finalFocus={() => notice.current ?? true}
         title="记忆详情"
         description="查看内容、版本历史和关联记忆"
       >
-        {selected && (
+        {detailOpen && selected && (
           <MemoryDetail
             key={selected.id}
             memory={selected}
@@ -68,7 +89,7 @@ export function MemoryWorkspace({
             onInspect={
               onInspect
                 ? (id) => {
-                    setDetailOpen(false)
+                    closeDetail()
                     onInspect(id)
                   }
                 : undefined

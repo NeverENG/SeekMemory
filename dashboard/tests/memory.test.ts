@@ -138,7 +138,7 @@ await test("empty results and a shrinking source never leave a stale page or det
   assert.equal(empty.selected, null)
   const reduced = selectLibrary([first], state)
   assert.equal(reduced.currentPage, 0)
-  assert.equal(reduced.selected?.id, first.id)
+  assert.equal(reduced.selected, null)
   const noMatch = selectLibrary(records, { ...state, query: "no-such-memory" })
   assert.equal(noMatch.resultCount, 0)
   assert.equal(noMatch.selected, null)
@@ -163,13 +163,14 @@ await test("navigation clears filters and reveals a related record on its actual
   assert.equal(result.hasFilters, false)
 })
 
-await test("page selection is local to the current page and invalid page input is normalized", () => {
+await test("an explicit detail follows its page and invalid page input is normalized", () => {
   const result = selectLibrary(records, {
     ...initialLibraryState,
     page: 1,
     selectedId: first.id,
   })
-  assert.equal(result.selected?.id, "mock_memory_007")
+  assert.equal(result.selected?.id, first.id)
+  assert.equal(result.currentPage, 0)
   for (const value of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
     assert.equal(
       libraryReducer(initialLibraryState, { type: "page", value }).page,
@@ -204,4 +205,42 @@ await test("all nine category entries filter only their own family or memory lev
     assert.equal(result.selected?.category, category)
     assert.equal(result.categoryCounts[category], 1)
   }
+})
+
+await test("refresh follows the sixth record across pages and never substitutes a different detail", () => {
+  const item = records[5]
+  assert.ok(item)
+  const open = libraryReducer(initialLibraryState, {
+    type: "select",
+    id: item.id,
+  })
+  const inserted = [
+    { ...first, id: "new", updatedAt: "2030-01-01T00:00:00Z" },
+    ...records,
+  ]
+  const moved = selectLibrary(inserted, open)
+  assert.equal(moved.currentPage, 1)
+  assert.equal(moved.selected?.id, item.id)
+  assert.equal(moved.pageRecords[0]?.id, item.id)
+  const changed = inserted.map((r) =>
+    r === item ? { ...r, title: "changed" } : r
+  )
+  assert.equal(selectLibrary(changed, open).selected?.title, "changed")
+  assert.equal(
+    selectLibrary(
+      inserted.filter((r) => r !== item),
+      open
+    ).selected,
+    null
+  )
+  assert.equal(
+    selectLibrary(inserted, { ...open, query: first.title }).selected,
+    null
+  )
+  const closed = libraryReducer(open, {
+    type: "page",
+    value: moved.currentPage,
+  })
+  assert.equal(closed.selectedId, null)
+  assert.equal(selectLibrary(records, closed).currentPage, 1)
 })

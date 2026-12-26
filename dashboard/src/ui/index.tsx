@@ -142,6 +142,7 @@ export function Select<T extends string>({
 }
 
 interface DetailDrawerProps {
+  finalFocus?: () => HTMLElement | boolean
   open: boolean
   onOpenChange: (open: boolean) => void
   title: string
@@ -150,6 +151,7 @@ interface DetailDrawerProps {
 }
 
 export function DetailDrawer({
+  finalFocus,
   open,
   onOpenChange,
   title,
@@ -158,7 +160,10 @@ export function DetailDrawer({
 }: DetailDrawerProps) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="gap-0 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-lg">
+      <SheetContent
+        finalFocus={finalFocus}
+        className="gap-0 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-lg"
+      >
         <SheetHeader className="sr-only">
           <SheetTitle>{title}</SheetTitle>
           <SheetDescription>{description}</SheetDescription>
