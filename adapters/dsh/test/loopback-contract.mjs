@@ -15,21 +15,69 @@ const cli = fileURLToPath(new URL('../../../scripts/serve.py', import.meta.url))
 const contract = fileURLToPath(new URL('../scripts/check-kernel-contract.mjs', import.meta.url));
 const smoke = fileURLToPath(new URL('../scripts/smoke-contract.mjs', import.meta.url));
 
-test('real loopback commits a task but reports unextracted recall as incomplete',
-  { timeout: 20_000 }, async (t) => {
-    const dir = mkdtempSync(path.join(tmpdir(), 'seekmemory-loopback-contract-'));
-    const child = spawn(python, [cli, '--data-dir', dir, '--port', '0', '--quiet'], {
-      stdio: 'ignore', windowsHide: true,
-    });
-    const exited = new Promise((resolve) => child.once('exit', resolve));
-    t.after(async () => { child.kill(); await exited; rmSync(dir, { recursive: true, force: true }); });
-    const runtimePath = path.join(dir, 'runtime.json');
+async function waitForEndpoint(read, status, { now = () => performance.now(), sleep = pause } = {}) {
+  const deadline = now() + 10_000;
+  while (now() < deadline) {
+    const failure = status();
+    if (failure) throw new Error(failure);
     let endpoint;
-    for (let attempt = 0; attempt < 150; attempt += 1) {
-      try { endpoint = JSON.parse(readFileSync(runtimePath, 'utf8')); break; }
-      catch { await pause(20); }
+    try {
+      endpoint = JSON.parse(read());
+    } catch (error) {
+      // Never echo malformed runtime.json contents or process output (credentials).
+      if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) {
+        throw new Error('Cannot read loopback discovery file');
+      }
+      await sleep(25);
+      continue;
     }
-    assert.equal(endpoint?.host_contract, 1, 'CLI must publish the endpoint');
+    if (endpoint?.host_contract !== 1) throw new Error('Unexpected loopback host_contract (expected 1)');
+    if (!Number.isInteger(endpoint.port) || endpoint.port <= 0 || endpoint.port > 65535) {
+      throw new Error('Invalid loopback endpoint port');
+    }
+    return;
+  }
+  throw new Error('Loopback endpoint not published within 10 seconds');
+}
+
+async function startKernel(t) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'seekmemory-loopback-contract-'));
+  const child = spawn(python, [cli, '--data-dir', dir, '--port', '0', '--quiet'], {
+    stdio: 'ignore', windowsHide: true,
+  });
+  let failure;
+  child.once('error', () => { failure = 'Loopback process could not start'; });
+  const closed = new Promise(resolve => child.once('close', (code, signal) => {
+    failure ||= 'Loopback exited before readiness (code=' + code + ', signal=' + signal + ')';
+    resolve();
+  }));
+  t.after(async () => {
+    child.kill();
+    const force = setTimeout(() => child.kill('SIGKILL'), 2000);
+    await closed;
+    clearTimeout(force);
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const runtimePath = path.join(dir, 'runtime.json');
+  await waitForEndpoint(() => readFileSync(runtimePath, 'utf8'), () => failure);
+  return runtimePath;
+}
+
+test('discovery tolerates slow startup and distinguishes exit, timeout and incompatible endpoints', async () => {
+  let elapsed = 0;
+  const clock = { now: () => elapsed, sleep: async ms => { elapsed += ms; } };
+  const running = () => null;
+  await waitForEndpoint(() => elapsed < 3500 ? '{' : '{"host_contract":1,"port":1234}', running, clock);
+  assert.ok(elapsed >= 3500);
+  await assert.rejects(waitForEndpoint(() => '', () => 'early exit code=7', clock), /early exit code=7/);
+  await assert.rejects(waitForEndpoint(() => '', running, clock), /not published/);
+  await assert.rejects(waitForEndpoint(() => '{"host_contract":2}', running, clock), /host_contract/);
+  await assert.rejects(waitForEndpoint(() => '{"host_contract":1}', running, clock), /port/);
+});
+
+test('real loopback commits a task but reports unextracted recall as incomplete',
+  { timeout: 35_000 }, async (t) => {
+    const runtimePath = await startKernel(t);
     const checked = spawnSync(process.execPath, [contract, '--runtime', runtimePath, '--subject', 'loopback:default'], {
       encoding: 'utf8', timeout: 10_000, windowsHide: true,
     });
@@ -45,20 +93,8 @@ test('real loopback commits a task but reports unextracted recall as incomplete'
 
 
 test('real DSH loopback runtime keeps legacy Source identity and disclosed context',
-  { timeout: 20_000 }, async (t) => {
-    const dir = mkdtempSync(path.join(tmpdir(), 'seekmemory-live-dsh-runtime-'));
-    const child = spawn(python, [cli, '--data-dir', dir, '--port', '0', '--quiet'], {
-      stdio: 'ignore', windowsHide: true,
-    });
-    const exited = new Promise((resolve) => child.once('exit', resolve));
-    t.after(async () => { child.kill(); await exited; rmSync(dir, { recursive: true, force: true }); });
-    const runtimePath = path.join(dir, 'runtime.json');
-    let endpoint;
-    for (let attempt = 0; attempt < 150; attempt += 1) {
-      try { endpoint = JSON.parse(readFileSync(runtimePath, 'utf8')); break; }
-      catch { await pause(20); }
-    }
-    assert.equal(endpoint?.host_contract, 1);
+  { timeout: 35_000 }, async (t) => {
+    const runtimePath = await startKernel(t);
     const { config } = normalize({ runtimePath, captureTimeoutMs: 2000, recallTimeoutMs: 2000 });
     const client = new KernelClient({ config });
     const bridge = new RuntimeBridge(client);
@@ -100,20 +136,8 @@ test('real DSH loopback runtime keeps legacy Source identity and disclosed conte
   });
 
 test('DSH does not report an oversized capture as saved and accepts the next message',
-  { timeout: 25_000 }, async (t) => {
-    const dir = mkdtempSync(path.join(tmpdir(), 'seekmemory-ingress-dsh-'));
-    const child = spawn(python, [cli, '--data-dir', dir, '--port', '0', '--quiet'], {
-      stdio: 'ignore', windowsHide: true,
-    });
-    const exited = new Promise((resolve) => child.once('exit', resolve));
-    t.after(async () => { child.kill(); await exited; rmSync(dir, { recursive: true, force: true }); });
-    const runtimePath = path.join(dir, 'runtime.json');
-    let endpoint;
-    for (let attempt = 0; attempt < 150; attempt += 1) {
-      try { endpoint = JSON.parse(readFileSync(runtimePath, 'utf8')); break; }
-      catch { await pause(20); }
-    }
-    assert.equal(endpoint?.host_contract, 1);
+  { timeout: 35_000 }, async (t) => {
+    const runtimePath = await startKernel(t);
     const { config } = normalize({ runtimePath, captureTimeoutMs: 8000, recallTimeoutMs: 8000 });
     const client = new KernelClient({ config });
     const denied = await client.capture({ subject_key: 'loopback:default', role: 'user',
