@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import {
   activity,
+  observeCaptures,
   gatewayGuidance,
   type GatewayActivity,
 } from "../src/features/connection/model.ts"
@@ -31,7 +32,7 @@ void test("a reachable gateway without traffic does not prove DSH is connected",
   assert.match(idle.detail, /发一条消息/)
   assert.doesNotMatch(idle.detail, /选 2/)
   const ok = gatewayGuidance(snapshot, false)
-  assert.match(ok.title, /最近一次请求成功/)
+  assert.match(ok.title, /尚未观察到消息捕获/)
   assert.doesNotMatch(ok.detail, /已命中|已保存/)
 })
 
@@ -82,7 +83,50 @@ void test("idle DSH setup hints never override activity or ledger errors", () =>
     )
     assert.match(
       gatewayGuidance({ ...data, dsh: row }, false).title,
-      /请求成功/
+      /尚未观察到消息捕获/
     )
   }
+})
+
+void test("background requests and host error reports do not verify capture", () => {
+  for (const fields of [
+    { recalls: 0, last_status: 204 },
+    { deliveries: 1 },
+    { host_errors: 1 },
+    { extractions: 1 },
+  ]) {
+    const parsed = activity.parse({ ...snapshot, dsh: { ...row, ...fields } })
+    assert.equal(parsed.dsh?.host_errors, fields.host_errors)
+    const result = gatewayGuidance(parsed, false)
+    assert.match(result.label, /待验证/)
+    assert.match(result.detail, /发一条消息/)
+  }
+  const captured = gatewayGuidance(
+    { ...snapshot, dsh: { ...row, captures: 2, host_errors: 1 } },
+    false
+  )
+  assert.doesNotMatch(captured.label, /待验证/)
+  assert.equal(captured.problem, false)
+  assert.doesNotMatch(captured.detail, /命中成功|已保存|已写入/)
+})
+
+void test("capture windows start fresh, preserve retries and reset on counter rollback", () => {
+  const sample = (captures: number, requests = captures + 1) => ({
+    ...snapshot,
+    dsh: { ...row, captures, requests },
+  })
+  const start = observeCaptures(null, sample(8))
+  const retry = observeCaptures(start, sample(8))
+  const updated = observeCaptures(retry, sample(10))
+  assert.equal(updated?.start, 8)
+  assert.equal(updated?.captures, 10)
+  assert.equal(observeCaptures(updated, sample(9))?.start, 9)
+  assert.equal(observeCaptures(updated, sample(10, 10))?.start, 10)
+  assert.equal(
+    observeCaptures(updated, { ...snapshot, ledgerInvalid: true }),
+    null
+  )
+  assert.equal(observeCaptures(null, sample(10))?.start, 10)
+  const idle = observeCaptures(null, { ...snapshot, dsh: null })
+  assert.equal(observeCaptures(idle, sample(1))?.start, 0)
 })

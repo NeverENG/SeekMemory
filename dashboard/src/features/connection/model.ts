@@ -14,6 +14,7 @@ export const activity = z.object({
     .object({
       requests: count,
       errors: count,
+      host_errors: count.optional(),
       captures: count,
       recalls: count,
       extractions: count,
@@ -26,6 +27,25 @@ export const activity = z.object({
 })
 
 export type GatewayActivity = z.infer<typeof activity>
+
+export type CaptureWindow = {
+  start: number
+  captures: number
+  requests: number
+}
+
+// Only snapshots fetched while the drawer is open belong to this observation.
+export function observeCaptures(
+  previous: CaptureWindow | null,
+  data: GatewayActivity
+): CaptureWindow | null {
+  if (data.ledgerInvalid) return null
+  const captures = data.dsh?.captures ?? 0
+  const requests = data.dsh?.requests ?? 0
+  const reset =
+    !previous || captures < previous.captures || requests < previous.requests
+  return { start: reset ? captures : previous.start, captures, requests }
+}
 
 function setupAdvice(setup: GatewayActivity["dshSetup"]) {
   switch (setup) {
@@ -91,12 +111,20 @@ export function gatewayGuidance(data: GatewayActivity | null, error: boolean) {
       problem: true,
     }
   }
+  if (!row.captures)
+    return {
+      label: "网关在线 · 待验证",
+      title: "已收到 DSH 请求，尚未观察到消息捕获",
+      detail:
+        "后台检查也会产生请求。请在 DeepSeek Harness 中发一条消息，观察捕获次数是否增加。若仍为零，请核对宿主是否已加载适配器。",
+      problem: false,
+    }
   return {
     label,
     title: "DSH 最近一次请求成功",
     problem: false,
     detail: data.pending
       ? "网关还有待抽取的消息。若数量持续不降，请检查宿主是否已启用自动抽取并配置模型。"
-      : "已收到宿主请求。下方可分别查看捕获、抽取提交、召回和交付次数。",
+      : "在宿主中发一条消息，观察本轮捕获请求是否增加。",
   }
 }

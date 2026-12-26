@@ -1,7 +1,12 @@
 import { useEffect, useState } from "react"
 import { Activity, ArrowUpRight, ChevronDown } from "lucide-react"
 import { Button, DetailDrawer } from "@/ui"
-import { gatewayGuidance, type GatewayActivity } from "./model"
+import {
+  gatewayGuidance,
+  observeCaptures,
+  type CaptureWindow,
+  type GatewayActivity,
+} from "./model"
 
 export function GatewayStatus({
   read,
@@ -11,6 +16,11 @@ export function GatewayStatus({
   const [data, setData] = useState<GatewayActivity | null>(null)
   const [error, setError] = useState(false)
   const [open, setOpen] = useState(false)
+  const [observation, setObservation] = useState<CaptureWindow | null>(null)
+  const changeOpen = (next: boolean) => {
+    setObservation(null)
+    setOpen(next)
+  }
   const [attempt, setAttempt] = useState(0)
   const [checking, setChecking] = useState(false)
 
@@ -22,11 +32,14 @@ export function GatewayStatus({
       try {
         const next = await read()
         if (active) {
+          if (open)
+            setObservation((previous) => observeCaptures(previous, next))
           setData(next)
           setError(false)
         }
       } catch {
         if (active) {
+          setObservation(null)
           setData(null)
           setError(true)
         }
@@ -53,7 +66,7 @@ export function GatewayStatus({
         size="sm"
         aria-expanded={open}
         aria-haspopup="dialog"
-        onClick={() => setOpen(!open)}
+        onClick={() => changeOpen(!open)}
       >
         <Activity className={problem ? "text-destructive" : "text-primary"} />
         {label}
@@ -61,7 +74,7 @@ export function GatewayStatus({
       </Button>
       <DetailDrawer
         open={open}
-        onOpenChange={setOpen}
+        onOpenChange={changeOpen}
         title="网关连接详情"
         description="本机网关队列和 DSH 活动"
       >
@@ -78,6 +91,13 @@ export function GatewayStatus({
             <p className="mt-2 text-sm leading-6 text-muted-foreground">
               {detail}
             </p>
+            {!problem && data && (
+              <p className="mt-3 border-t pt-3 text-sm font-medium tabular-nums">
+                {observation
+                  ? `本轮新增捕获请求 ${observation.captures - observation.start} 次`
+                  : "正在准备捕获计数…"}
+              </p>
+            )}
           </div>
           {!row &&
             !problem &&
@@ -125,6 +145,15 @@ export function GatewayStatus({
             >
               重新检查
             </Button>
+            {data && (
+              <a
+                className="console-link text-sm"
+                href="#/system?section=diagnose"
+                onClick={() => changeOpen(false)}
+              >
+                打开只读召回诊断 <ArrowUpRight size={15} aria-hidden="true" />
+              </a>
+            )}
           </div>
           {data && (
             <>
@@ -133,7 +162,7 @@ export function GatewayStatus({
                   待抽取: data.pending,
                   网关队列: data.depth + " / " + data.max,
                   请求: row?.requests,
-                  失败: row?.errors,
+                  "HTTP 失败": row?.errors,
                   捕获: row?.captures,
                   抽取提交: row?.extractions,
                   召回: row?.recalls,
@@ -147,16 +176,16 @@ export function GatewayStatus({
                   </div>
                 ))}
               </dl>
-              <p className="mt-4 text-xs text-muted-foreground">
-                请求统计从本次启动起累计，召回包含未命中请求。
+              {row && (
+                <p className="mt-4 text-xs leading-5 text-muted-foreground">
+                  {row.host_errors === undefined
+                    ? "宿主上报错误次数未知。"
+                    : `宿主上报错误 ${row.host_errors} 次，与 HTTP 失败分开统计。`}
+                </p>
+              )}
+              <p className="mt-2 text-xs leading-5 text-muted-foreground">
+                表中请求从网关启动起累计，召回包含未命中请求。本轮从打开详情或恢复连接后的首次读取开始。捕获可能包含助手回复和重试，不能据此确认某条消息已写入记忆。
               </p>
-              <a
-                className="console-link mt-4"
-                href="#/system?section=diagnose"
-                onClick={() => setOpen(false)}
-              >
-                打开只读召回诊断 <ArrowUpRight size={15} aria-hidden="true" />
-              </a>
             </>
           )}
         </section>

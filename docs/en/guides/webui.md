@@ -14,6 +14,8 @@ To connect a new profile, quit the host and run `python scripts/start_gateway.py
 
 A source link alone cannot confirm activity. Restart the corresponding host, send a message and check that the capture count increases. Once a request arrives, gateway details show actual activity and stop scanning profiles.
 
+Background requests also count as activity. The top bar keeps its pending label until the first capture. Open gateway details and wait for the capture counter to appear before sending a message. Manual checks keep the baseline. Closing the drawer, losing the connection or observing a counter rollback resets it. Captures may include other sessions, assistant replies and retries. They cannot confirm storage of a particular message. Host error reports and HTTP failures are counted separately.
+
 ## Reopen the local gateway
 
 After refreshing, disconnecting or letting a launch link expire, choose option 7 in the launcher menu. Alternatively, expand the terminal instructions on the recovery page, copy `python scripts/start_gateway.py --panel` and run it from the repository root. Include your original `--data-dir` argument for a custom directory. This keeps the DSH configuration and requires no administrator token.
