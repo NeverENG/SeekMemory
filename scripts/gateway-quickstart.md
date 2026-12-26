@@ -4,6 +4,8 @@
 
 将整个文件夹解压到长期保留的位置。需要 Python 3.10 以上版本，接入 DeepSeek Harness（DSH）还需 Node.js 22.16 以上版本。管理界面已预构建，无需 Git 或 pnpm。以下命令适用于 macOS 和 Linux。Windows 请将 `/bin/sh start-gateway.command` 替换为 `python scripts/start_gateway.py`。
 
+若提示 Dashboard 资源不完整，请核对 ZIP 校验和并重新完整解压。无需清空记忆库。
+
 1. macOS 双击 `start-gateway.command`，选 7 打开管理界面。也可在解压目录运行 `/bin/sh start-gateway.command --panel`。此操作保留宿主配置。
 2. 仅供个人使用。需要接入时，先打开一次 DSH 创建配置，随后退出宿主。运行 `/bin/sh start-gateway.command --launch`，只有一个配置时将备份并接入。多个配置时追加 `--connect-dsh 配置名`。重启宿主并发送消息，查看管理页顶部的捕获计数。自动抽取默认关闭。
 3. 前台运行时保留终端，按 Ctrl+C 停止。默认记忆库在 `~/.seekmemory/kernel`，请勿同时用其他进程写入。使用自定义目录时，每次都附上相同的 `--data-dir` 参数。
@@ -12,6 +14,8 @@
 ## English
 
 Extract the entire folder to a stable location. Use Python 3.10+ and, for DeepSeek Harness (DSH), Node.js 22.16+. The Dashboard is prebuilt. Git and pnpm are unnecessary. The commands below are for macOS and Linux. On Windows replace `/bin/sh start-gateway.command` with `python scripts/start_gateway.py`.
+
+If the launcher reports incomplete Dashboard assets, verify the ZIP checksum and extract the complete bundle again. Keep your memory directory intact.
 
 1. On macOS double-click `start-gateway.command` and choose 7, or run `/bin/sh start-gateway.command --panel` from this folder. This preserves host configuration.
 2. For single-user DSH integration, start DSH once to create a profile and then quit it. Run `/bin/sh start-gateway.command --launch`. A unique profile is backed up and connected automatically. For several profiles append `--connect-dsh PROFILE`. Restart DSH, send a message and check captures in the top bar. Automatic extraction defaults to off.

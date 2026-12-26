@@ -12,6 +12,8 @@ import tempfile
 import time
 from typing import BinaryIO
 
+from scripts.dashboard_assets import verify_assets
+
 ROOT = Path(__file__).resolve().parents[1]
 LABEL = "org.seekmemory.gateway"
 DSH = ROOT / "adapters/dsh"
@@ -233,12 +235,13 @@ def _complete(view: Path) -> bool:
             return False
         if not all(re.fullmatch(r"\./assets/[\w.-]+", ref) for ref in refs):
             return False
+        verify_assets(view, html, refs)
         for name in [*refs, "LICENSES.md", "ASSET-LICENSES.txt"]:
             path = view / name
             if not path.is_file() or not path.stat().st_size:
                 return False
         return True
-    except (OSError, UnicodeError):
+    except (OSError, ValueError):
         return False
 
 

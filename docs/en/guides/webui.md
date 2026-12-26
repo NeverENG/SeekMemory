@@ -15,6 +15,8 @@ The sidebar refresh button reads the console status again. Switching pages, open
 
 ## Build the local gateway bundle
 
+Before opening the Dashboard, the launcher checks the scripts, styles, fonts and images for this build. In a source checkout it attempts a rebuild when files are missing or damaged. If the launcher reports incomplete Dashboard assets, verify the ZIP checksum and extract the complete bundle again. Keep your memory directory intact.
+
 In a clean checkout run `pnpm --dir dashboard install --frozen-lockfile`, `pnpm --dir dashboard build` and `python3 scripts/package_gateway.py`. This builds `dist/seekmemory-gateway.zip` and its `.zip.sha256` checksum locally. The AstrBot plugin ZIP retains its separate build process.
 
 Extract the entire folder and read the bundled `README.md`. With Python 3.10 or later, run `/bin/sh start-gateway.command --panel` on macOS or Linux, or `python scripts/start_gateway.py --panel` on Windows from the extracted folder. No Git or pnpm installation is needed. DSH integration also needs Node.js 22.16 or later. Both the adapter and autostart reference the extracted path. Uninstall the integration and disable autostart from the original location before moving it.

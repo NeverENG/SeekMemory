@@ -1,4 +1,6 @@
 """Dashboard startup preflight with disposable sources and a fake pnpm boundary."""
+import base64
+import hashlib
 import os
 from pathlib import Path
 import subprocess
@@ -65,6 +67,39 @@ class DashboardBuild(unittest.TestCase):
         with patch.object(subprocess, "run", self.build):
             manager.ensure_dashboard()
         self.assertEqual(self.commands, ["install", "build"])
+
+    def indexed(self):
+        for name in ("secondary.js", "map.css", "font.woff2"):
+            (self.output / "assets" / name).write_bytes(b"test")
+        entries = [f"assets/{p.name} {hashlib.sha256(p.read_bytes()).hexdigest()}"
+                   for p in sorted((self.output / "assets").iterdir())]
+        encoded = base64.b64encode("\n".join(entries).encode()).decode()
+        index = self.output / "index.html"
+        index.write_text(f'<body data-seekmemory-assets="v1:{encoded}">' + index.read_text())
+        self.assertTrue(manager._complete(self.output))
+        return index
+
+    def test_missing_lazy_asset_rebuilds_without_removing_old_chunks(self):
+        self.indexed()
+        (self.output / "assets/secondary.js").unlink()
+        with patch.object(subprocess, "run", self.build):
+            manager.ensure_dashboard()
+        self.assertEqual(self.commands, ["build"])
+        self.assertTrue((self.output / "assets/old.js").exists())
+
+    def test_damaged_prebuilt_assets_rejected_before_launch(self):
+        index = self.indexed()
+        self.ui.rename(self.root / "elsewhere")
+        for name in ("secondary.js", "map.css", "font.woff2"):
+            path = self.output / "assets" / name
+            path.write_bytes(b"same")
+            with patch.object(subprocess, "run", side_effect=AssertionError), self.assertRaises(SystemExit):
+                manager.ensure_dashboard()
+            path.write_bytes(b"test")
+        valid = index.read_text()
+        for html in (valid+valid,valid.replace("v1:", "v2:"),valid.replace("v1:", "v1:!")):
+            index.write_text(html)
+            self.assertFalse(manager._complete(self.output))
 
     def test_missing_entry_chunk_is_repaired(self):
         (self.output / "assets/old.js").unlink()

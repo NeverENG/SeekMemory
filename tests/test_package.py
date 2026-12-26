@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import os
 import shutil
@@ -103,6 +104,23 @@ class PackageTests(unittest.TestCase):
                        check=True, cwd=self.root)
         (self.root / "adapters/dsh/src/local-only.js").touch()
         self.output.mkdir()
+
+    def test_both_packages_reject_missing_deferred_page(self):
+        self._prepare_gateway()
+        assets = self.view / "assets"
+        page = assets / "secondary.js"
+        page.write_bytes(b"page")
+        (assets / "app.js").write_text('import("./secondary.js")')
+        entries = [f"assets/{p.name} {hashlib.sha256(p.read_bytes()).hexdigest()}"
+                   for p in sorted(assets.iterdir())]
+        encoded = base64.b64encode("\n".join(entries).encode()).decode()
+        index = self.view / "index.html"
+        index.write_text(f'<body data-seekmemory-assets="v1:{encoded}">' + index.read_text())
+        package_gateway(self.root, self.output)
+        page.unlink()
+        for build in (package_plugin, package_gateway):
+            with self.assertRaisesRegex(ValueError, "Dashboard"):
+                build(self.root, self.output)
 
     def test_gateway_is_separate_reproducible_and_boots_without_checkout(self):
         self._prepare_gateway()
