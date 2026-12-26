@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { httpClient, consoleBaseUrl } from "./infrastructure/http-client"
+import {
+  GatewayStatusUnavailable,
+  httpClient,
+  consoleBaseUrl,
+} from "./infrastructure/http-client"
 import { exchangeTicket, gatewayReader } from "./infrastructure/gateway"
 import { ConnectionForm } from "./features/connection/connection-form"
 import {
@@ -27,6 +31,10 @@ export function StandaloneApp({ defaultUrl }: { defaultUrl: string }) {
     window.location.search === "?gateway=1" ? "refresh" : null
   )
   const [manualFrom, setManualFrom] = useState<RecoveryReason | null>(null)
+  const pending = useRef<{
+    read: () => Promise<void>
+    controller: AbortController
+  } | null>(null)
   const started = useRef(false)
   const connect = useCallback(
     async (url: string, token: string, integrated = false) => {
@@ -42,32 +50,47 @@ export function StandaloneApp({ defaultUrl }: { defaultUrl: string }) {
         signal: controller.signal,
         onUnauthorized,
       })
-      try {
-        const initialStatus = await client.status()
-        setManualFrom(null)
-        setNotice("")
-        setSession({
-          client,
-          initialStatus,
-          controller,
-          url: consoleBaseUrl(url).href,
-          ...(integrated
-            ? {
-                activity: gatewayReader(
-                  token,
-                  controller.signal,
-                  onUnauthorized
-                ),
-              }
-            : {}),
-        })
-      } catch (error) {
-        controller.abort()
-        throw error
+      async function read() {
+        try {
+          const initialStatus = await client.status()
+          if (controller.signal.aborted) return
+          setManualFrom(null)
+          setNotice("")
+          setSession({
+            client,
+            initialStatus,
+            controller,
+            url: consoleBaseUrl(url).href,
+            ...(integrated
+              ? {
+                  activity: gatewayReader(
+                    token,
+                    controller.signal,
+                    onUnauthorized
+                  ),
+                }
+              : {}),
+          })
+        } catch (error) {
+          if (
+            !controller.signal.aborted &&
+            integrated &&
+            error instanceof GatewayStatusUnavailable
+          ) {
+            pending.current = { read, controller }
+            setRecovery("unavailable")
+            return
+          }
+          controller.abort()
+          throw error
+        }
       }
+      await read()
     },
     []
   )
+  const failed = () =>
+    setRecovery((previous) => (previous === "expired" ? previous : "failed"))
   useEffect(() => {
     if (!opening || started.current) return
     started.current = true
@@ -82,11 +105,7 @@ export function StandaloneApp({ defaultUrl }: { defaultUrl: string }) {
       .then((token) =>
         connect(new URL("/api/", window.location.origin).href, token, true)
       )
-      .catch(() =>
-        setRecovery((previous) =>
-          previous === "expired" ? previous : "failed"
-        )
-      )
+      .catch(failed)
       .finally(() => setOpening(false))
   }, [opening, connect])
   const disconnect = () => {
@@ -105,10 +124,22 @@ export function StandaloneApp({ defaultUrl }: { defaultUrl: string }) {
     return (
       <GatewayRecovery
         reason={recovery}
+        onRetry={() => {
+          const attempt = pending.current
+          if (!attempt) return
+          pending.current = null
+          setOpening(true)
+          void attempt
+            .read()
+            .catch(failed)
+            .finally(() => setOpening(false))
+        }}
         onManual={() => {
+          pending.current?.controller.abort()
+          pending.current = null
           window.history.replaceState(null, "", window.location.pathname)
           setNotice("")
-          setManualFrom(recovery)
+          setManualFrom(recovery === "unavailable" ? "disconnected" : recovery)
           setRecovery(null)
         }}
       />

@@ -128,6 +128,53 @@ void test("console connection handles retries and displays only host-supported r
         )
       )
     }
+    const originalFetch = globalThis.fetch
+    const requests: string[] = []
+    const fixtureToken = "PRIVATE_SENTINEL".repeat(3)
+    const codes = [503, 504, 401, 503, 403]
+    try {
+      globalThis.fetch = async (url, init) => {
+        const path = new URL(
+          url instanceof Request ? url.url : url,
+          dom.location.href
+        ).pathname
+        requests.push(init?.method + " " + path)
+        if (path === "/api/launch")
+          return Response.json({ token: fixtureToken })
+        return new Response("PRIVATE_SENTINEL", {
+          status: codes.shift() ?? 500,
+        })
+      }
+      dom.history.replaceState(null, "", "/#launch=fixture")
+      await renderApp("busy")
+      assert.equal(dom.location.hash, "")
+      assert.equal(document.activeElement, node.querySelector("h1"))
+      const retry = button("重试读取状态")
+      await act(async () => {
+        retry.click()
+        retry.click()
+      })
+      assert.doesNotMatch(node.textContent ?? "", /PRIVATE_SENTINEL/)
+      await act(async () => button("重试读取状态").click())
+      assert.match(node.textContent ?? "", /会话已失效/)
+      assert.doesNotMatch(node.textContent ?? "", /重试读取状态/)
+      assert.deepEqual(requests, [
+        "POST /api/launch",
+        ...Array<string>(3).fill("GET /api/manage/status"),
+      ])
+      dom.history.replaceState(null, "", "/#launch=fixture2")
+      await renderApp("switch")
+      button("重试读取状态")
+      await act(async () => button("手动连接其他控制台").click())
+      await act(async () => button("返回网关启动指引").click())
+      assert.doesNotMatch(node.textContent ?? "", /重试读取状态/)
+      dom.history.replaceState(null, "", "/#launch=fixture3")
+      await renderApp("forbidden")
+      assert.doesNotMatch(node.textContent ?? "", /重试读取状态/)
+      assert.equal(dom.localStorage.length + dom.sessionStorage.length, 0)
+    } finally {
+      globalThis.fetch = originalFetch
+    }
     dom.history.replaceState(null, "", "/?gateway=1#/home")
     await renderApp("gateway")
     assert.equal(document.activeElement, node.querySelector("h1"))

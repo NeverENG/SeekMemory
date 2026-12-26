@@ -43,6 +43,8 @@ Automatic extraction defaults to off in the DSH adapter. One-click setup leaves 
 
 If the top bar shows “状态读取失败”, keep the page open. Open gateway details to wait for an automatic retry or select “重新检查”. A temporary read failure does not require refreshing or disconnecting. If failures persist, expand “多次失败后如何重新打开”, select the gateway operating system and copy the command. A new page will not inherit unsaved input. Expired sessions require a new sign-in.
 
+If the gateway accepts the launch link but the status request times out or the queue is full, keep the page open and select **重试读取状态** (Retry status). This only reads status. It never reuses the launch link or repeats a write.
+
 After refreshing, disconnecting or letting a launch link expire, choose option 7 in the launcher menu. Alternatively, expand the terminal instructions on the recovery page, select the gateway operating system, copy the command ending in `--panel` and run it from the extracted folder or repository root. Include your original `--data-dir` argument for a custom directory. This keeps the DSH configuration and requires no administrator token.
 
 Manual connection is for another running local service. Enter its API URL and administrator token. If you entered by mistake or the connection fails, select “返回网关启动指引” to clear the form and return to the gateway instructions. Refreshing the manual form opens the regular standalone entry.

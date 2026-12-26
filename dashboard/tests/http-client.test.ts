@@ -5,9 +5,46 @@ import { tmpdir } from "node:os"
 import { resolve } from "node:path"
 import { test } from "node:test"
 import {
+  GatewayStatusUnavailable,
   consoleBaseUrl,
   httpClient,
 } from "../src/infrastructure/http-client.ts"
+
+void test("only transient integrated status failures allow a launch retry", async (t) => {
+  const controller = new AbortController()
+  const client = (integrated: boolean) =>
+    httpClient("http://127.0.0.1/api/", "fixture", {
+      integrated,
+      signal: controller.signal,
+      onUnauthorized: () => assert.fail("unexpected expiration"),
+    })
+  const gateway = client(true)
+  let response: Response | null = null
+  t.mock.method(globalThis, "fetch", async () => {
+    if (!response) throw new TypeError("offline")
+    return response
+  })
+  await assert.rejects(gateway.status(), GatewayStatusUnavailable)
+  const terminal = (error: unknown) =>
+    error instanceof Error && !(error instanceof GatewayStatusUnavailable)
+  await assert.rejects(client(false).status(), terminal)
+  await assert.rejects(gateway.detail("fixture"), terminal)
+  response = new Response(
+    new ReadableStream({
+      start(stream) {
+        stream.error(new DOMException("timeout", "TimeoutError"))
+      },
+    })
+  )
+  await assert.rejects(gateway.status(), GatewayStatusUnavailable)
+  response = new Response("invalid")
+  await assert.rejects(gateway.status(), terminal)
+  response = Response.json({})
+  await assert.rejects(gateway.status(), terminal)
+  controller.abort()
+  response = null
+  await assert.rejects(gateway.status(), /连接已结束/)
+})
 
 void test("HTTP client uses the selected base URL, encoded queries and memory-only bearer headers", async () => {
   assert.equal(

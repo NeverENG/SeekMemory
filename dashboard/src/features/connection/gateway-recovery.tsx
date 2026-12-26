@@ -5,6 +5,8 @@ import { Button } from "@/ui"
 import { GatewayCommand } from "./gateway-command"
 
 const messages = {
+  unavailable:
+    "已通过本机网关验证。请稍后重试，无需刷新页面。若多次失败，可用下方方式重新打开。",
   refresh: "刷新后需要从启动器重新打开管理界面。",
   failed: "自动连接失败。启动链接只能使用一次，有效期为 45 秒。",
   expired: "本次管理会话已失效，请重新打开管理界面。",
@@ -16,8 +18,10 @@ export type RecoveryReason = keyof typeof messages
 export function GatewayRecovery({
   reason,
   onManual,
+  onRetry,
 }: {
   reason: RecoveryReason
+  onRetry: () => void
   onManual: () => void
 }) {
   const title = useRef<HTMLHeadingElement>(null)
@@ -34,7 +38,7 @@ export function GatewayRecovery({
             tabIndex={-1}
             className="mt-2 text-2xl font-semibold outline-none"
           >
-            重新打开管理界面
+            {reason === "unavailable" ? "网关状态暂不可用" : "重新打开管理界面"}
           </h1>
           <p
             role="status"
@@ -43,6 +47,11 @@ export function GatewayRecovery({
             {messages[reason]}
           </p>
         </div>
+        {reason === "unavailable" && (
+          <Button className="w-full" onClick={onRetry}>
+            重试读取状态
+          </Button>
+        )}
         <div className="rounded-xl border bg-muted/30 p-4">
           <h2 className="flex items-center gap-2 font-semibold">
             <Monitor className="size-4 text-primary" aria-hidden="true" />
