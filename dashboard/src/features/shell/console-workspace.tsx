@@ -59,8 +59,12 @@ export function ConsoleWorkspace({
   const readDetail = useCallback((id: string) => client.detail(id), [client])
   const read = useCallback(() => client.status(), [client])
   const status = useResource(read, initialStatus)
-  const [editor, setEditor] = useState<string | null>(null),
-    [generation, setGeneration] = useState(0)
+  const [selection, select] = useState<{
+    id: string
+    route: typeof route
+  } | null>(null)
+  const editor = selection?.route === route ? selection.id : null
+  const [generation, setGeneration] = useState(0)
   const [refreshState, setRefreshState] = useState<{
     route: typeof route
     client: ManagementClient
@@ -86,6 +90,10 @@ export function ConsoleWorkspace({
       manual.current = null
     }
   }, [route, client])
+  const setEditor = (id: string | null) => {
+    interrupt()
+    select(id === null ? null : { id, route })
+  }
   const refresh = async () => {
     if (manual.current || guard.current || editor || status.loading) return
     const request = Symbol()

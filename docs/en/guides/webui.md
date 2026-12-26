@@ -11,6 +11,8 @@ The standalone home page uses the status returned when you connect. It offers in
 
 The console loads additional page scripts when you open those pages. If a page fails to load, select “重试” or switch pages from the sidebar without disconnecting.
 
+The console loads the editor when you first open “编辑与审计”. If loading fails, retry in the drawer or press Esc to cancel. A late response will not reopen a cancelled editor.
+
 The sidebar refresh button reads the console status again. Switching pages, opening an editor or entering text while waiting discards the late refresh. If the read fails, the current page stays open and you can select “重试刷新”. Expired sessions still disconnect.
 
 ## Build the local gateway bundle
