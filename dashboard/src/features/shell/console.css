@@ -656,6 +656,10 @@
   .persona-stage {
     padding: 8px 0 44px;
   }
+  .persona-stage::before,
+  .persona-stage::after {
+    inset-inline: -20px;
+  }
   .event-terminal {
     height: 420px;
   }
