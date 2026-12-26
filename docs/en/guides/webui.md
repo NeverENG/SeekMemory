@@ -91,6 +91,8 @@ For development, run `pnpm --dir dashboard dev:standalone` and add `--allow-orig
 
 ## Recall diagnostics
 
+If the local gateway is busy, times out or loses connection, the page keeps all three inputs. Check the connection and select “重试只读诊断” to retry. A timed-out request may still be running. The page never retries automatically.
+
 Open read-only recall diagnostics from the gateway drawer. In fixed single-user DSH mode, use the actual `subjectKey` for both session and speaker. When both are empty, the DSH shortcut fills in `loopback:default` without submitting a request. This default previews a non-private session. The host’s private flag, recall count and character budget may change the result. Editing or clearing the form removes previous results and errors, including late responses.
 
 Enter the query, full session UMO, and actual speaker ID to preview the assembled block, candidates, and disclosure decisions. Diagnostics use the real recall path but do not call a model, write memory, or consume designated one-time delivery state. They preview memory context, not the full model answer; random exploration may change candidates between runs.

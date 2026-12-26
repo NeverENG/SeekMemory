@@ -1,3 +1,4 @@
+import { DiagnosticUnavailable } from "../features/control/model.ts"
 import { managementClient } from "./management-client.ts"
 
 export class GatewayStatusUnavailable extends Error {
@@ -42,6 +43,20 @@ export function httpClient(
       url.searchParams.set(key, value)
     const gatewayStatus =
       options.integrated && method === "GET" && endpoint === "manage/status"
+    const gatewayDiagnostic =
+      options.integrated && method === "POST" && endpoint === "manage/diagnose"
+    const timeout = AbortSignal.timeout(15000)
+    function checkTransport(error: unknown) {
+      if (options.signal.aborted) throw new Error("连接已结束")
+      if (gatewayStatus) throw new GatewayStatusUnavailable()
+      if (gatewayDiagnostic)
+        throw new DiagnosticUnavailable(
+          timeout.aborted ||
+            (error instanceof Error && error.name === "TimeoutError")
+            ? "timeout"
+            : "network"
+        )
+    }
     let response: Response
     try {
       response = await fetch(url, {
@@ -51,15 +66,14 @@ export function httpClient(
           ...(method === "POST" ? { "Content-Type": "application/json" } : {}),
         },
         ...(method === "POST" ? { body: JSON.stringify(body) } : {}),
-        signal: AbortSignal.any([options.signal, AbortSignal.timeout(15000)]),
+        signal: AbortSignal.any([options.signal, timeout]),
         credentials: "omit",
         cache: "no-store",
         redirect: "error",
         referrerPolicy: "no-referrer",
       })
-    } catch {
-      if (options.signal.aborted) throw new Error("连接已结束")
-      if (gatewayStatus) throw new GatewayStatusUnavailable()
+    } catch (error) {
+      checkTransport(error)
       throw new Error("无法连接 API，请检查服务地址及允许访问的页面来源。")
     }
     if (options.signal.aborted) throw new Error("连接已结束")
@@ -70,6 +84,10 @@ export function httpClient(
     if (!response.ok) {
       if (gatewayStatus && [503, 504].includes(response.status))
         throw new GatewayStatusUnavailable()
+      if (gatewayDiagnostic && response.status === 503)
+        throw new DiagnosticUnavailable("busy")
+      if (gatewayDiagnostic && response.status === 504)
+        throw new DiagnosticUnavailable("timeout")
       if (response.status === 409)
         throw new Error("内容已被修改，请重新加载并核对后再提交。")
       if (response.status === 400)
@@ -87,8 +105,7 @@ export function httpClient(
       return data
     } catch (error) {
       if (options.signal.aborted) throw new Error("连接已结束")
-      if (gatewayStatus && !(error instanceof SyntaxError))
-        throw new GatewayStatusUnavailable()
+      if (!(error instanceof SyntaxError)) checkTransport(error)
       throw new Error("API 返回了无效 JSON，请检查地址与服务版本。")
     }
   }

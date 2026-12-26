@@ -26,9 +26,11 @@ export function Diagnostics({ client }: { client: ManagementClient }) {
     result,
     disclosure,
     error,
+    retryable,
     busy,
     diagnose,
   } = useDiagnostics(client)
+  const action = retryable ? "重试只读诊断" : "运行只读诊断"
   return (
     <section className="mx-auto w-full max-w-5xl space-y-6 p-5 sm:p-8">
       <div className="workspace-intro">
@@ -104,8 +106,12 @@ export function Diagnostics({ client }: { client: ManagementClient }) {
           />
         </label>
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" disabled={busy || !valid}>
-            {busy ? "诊断中…" : "运行只读诊断"}
+          <Button
+            type="submit"
+            disabled={!valid}
+            aria-disabled={busy || !valid}
+          >
+            {busy ? "诊断中…" : action}
           </Button>
           <Button
             type="button"

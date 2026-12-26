@@ -1,5 +1,6 @@
 import { useRef, useState } from "react"
 import {
+  DiagnosticUnavailable,
   selectDisclosure,
   type Diagnostic,
   type ManagementClient,
@@ -10,7 +11,7 @@ const empty = { query: "", umo: "", speaker: "" }
 export function useDiagnostics(client: ManagementClient) {
   const [fields, setFields] = useState(empty)
   const [result, setResult] = useState<Diagnostic | null>(null)
-  const [error, setError] = useState("")
+  const [error, setError] = useState<Error | null>(null)
   const [busy, setBusy] = useState(false)
   const active = useRef<symbol | null>(null)
   const { query, umo, speaker } = fields
@@ -21,7 +22,7 @@ export function useDiagnostics(client: ManagementClient) {
     active.current = null
     setBusy(false)
     setResult(null)
-    setError("")
+    setError(null)
     setFields((previous) => ({ ...previous, ...change }))
   }
 
@@ -30,7 +31,7 @@ export function useDiagnostics(client: ManagementClient) {
     const request = Symbol()
     active.current = request
     setBusy(true)
-    setError("")
+    setError(null)
     setResult(null)
     try {
       const preview = await client.diagnose({
@@ -41,7 +42,7 @@ export function useDiagnostics(client: ManagementClient) {
       if (active.current === request) setResult(preview)
     } catch (failure) {
       if (active.current === request)
-        setError(failure instanceof Error ? failure.message : "诊断失败")
+        setError(failure instanceof Error ? failure : new Error("诊断失败"))
     } finally {
       if (active.current === request) {
         active.current = null
@@ -62,7 +63,8 @@ export function useDiagnostics(client: ManagementClient) {
     },
     valid,
     result,
-    error,
+    error: error?.message ?? "",
+    retryable: error instanceof DiagnosticUnavailable,
     busy,
     diagnose,
   }

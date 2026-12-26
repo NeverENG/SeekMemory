@@ -221,6 +221,18 @@ export type RuntimeStatus = z.infer<typeof statusSchema>
 export type OperationEvent = z.infer<typeof eventSchema>
 export type Diagnostic = z.infer<typeof diagnosticSchema>
 export type UpdateCommand = z.infer<typeof updateSchema>
+export class DiagnosticUnavailable extends Error {
+  constructor(reason: "busy" | "timeout" | "network") {
+    super(
+      {
+        busy: "网关繁忙，未接收本次诊断。请稍后重试。",
+        timeout: "诊断超时，网关可能仍在处理。请稍后重试。",
+        network: "未能收到诊断结果。请检查网关连接后重试。",
+      }[reason]
+    )
+  }
+}
+
 export type DiagnosticQuery = ApiRequest<"diagnose">
 
 export interface ManagementClient {

@@ -5,6 +5,7 @@ import { test } from "node:test"
 import { Window } from "happy-dom"
 import { act, createElement, useEffect, useState } from "react"
 import { createRoot } from "react-dom/client"
+import { DiagnosticUnavailable } from "../src/features/control/model.ts"
 import { useDiagnostics } from "../src/features/control/use-diagnostics.ts"
 import { useControl } from "../src/features/control/use-control.ts"
 import { useRecentRuns } from "../src/features/home/use-recent-runs.ts"
@@ -337,6 +338,43 @@ void test("a stale diagnostic failure cannot stop a newer request", async (t) =>
   await act(async () => second.resolve())
   assert.equal(h.vm.error, "failure 2")
   await act(async () => h.vm.setQuery("retry"))
+  assert.equal(h.vm.error, "")
+})
+
+void test("只读诊断失败保留输入，重试只发一次，编辑清除重试提示", async (t) => {
+  const input = { query: "demo", umo: "room", speaker: "a" }
+  let calls = 0
+  const h = await mountHook(
+    clientWith({
+      async diagnose(request) {
+        assert.deepEqual(request, input)
+        if (++calls !== 2) throw new DiagnosticUnavailable("busy")
+        return { block: "preview", info: {}, visible: [], excluded: [] }
+      },
+    }),
+    useDiagnostics
+  )
+  t.after(() => h.close())
+  await act(async () => {
+    h.vm.setUmo(input.umo)
+    h.vm.setSpeaker(input.speaker)
+    h.vm.setQuery(input.query)
+  })
+  await act(async () => h.vm.diagnose())
+  assert.equal(h.vm.retryable, true)
+  assert.equal(calls, 1)
+  await act(async () => {
+    void h.vm.diagnose()
+    void h.vm.diagnose()
+  })
+  assert.equal(calls, 2)
+  assert.equal(h.vm.result?.block, "preview")
+  assert.equal(h.vm.retryable, false)
+  await act(async () => h.vm.diagnose())
+  assert.equal(h.vm.result, null)
+  assert.equal(h.vm.retryable, true)
+  await act(async () => h.vm.setQuery("changed"))
+  assert.equal(h.vm.retryable, false)
   assert.equal(h.vm.error, "")
 })
 

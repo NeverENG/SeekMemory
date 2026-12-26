@@ -417,3 +417,56 @@ tracer.done(event, "error")
   }
   assert.ok(!stderr.includes(token))
 })
+
+void test("网关只读诊断区分繁忙、超时和终止，不自动重放或改变维护请求", async (t) => {
+  let calls = 0
+  let unauthorized = 0
+  const controller = new AbortController()
+  const client = (integrated: boolean) =>
+    httpClient("http://127.0.0.1/api/", "fixture", {
+      integrated,
+      signal: controller.signal,
+      onUnauthorized: () => {
+        unauthorized++
+      },
+    })
+  const gateway = client(true)
+  const input = { query: "fixture", umo: "test", speaker: "test" }
+  let status = 503
+  t.mock.method(globalThis, "fetch", async () => {
+    calls++
+    if (!status) throw new DOMException("PRIVATE_SENTINEL", "TimeoutError")
+    if (status === -1) throw new TypeError("PRIVATE_SENTINEL")
+    if (status === -2)
+      return new Response(
+        new ReadableStream({
+          start(stream) {
+            stream.error(new DOMException("PRIVATE_SENTINEL", "TimeoutError"))
+          },
+        })
+      )
+    return new Response("PRIVATE_SENTINEL", { status })
+  })
+  await assert.rejects(gateway.diagnose(input), /网关繁忙/)
+  assert.equal(calls, 1)
+  await assert.rejects(gateway.task("extract"), /未启用/)
+  await assert.rejects(client(false).diagnose(input), /未启用/)
+  status = 504
+  await assert.rejects(gateway.diagnose(input), /诊断超时/)
+  status = 0
+  await assert.rejects(gateway.diagnose(input), /诊断超时/)
+  status = -1
+  await assert.rejects(gateway.diagnose(input), /检查网关连接/)
+  status = -2
+  await assert.rejects(gateway.diagnose(input), /诊断超时/)
+  status = 200
+  await assert.rejects(gateway.diagnose(input), /无效 JSON/)
+  status = 400
+  await assert.rejects(gateway.diagnose(input), /参数无效/)
+  status = 401
+  await assert.rejects(gateway.diagnose(input), /令牌/)
+  assert.equal(unauthorized, 1)
+  controller.abort()
+  await assert.rejects(gateway.diagnose(input), /连接已结束/)
+  assert.equal(calls, 11)
+})
