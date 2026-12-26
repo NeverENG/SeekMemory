@@ -2,7 +2,15 @@
 
 ## 中文
 
-将整个文件夹解压到长期保留的位置。需要 Python 3.10 以上版本，接入 DeepSeek Harness（DSH）还需 Node.js 22.16 以上版本。管理界面已预构建，无需 Git 或 pnpm。以下命令适用于 macOS 和 Linux。Windows 请将 `/bin/sh start-gateway.command` 替换为 `python scripts/start_gateway.py`。
+解压前，将 `seekmemory-gateway.zip` 和可信构建方提供的 `seekmemory-gateway.zip.sha256` 放在同一目录。在该目录执行对应命令（本地打包后先执行 `cd dist`）。
+
+- macOS 运行 `shasum -a 256 -c seekmemory-gateway.zip.sha256`。
+- Linux 运行 `sha256sum -c seekmemory-gateway.zip.sha256`。
+- Windows PowerShell 运行 `Get-FileHash .\seekmemory-gateway.zip -Algorithm SHA256`，将 Hash 与校验文件第一列逐位比对，忽略大小写。
+
+校验只能确认文件与预期内容一致，不能证明发布者身份。来源不明、缺少可信校验值或校验失败时，请停止安装并重新获取。校验通过后完整解压，进入 `SeekMemory-Gateway` 目录。
+
+请长期保留解压目录。需要 Python 3.10 以上版本，接入 DeepSeek Harness（DSH）还需 Node.js 22.16 以上版本。管理界面已预构建，无需 Git 或 pnpm。以下命令适用于 macOS 和 Linux。Windows 请将 `/bin/sh start-gateway.command` 替换为 `python scripts/start_gateway.py`。
 
 若提示 Dashboard 资源不完整，请核对 ZIP 校验和并重新完整解压。无需清空记忆库。
 
@@ -17,14 +25,22 @@
 
 ## English
 
-Extract the entire folder to a stable location. Use Python 3.10+ and, for DeepSeek Harness (DSH), Node.js 22.16+. The Dashboard is prebuilt. Git and pnpm are unnecessary. The commands below are for macOS and Linux. On Windows replace `/bin/sh start-gateway.command` with `python scripts/start_gateway.py`.
+Before extracting, put `seekmemory-gateway.zip` and a trusted builder’s `seekmemory-gateway.zip.sha256` in the same directory. Run the appropriate command there (use `cd dist` first after a local build).
+
+- macOS: `shasum -a 256 -c seekmemory-gateway.zip.sha256`
+- Linux: `sha256sum -c seekmemory-gateway.zip.sha256`
+- Windows PowerShell: `Get-FileHash .\seekmemory-gateway.zip -Algorithm SHA256`. Compare the Hash value with the first field in the checksum file, ignoring case.
+
+A checksum verifies file integrity only. If the source is unknown, the trusted checksum is missing or verification fails, stop and obtain a fresh copy from a trusted source. After verification, extract the entire bundle and enter `SeekMemory-Gateway`.
+
+Keep this folder in a stable location. Use Python 3.10+ and, for DeepSeek Harness (DSH), Node.js 22.16+. The Dashboard is prebuilt. Git and pnpm are unnecessary. The commands below are for macOS and Linux. On Windows replace `/bin/sh start-gateway.command` with `python scripts/start_gateway.py`.
 
 If the launcher reports incomplete Dashboard assets, verify the ZIP checksum and extract the complete bundle again. Keep your memory directory intact.
 
 If the default browser fails to open or keeps waiting, leave the gateway terminal open. In another terminal in the same folder, run `/bin/sh start-gateway.command --status` or use `--watch` for live checks (Node.js 22.16+ required). Once the local browser is available, reopen with `--panel`. On Windows, use `python scripts/start_gateway.py` with the same flags. Always include the original `--data-dir` for a custom directory.
 
 1. On macOS double-click `start-gateway.command` and choose 7, or run `/bin/sh start-gateway.command --panel` from this folder. This preserves host configuration.
-2. For single-user DSH integration, start DSH once to create a profile and then quit it. Run `/bin/sh start-gateway.command --launch`. A unique profile is backed up and connected automatically. For several profiles append `--connect-dsh PROFILE`. Restart DSH, send a message and check captures in the top bar. Automatic extraction defaults to off.
+2. For single-user DSH integration, start DSH once to create a profile and then quit it. Run `/bin/sh start-gateway.command --launch`. A unique profile is backed up and connected automatically. For multiple profiles, run `/bin/sh start-gateway.command --status` first. Replace PROFILE in `/bin/sh start-gateway.command --launch --connect-dsh PROFILE` with the exact name of a disconnected profile. Restart DSH, send a message and check captures in the top bar. Automatic extraction defaults to off.
 3. Keep the terminal open. Press Ctrl+C to stop. Only one process should write to the default data directory `~/.seekmemory/kernel`. For a custom directory always pass the same `--data-dir`.
 4. Before moving, deleting or upgrading this folder, quit DSH and stop the foreground gateway. From the original folder run `/bin/sh start-gateway.command --uninstall PROFILE` to restore the adapter configuration and disable autostart. Memory and backups remain. If the profile changed, review backups before removing anything.
 

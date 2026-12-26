@@ -17,7 +17,15 @@ The sidebar refresh button reads the console status again. Switching pages, open
 
 Before opening the Dashboard, the launcher checks the scripts, styles, fonts and images for this build. In a source checkout it attempts a rebuild when files are missing or damaged. If the launcher reports incomplete Dashboard assets, verify the ZIP checksum and extract the complete bundle again. Keep your memory directory intact.
 
-In a clean checkout run `pnpm --dir dashboard install --frozen-lockfile`, `pnpm --dir dashboard build` and `python3 scripts/package_gateway.py`. This builds `dist/seekmemory-gateway.zip` and its `.zip.sha256` checksum locally. The AstrBot plugin ZIP retains its separate build process.
+In a clean checkout run `pnpm --dir dashboard install --frozen-lockfile`, `pnpm --dir dashboard build` and `python3 scripts/package_gateway.py`. This builds `dist/seekmemory-gateway.zip` and its `.zip.sha256` checksum locally. GitHub Releases currently distribute only the AstrBot plugin and its checksum. Build the standalone gateway from a Git checkout or obtain it from a trusted builder.
+
+Before extracting, put `seekmemory-gateway.zip` and a trusted builder’s `seekmemory-gateway.zip.sha256` in the same directory. Run the appropriate command there (use `cd dist` first after a local build).
+
+- macOS: `shasum -a 256 -c seekmemory-gateway.zip.sha256`
+- Linux: `sha256sum -c seekmemory-gateway.zip.sha256`
+- Windows PowerShell: `Get-FileHash .\seekmemory-gateway.zip -Algorithm SHA256`. Compare the Hash value with the first field in the checksum file, ignoring case.
+
+A checksum verifies file integrity only. If the source is unknown, the trusted checksum is missing or verification fails, stop and obtain a fresh copy from a trusted source. After verification, extract the entire bundle and enter `SeekMemory-Gateway`.
 
 Optionally pass `--tag vX.Y.Z` to the packaging command to check `metadata.yaml`. A mismatch leaves previous artifacts untouched.
 
