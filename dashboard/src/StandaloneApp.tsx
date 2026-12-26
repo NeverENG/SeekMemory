@@ -24,6 +24,7 @@ export function StandaloneApp({ defaultUrl }: { defaultUrl: string }) {
   const [recovery, setRecovery] = useState<RecoveryReason | null>(() =>
     window.location.search === "?gateway=1" ? "refresh" : null
   )
+  const [manualFrom, setManualFrom] = useState<RecoveryReason | null>(null)
   const started = useRef(false)
   const connect = useCallback(
     async (url: string, token: string, integrated = false) => {
@@ -41,6 +42,7 @@ export function StandaloneApp({ defaultUrl }: { defaultUrl: string }) {
       })
       try {
         await client.status()
+        setManualFrom(null)
         setNotice("")
         setSession({
           client,
@@ -103,6 +105,7 @@ export function StandaloneApp({ defaultUrl }: { defaultUrl: string }) {
         onManual={() => {
           window.history.replaceState(null, "", window.location.pathname)
           setNotice("")
+          setManualFrom(recovery)
           setRecovery(null)
         }}
       />
@@ -110,9 +113,23 @@ export function StandaloneApp({ defaultUrl }: { defaultUrl: string }) {
   if (!session)
     return (
       <ConnectionForm
-        defaultUrl={defaultUrl}
+        defaultUrl={manualFrom ? "" : defaultUrl}
         notice={notice}
         onConnect={connect}
+        onReturn={
+          manualFrom
+            ? () => {
+                window.history.replaceState(
+                  null,
+                  "",
+                  window.location.pathname + "?gateway=1"
+                )
+                setNotice("")
+                setRecovery(manualFrom)
+                setManualFrom(null)
+              }
+            : undefined
+        }
       />
     )
   return (

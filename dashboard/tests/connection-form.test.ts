@@ -102,6 +102,57 @@ void test("console connection handles retries and displays only host-supported r
     assert.equal(node.querySelector("button")?.disabled, false)
     assert.equal(dom.localStorage.length, 0)
     assert.equal(dom.sessionStorage.length, 0)
+    // Gateway recovery is an in-memory detour. A return must not submit
+    // the form, replay a launch ticket, or reintroduce the old URL fragment.
+    const { StandaloneApp } = z
+      .object({
+        StandaloneApp: z.custom<(props: { defaultUrl: string }) => ReactNode>(
+          (value) => typeof value === "function"
+        ),
+      })
+      .parse(await vite.ssrLoadModule("/src/StandaloneApp.tsx"))
+    const button = (text: string) => {
+      const found = Array.from(node.querySelectorAll("button")).find(
+        (b) => b.textContent === text
+      )
+      assert.ok(found, text)
+      return found
+    }
+    const renderApp = async (key: string) => {
+      await act(async () =>
+        root.render(
+          createElement(StandaloneApp, {
+            key,
+            defaultUrl: "http://127.0.0.1:8766/api/",
+          })
+        )
+      )
+    }
+    dom.history.replaceState(null, "", "/?gateway=1#/home")
+    await renderApp("gateway")
+    assert.equal(document.activeElement, node.querySelector("h1"))
+    await act(async () => button("手动连接其他控制台").click())
+    assert.equal(dom.location.search, "")
+    assert.equal(document.activeElement, node.querySelector("#console-api"))
+    assert.equal(
+      node.querySelector<HTMLInputElement>("#console-api")?.value,
+      ""
+    )
+    const back = button("返回网关启动指引")
+    assert.equal(back.type, "button")
+    await act(async () => back.click())
+    assert.equal(dom.location.search, "?gateway=1")
+    assert.equal(dom.location.hash, "")
+    assert.match(node.textContent ?? "", /刷新后需要/)
+    assert.equal(node.querySelector("#console-token"), null)
+    await act(async () => button("手动连接其他控制台").click())
+    await renderApp("refresh")
+    assert.doesNotMatch(node.textContent ?? "", /返回网关启动指引/)
+    assert.equal(
+      node.querySelector<HTMLInputElement>("#console-api")?.value,
+      "http://127.0.0.1:8766/api/"
+    )
+    assert.ok(node.querySelector("#console-token"))
     type RuntimeProps = {
       status: RuntimeStatus
       busy: boolean

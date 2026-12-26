@@ -6,6 +6,12 @@ Install the SeekMemory Release plugin and reload it in AstrBot. Open the managem
 
 The AstrBot entry requires the host's authenticated administrator context; the standalone entry uses a separate administrator token. The interface can read the complete memory catalog and original evidence, so use it only in a trusted admin session.
 
+## Reopen the local gateway
+
+After refreshing, disconnecting or letting a launch link expire, choose option 7 in the launcher menu. Alternatively, expand the terminal instructions on the recovery page, copy `python scripts/start_gateway.py --panel` and run it from the repository root. Include your original `--data-dir` argument for a custom directory. This keeps the DSH configuration and requires no administrator token.
+
+Manual connection is for another running local service. Enter its API URL and administrator token. If you entered by mistake or the connection fails, select “返回网关启动指引” to clear the form and return to the gateway instructions. Refreshing the manual form opens the regular standalone entry.
+
 ## Local standalone console
 
 From a source checkout with Python 3.10 or newer, build the page and start the service:

@@ -1,5 +1,8 @@
-import { Monitor, Terminal } from "lucide-react"
+import { useState, useRef, useEffect } from "react"
+import { Copy, Monitor, Terminal } from "lucide-react"
 import { Button } from "@/ui"
+
+const command = "python scripts/start_gateway.py --panel"
 
 const messages = {
   refresh: "刷新后需要从启动器重新打开管理界面。",
@@ -17,12 +20,35 @@ export function GatewayRecovery({
   reason: RecoveryReason
   onManual: () => void
 }) {
+  const title = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    title.current?.focus()
+  }, [])
+  const [copy, setCopy] = useState<"idle" | "pending" | "done" | "failed">(
+    "idle"
+  )
+  const copyCommand = async () => {
+    if (copy === "pending") return
+    setCopy("pending")
+    try {
+      await navigator.clipboard.writeText(command)
+      setCopy("done")
+    } catch {
+      setCopy("failed")
+    }
+  }
   return (
     <main className="flex min-h-dvh items-center justify-center bg-background p-5 text-foreground">
       <section className="surface-panel w-full max-w-md min-w-0 space-y-6 p-6 sm:p-9">
         <div>
           <p className="text-sm text-muted-foreground">SeekMemory · 本机网关</p>
-          <h1 className="mt-2 text-2xl font-semibold">重新打开管理界面</h1>
+          <h1
+            ref={title}
+            tabIndex={-1}
+            className="mt-2 text-2xl font-semibold outline-none"
+          >
+            重新打开管理界面
+          </h1>
           <p
             role="status"
             className="mt-3 text-sm leading-6 text-muted-foreground"
@@ -54,9 +80,28 @@ export function GatewayRecovery({
           <div className="mt-2 flex items-start gap-2 rounded-lg bg-muted p-3">
             <Terminal className="size-4 shrink-0" aria-hidden="true" />
             <code className="min-w-0 text-xs break-words select-all">
-              python scripts/start_gateway.py --panel
+              {command}
             </code>
           </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="mt-3"
+            aria-disabled={copy === "pending"}
+            onClick={() => void copyCommand()}
+          >
+            <Copy aria-hidden="true" />
+            复制启动命令
+          </Button>
+          <p
+            role="status"
+            className="mt-2 text-xs leading-5 text-muted-foreground"
+          >
+            {copy === "done" &&
+              "已复制。自定义目录请补上原来的 --data-dir 参数。"}
+            {copy === "failed" && "无法自动复制，请手动选择上方命令并复制。"}
+          </p>
         </details>
         <p className="text-xs leading-5 text-muted-foreground">
           两种方式都保留现有 DSH 配置，无需填写令牌。
