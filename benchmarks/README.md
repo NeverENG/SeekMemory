@@ -323,3 +323,16 @@ python -m benchmarks.long_horizon.run --check          # CI：硬失败时返回
 `dream_eval.py` 是同一冻结语料的执行与计数工具，`dream_tradeoff.py` 负责版本比较和较长的双语报告模板；两者各自承担连贯职责，本轮不为减少行数再拆报告模板。新的固定记忆回归不替代 Dream 质量门槛。
 
 同一 Dream 评测器对卫生前 `4e14e98` 和卫生后代码的结果一致，但两者均未达到全部既有 Dream 质量门槛：重要事实召回 15/23、自我印象覆盖为 0。报告的 `verdict.acceptable=false` 必须如实保留；本轮卫生不能据此宣称这些能力已达标，也不会降低门槛或改算法来换取通过。
+
+## 私聊产品回归
+
+在当前工作区运行同一份样本。将 `BASE` 指向解压后的旧版本根目录，每次在新进程中运行。
+
+```sh
+python -m benchmarks.correction_dialogue --repo "$BASE" > correction-before.json
+python -m benchmarks.correction_dialogue > correction-after.json
+python -m benchmarks.conversation --repo "$BASE" > conversation-before.json
+python -m benchmarks.conversation > conversation-after.json
+```
+
+对比每组的 `corpus_sha256` 和逐例 `rows`。纠错 24 例经过消息钩子、SQLite 和重新加载后的查询，含撤销及拒写。关系表达 16 例检查是否应提供语气指令。主动关心 16 例检查运行时派发、时机和抑制。旧版没有相应能力也可能通过负例。三组均使用合成输入，无真实模型、平台送达或真人体验评分。分层测试自动运行当前版本的 56 例。
