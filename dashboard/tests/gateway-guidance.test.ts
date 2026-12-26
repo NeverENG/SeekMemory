@@ -251,3 +251,24 @@ void test("本轮 HTTP 失败和宿主上报分开计数，后续成功不掩盖
   assert.equal(observeActivity(missing, sample(11, 8))?.newHostErrors, null)
   assert.equal(observeActivity(null, sample(11))?.newHostErrors, null)
 })
+
+void test("显示运行中网关版本，旧网关和异常版本仍能读取活动", () => {
+  const appVersion = "1.2.3-rc.1"
+  assert.equal(
+    activity.parse({ ...snapshot, appVersion }).appVersion,
+    appVersion
+  )
+  for (const value of [
+    undefined,
+    null,
+    "unknown",
+    1,
+    "v0.1",
+    "1.2.3\npath",
+    "1.2.3-" + "x".repeat(80),
+  ]) {
+    const parsed = activity.parse({ ...snapshot, appVersion: value })
+    assert.equal(parsed.appVersion, undefined)
+    assert.deepEqual(parsed.dsh, row)
+  }
+})

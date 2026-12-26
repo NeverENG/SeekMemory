@@ -125,6 +125,29 @@ class PackageTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Dashboard"):
                 build(self.root, self.output)
 
+    def test_gateway_version_and_optional_tag(self):
+        self._prepare_gateway()
+        (self.root / "metadata.yaml").write_text('version: "1.2.3-rc.1"\n', encoding="utf-8")
+        archive = package_gateway(self.root, self.output)
+        checksum = archive.with_suffix(".zip.sha256")
+        expected = archive.read_bytes(), checksum.read_bytes()
+        package_gateway(self.root, self.output, tag="v1.2.3-rc.1")
+        self.assertEqual((archive.read_bytes(), checksum.read_bytes()), expected)
+        with self.assertRaisesRegex(ValueError, "不匹配"):
+            package_gateway(self.root, self.output, tag="v1.2.3")
+        self.assertEqual((archive.read_bytes(), checksum.read_bytes()), expected)
+        with ZipFile(archive) as bundle:
+            bundle.extractall(self.output)
+        home = self.output / "empty"
+        home.mkdir()
+        cli = self.output / "SeekMemory-Gateway/scripts/start_gateway.py"
+        result = subprocess.run([sys.executable, "-IBS", str(cli), "--version"], cwd=home,
+                                env={**os.environ, "HOME": str(home), "USERPROFILE": str(home),
+                                     "DSH_HOME": str(home), "PATH": ""},
+                                capture_output=True, check=True, timeout=10)
+        self.assertIn(b"1.2.3-rc.1", result.stdout)
+        self.assertEqual(list(home.iterdir()), [])
+
     def test_gateway_is_separate_reproducible_and_boots_without_checkout(self):
         self._prepare_gateway()
         checksum = self.output / "SHA256SUMS"

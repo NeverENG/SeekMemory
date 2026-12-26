@@ -11,7 +11,7 @@ import time
 import webbrowser
 
 from scripts.console_http import console
-from scripts.gateway_manager import dsh_setup
+from scripts.gateway_manager import GATEWAY_VERSION, dsh_setup
 from _seekmemory_standalone.adapters.console.runtime import console_status
 from _seekmemory_standalone.webui.console_api import ConsoleApi
 from adapters.loopback.server import _publish_runtime, _remove_published
@@ -55,6 +55,7 @@ class SharedConsole:
             "pending": status.get("progress", {}).get("pending"),
             "depth": self.worker.depth(), "max": self.worker.max_queue,
             "ledgerInvalid": invalid,
+            **({"appVersion": GATEWAY_VERSION} if GATEWAY_VERSION else {}),
             "dsh": row,
             **({"dshSetup": dsh_setup()} if row is None and not invalid else {}),
         }

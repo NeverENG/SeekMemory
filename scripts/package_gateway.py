@@ -49,7 +49,7 @@ def check_dashboard(base: ZipFile) -> None:
         raise ValueError("Dashboard 含未引用资源，请在干净检出中运行 pnpm --dir dashboard build")
 
 
-def package_gateway(root: Path, output: Path) -> Path:
+def package_gateway(root: Path, output: Path, tag: str = "") -> Path:
     """Reuse the validated runtime in isolation so the plugin and its checksum remain unchanged."""
     root = root.resolve()
     tracked = set(subprocess.check_output(
@@ -64,7 +64,7 @@ def package_gateway(root: Path, output: Path) -> Path:
     archive = output / "seekmemory-gateway.zip"
     with TemporaryDirectory(dir=output) as temp:
         stage = Path(temp)
-        runtime = package_plugin(root, stage)
+        runtime = package_plugin(root, stage, tag)
         with ZipFile(runtime) as base, ZipFile(stage / archive.name, "w") as bundle:
             check_dashboard(base)
             files = set(base.namelist()) - {"main.py"}
@@ -85,5 +85,6 @@ def package_gateway(root: Path, output: Path) -> Path:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=Path("dist"))
+    parser.add_argument("--tag", default="", help="核对 metadata.yaml 版本，例如 v1.2.3-rc.1")
     args = parser.parse_args()
-    print(package_gateway(Path(__file__).resolve().parents[1], args.output))
+    print(package_gateway(Path(__file__).resolve().parents[1], args.output, args.tag))

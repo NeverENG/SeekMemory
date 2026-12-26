@@ -13,6 +13,8 @@
 3. 前台运行时保留终端，按 Ctrl+C 停止。默认记忆库在 `~/.seekmemory/kernel`，请勿同时用其他进程写入。使用自定义目录时，每次都附上相同的 `--data-dir` 参数。
 4. 删除、移动或升级目录前，退出宿主并停止前台网关。在原目录运行 `/bin/sh start-gateway.command --uninstall 配置名`，恢复适配器配置并关闭用户自启。记忆和备份会保留。若提示配置已变化，请先核对备份，勿直接删除目录。
 
+升级前，用 `/bin/sh start-gateway.command --version` 核对解压目录版本（Windows 用 `python scripts/start_gateway.py --version`）。网关详情显示当前进程启动时的版本，旧网关可能显示未知。打开新目录的管理页可能复用旧进程。相同版本号的构建请用各自的 ZIP 校验和区分。停机后保留旧包，并备份整个数据目录。回退前核对数据兼容性，不要直接用旧程序打开升级后的记忆库。
+
 ## English
 
 Extract the entire folder to a stable location. Use Python 3.10+ and, for DeepSeek Harness (DSH), Node.js 22.16+. The Dashboard is prebuilt. Git and pnpm are unnecessary. The commands below are for macOS and Linux. On Windows replace `/bin/sh start-gateway.command` with `python scripts/start_gateway.py`.
@@ -25,3 +27,5 @@ If the default browser fails to open or keeps waiting, leave the gateway termina
 2. For single-user DSH integration, start DSH once to create a profile and then quit it. Run `/bin/sh start-gateway.command --launch`. A unique profile is backed up and connected automatically. For several profiles append `--connect-dsh PROFILE`. Restart DSH, send a message and check captures in the top bar. Automatic extraction defaults to off.
 3. Keep the terminal open. Press Ctrl+C to stop. Only one process should write to the default data directory `~/.seekmemory/kernel`. For a custom directory always pass the same `--data-dir`.
 4. Before moving, deleting or upgrading this folder, quit DSH and stop the foreground gateway. From the original folder run `/bin/sh start-gateway.command --uninstall PROFILE` to restore the adapter configuration and disable autostart. Memory and backups remain. If the profile changed, review backups before removing anything.
+
+Before upgrading, run `/bin/sh start-gateway.command --version` (Windows: `python scripts/start_gateway.py --version`) to check the extracted folder. Gateway details show the version loaded at process startup, which may be unknown for older gateways. Opening the Dashboard from a new folder may reuse the old process. Compare ZIP checksums to distinguish builds sharing a version. After shutdown, keep the old package and back up the entire data directory. Check data compatibility before rollback. Avoid opening upgraded data directly with an older program.

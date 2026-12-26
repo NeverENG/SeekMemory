@@ -12,9 +12,14 @@ import tempfile
 import time
 from typing import BinaryIO
 
+from adapters.loopback.runtime import APP_VERSION
 from scripts.dashboard_assets import verify_assets
 
 ROOT = Path(__file__).resolve().parents[1]
+# Keep the version loaded by the running kernel even if files change on disk.
+GATEWAY_VERSION = APP_VERSION if (len(APP_VERSION) <= 64 and re.fullmatch(
+    r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?", APP_VERSION
+)) else None
 LABEL = "org.seekmemory.gateway"
 DSH = ROOT / "adapters/dsh"
 PROFILE_NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]*")

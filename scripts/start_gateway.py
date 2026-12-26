@@ -40,6 +40,8 @@ def _check_existing(runtime: Path) -> None:
 def main() -> int:
     """Launch with a stable data directory and optional DSH setup / 启动网关并可选接入 DSH。"""
     parser = argparse.ArgumentParser(description="SeekMemory 本机单用户网关")
+    parser.add_argument("--version", action="version", help="显示本目录版本并退出",
+                        version=f"SeekMemory Gateway (本目录) {manager.GATEWAY_VERSION or 'unknown'}")
     parser.add_argument("--data-dir", type=Path, default=Path.home() / ".seekmemory" / "kernel")
     parser.add_argument("--connect-dsh", nargs="?", const="", metavar="PROFILE", help="接入指定或唯一的 DSH 配置")
     modes = parser.add_mutually_exclusive_group()

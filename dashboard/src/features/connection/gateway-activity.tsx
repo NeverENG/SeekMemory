@@ -89,6 +89,11 @@ export function GatewayStatus({
       >
         <section className="p-6">
           <h2 className="text-xl font-semibold">本机网关 · DeepSeek Harness</h2>
+          {data && (
+            <p className="mt-1 text-xs leading-5 wrap-anywhere text-muted-foreground">
+              运行中网关版本 · {data.appVersion ?? "未知"}
+            </p>
+          )}
           <div className="my-4 rounded-xl border bg-muted/30 p-4" role="status">
             <h3
               className={

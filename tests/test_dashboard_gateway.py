@@ -12,6 +12,7 @@ import webbrowser
 from http.client import HTTPConnection
 from unittest.mock import patch
 
+from adapters.loopback.runtime import APP_VERSION
 from scripts.gateway_dashboard import launch_url, open_browser
 
 
@@ -85,6 +86,7 @@ class DashboardGatewayTest(unittest.TestCase):
                 profile.mkdir(parents=True)
                 (profile / "package.json").touch()
                 idle = call("/api/activity", token)
+                self.assertEqual(idle["appVersion"], APP_VERSION)
                 self.assertEqual(idle["dshSetup"], "single")
                 self.assertNotIn("private-sentinel", str(idle))
                 self.assertTrue(call("/api/manage/status", token)["ready"])

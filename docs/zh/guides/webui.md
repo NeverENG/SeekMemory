@@ -19,6 +19,10 @@ AstrBot 入口要求宿主提供已登录管理员请求上下文；独立入口
 
 在干净的源码检出中依次执行 `pnpm --dir dashboard install --frozen-lockfile`、`pnpm --dir dashboard build` 和 `python3 scripts/package_gateway.py`。输出为 `dist/seekmemory-gateway.zip` 和同名 `.zip.sha256` 校验文件。此命令只生成本地产物，AstrBot 插件 ZIP 仍由原流程单独构建。
 
+打包时可追加 `--tag vX.Y.Z` 核对 `metadata.yaml`，版本不符会停止打包并保留已有产物。
+
+升级前，用 `/bin/sh start-gateway.command --version` 核对解压目录版本（Windows 用 `python scripts/start_gateway.py --version`）。网关详情显示当前进程启动时的版本，旧网关可能显示未知。打开新目录的管理页可能复用旧进程。相同版本号的构建请用各自的 ZIP 校验和区分。停机后保留旧包，并备份整个数据目录。回退前核对数据兼容性，不要直接用旧程序打开升级后的记忆库。
+
 解压整个文件夹后阅读包内的 `README.md`。需要 Python 3.10 或更新版本。请在解压目录运行 `/bin/sh start-gateway.command --panel`（macOS、Linux）或 `python scripts/start_gateway.py --panel`（Windows），无需 Git 或 pnpm。接入 DSH 还需要 Node.js 22.16 或更新版本。适配器和用户自启会引用解压路径，移动目录前请先在原位置卸载接入并关闭自启。
 
 ## 首次验证 DSH 接入

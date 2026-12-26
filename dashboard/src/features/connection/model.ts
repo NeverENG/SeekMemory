@@ -6,6 +6,12 @@ export const activity = z.object({
   depth: count,
   max: count,
   ledgerInvalid: z.boolean(),
+  appVersion: z
+    .string()
+    .max(64)
+    .regex(/^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$/)
+    .optional()
+    .catch(undefined),
   dshSetup: z
     .enum(["none", "single", "multiple", "linked", "unknown"])
     .optional()

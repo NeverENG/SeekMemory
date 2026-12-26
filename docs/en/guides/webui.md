@@ -19,6 +19,10 @@ Before opening the Dashboard, the launcher checks the scripts, styles, fonts and
 
 In a clean checkout run `pnpm --dir dashboard install --frozen-lockfile`, `pnpm --dir dashboard build` and `python3 scripts/package_gateway.py`. This builds `dist/seekmemory-gateway.zip` and its `.zip.sha256` checksum locally. The AstrBot plugin ZIP retains its separate build process.
 
+Optionally pass `--tag vX.Y.Z` to the packaging command to check `metadata.yaml`. A mismatch leaves previous artifacts untouched.
+
+Before upgrading, run `/bin/sh start-gateway.command --version` (Windows: `python scripts/start_gateway.py --version`) to check the extracted folder. Gateway details show the version loaded at process startup, which may be unknown for older gateways. Opening the Dashboard from a new folder may reuse the old process. Compare ZIP checksums to distinguish builds sharing a version. After shutdown, keep the old package and back up the entire data directory. Check data compatibility before rollback. Avoid opening upgraded data directly with an older program.
+
 Extract the entire folder and read the bundled `README.md`. With Python 3.10 or later, run `/bin/sh start-gateway.command --panel` on macOS or Linux, or `python scripts/start_gateway.py --panel` on Windows from the extracted folder. No Git or pnpm installation is needed. DSH integration also needs Node.js 22.16 or later. Both the adapter and autostart reference the extracted path. Uninstall the integration and disable autostart from the original location before moving it.
 
 ## Verify DSH on first launch
