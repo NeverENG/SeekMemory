@@ -7,12 +7,14 @@ import {
   type RecoveryReason,
 } from "./features/connection/gateway-recovery"
 import { GatewayStatus } from "./features/connection/gateway-activity"
+import type { RuntimeStatus } from "./features/control/model"
 import { ConsoleWorkspace } from "./features/shell/console-workspace"
 import { Button } from "./ui"
 
 export function StandaloneApp({ defaultUrl }: { defaultUrl: string }) {
   const [session, setSession] = useState<{
     client: ReturnType<typeof httpClient>
+    initialStatus: RuntimeStatus
     controller: AbortController
     url: string
     activity?: ReturnType<typeof gatewayReader>
@@ -41,11 +43,12 @@ export function StandaloneApp({ defaultUrl }: { defaultUrl: string }) {
         onUnauthorized,
       })
       try {
-        await client.status()
+        const initialStatus = await client.status()
         setManualFrom(null)
         setNotice("")
         setSession({
           client,
+          initialStatus,
           controller,
           url: consoleBaseUrl(url).href,
           ...(integrated
@@ -146,7 +149,10 @@ export function StandaloneApp({ defaultUrl }: { defaultUrl: string }) {
           断开连接
         </Button>
       </div>
-      <ConsoleWorkspace client={session.client} />
+      <ConsoleWorkspace
+        client={session.client}
+        initialStatus={session.initialStatus}
+      />
     </div>
   )
 }

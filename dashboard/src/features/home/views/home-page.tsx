@@ -14,7 +14,22 @@ export function HomePage({
   status: RuntimeStatus | null
   loading: boolean
 }) {
-  const persona = status?.persona
+  const available = !loading && status?.ready
+  const persona = available ? status.persona : null
+  let description = "选择一个初始人格，开始积累记忆。"
+  let history = "第一次人格记录，会从这里开始。"
+  if (loading) {
+    description = "正在读取当前人格…"
+    history = "正在读取人格版本…"
+  } else if (!available) {
+    description = status
+      ? "记忆引擎尚未就绪，请稍后点击侧栏的刷新按钮。"
+      : "暂时无法读取当前人格，请重试连接。"
+    history = "暂时无法查看人格版本。"
+  } else if (persona) {
+    description = persona.text.trim() || persona.name || "当前人格暂无简介。"
+    history = "当前人格暂无版本记录。"
+  }
   const [hidden, setHidden] = useState(document.hidden)
   const feed = useRecentRuns(client, !hidden)
   useEffect(() => {
@@ -45,18 +60,18 @@ export function HomePage({
         />
         <div className="stage-copy">
           <h1>让记忆，慢慢成为自己。</h1>
-          <p className="line-clamp-3">
-            {loading
-              ? "正在读取当前人格…"
-              : persona?.text || "选择一个初始人格，开始积累记忆。"}
+          <p className="line-clamp-3" role="status">
+            {description}
           </p>
-          <a
-            className="console-hero-action"
-            href={persona ? "#/studio" : "#/store"}
-          >
-            {persona ? "打理当前人格" : "选择初始人格"}
-            <ArrowUpRight size={16} />
-          </a>
+          {available && (
+            <a
+              className="console-hero-action"
+              href={persona ? "#/studio" : "#/store"}
+            >
+              {persona ? "打理当前人格" : "选择初始人格"}
+              <ArrowUpRight size={16} />
+            </a>
+          )}
         </div>
       </section>
       <div className="console-home-grid">
@@ -172,9 +187,7 @@ export function HomePage({
               </a>
             ))}
             {!milestones.length && (
-              <p className="p-6 text-sm text-muted-foreground">
-                第一次人格记录，会从这里开始。
-              </p>
+              <p className="p-6 text-sm text-muted-foreground">{history}</p>
             )}
           </div>
         </section>

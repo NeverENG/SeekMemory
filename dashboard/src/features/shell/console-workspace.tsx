@@ -1,7 +1,7 @@
 import { ResourceState } from "./page-parts"
 import { useCallback, useLayoutEffect, useRef, useState } from "react"
 import { Button } from "@/ui"
-import type { ManagementClient } from "@/features/control/model"
+import type { ManagementClient, RuntimeStatus } from "@/features/control/model"
 import { ArtifactEditor } from "@/features/control/views/artifact-editor"
 import { ControlWorkspace } from "@/features/control/views/control-workspace"
 import { HomePage } from "@/features/home/views/home-page"
@@ -16,7 +16,13 @@ import { Sidebar } from "./sidebar"
 import "./console.css"
 import "./console-effects.css"
 
-export function ConsoleWorkspace({ client }: { client: ManagementClient }) {
+export function ConsoleWorkspace({
+  client,
+  initialStatus,
+}: {
+  client: ManagementClient
+  initialStatus?: RuntimeStatus
+}) {
   const guard = useRef<Guard | null>(null)
   const register = useCallback((block: Guard) => {
     guard.current = block
@@ -28,7 +34,7 @@ export function ConsoleWorkspace({ client }: { client: ManagementClient }) {
   const [collapsed, setCollapsed] = useState(false)
   const readDetail = useCallback((id: string) => client.detail(id), [client])
   const read = useCallback(() => client.status(), [client])
-  const status = useResource(read)
+  const status = useResource(read, initialStatus)
   const [editor, setEditor] = useState<string | null>(null),
     [generation, setGeneration] = useState(0)
   const [refreshState, setRefreshState] = useState<{

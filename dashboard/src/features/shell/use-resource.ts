@@ -1,11 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-export function useResource<T>(read: () => Promise<T>) {
+export function useResource<T>(read: () => Promise<T>, initial?: T) {
   const [state, setState] = useState<{
     owner: typeof read
     data: T | null
     loading: boolean
     error: string
-  }>({ owner: read, data: null, loading: true, error: "" })
+  }>({
+    owner: read,
+    data: initial ?? null,
+    loading: initial === undefined,
+    error: "",
+  })
+  // Only the initial reader owns the handshake, including StrictMode effect replay.
+  const seeded = useRef(initial === undefined ? null : read)
   const gate = useRef({ version: 0, pending: false })
   const reload = useCallback(() => {
     const current = ++gate.current.version
@@ -47,11 +54,17 @@ export function useResource<T>(read: () => Promise<T>) {
   }
   useEffect(() => {
     const current = gate.current
-    void reload()
+    if (seeded.current !== read) {
+      seeded.current = null
+      const version = current.version
+      void Promise.resolve().then(() => {
+        if (current.version === version) void reload()
+      })
+    }
     return () => {
       current.version++
     }
-  }, [reload])
+  }, [reload, read])
   if (state.owner !== read)
     return { data: null, loading: true, error: "", reload, refreshIf }
   return { ...state, reload, refreshIf }

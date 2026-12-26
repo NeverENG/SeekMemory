@@ -3,7 +3,7 @@ import { detailSchema } from "../src/features/control/model.ts"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { Window } from "happy-dom"
-import { act, createElement, useEffect } from "react"
+import { act, createElement, useEffect, StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { parseRoute, seedSchema } from "../src/features/shell/model.ts"
 import { filterGraph, layoutGraph } from "../src/features/memory-graph/model.ts"
@@ -99,8 +99,14 @@ void test("stale async results, unmount and hash back/forward do not leak old pa
   let vm: ReturnType<typeof useResource<string>> | undefined
   let route: ReturnType<typeof useRoute> | undefined
   const guard: { current: Guard | null } = { current: null }
-  function Probe({ read }: { read: () => Promise<string> }) {
-    const state = useResource(read),
+  function Probe({
+    read,
+    initial,
+  }: {
+    read: () => Promise<string>
+    initial?: string
+  }) {
+    const state = useResource(read, initial),
       page = useRoute(guard)
     useEffect(() => {
       vm = state
@@ -110,6 +116,28 @@ void test("stale async results, unmount and hash back/forward do not leak old pa
   }
   const root = createRoot(document.createElement("div"))
   try {
+    let calls = 0
+    const session = async () => "live-" + String(++calls)
+    const mountSession = async (read: () => Promise<string>) =>
+      act(async () =>
+        root.render(
+          createElement(
+            StrictMode,
+            null,
+            createElement(Probe, { read, initial: "handshake" })
+          )
+        )
+      )
+    await mountSession(session)
+    assert.equal(calls, 0)
+    assert.equal(vm?.data, "handshake")
+    assert.equal(vm?.loading, false)
+    await act(async () => vm?.reload())
+    assert.equal(vm?.data, "live-1")
+    await mountSession(fast)
+    assert.equal(vm?.data, "fresh")
+    await mountSession(session)
+    assert.equal(vm?.data, "live-2")
     await act(async () => root.render(createElement(Probe, { read: slow })))
     assert.equal(vm?.loading, true)
     await act(async () => root.render(createElement(Probe, { read: fast })))

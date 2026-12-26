@@ -171,6 +171,58 @@ void test("console connection handles retries and displays only host-supported r
         )
       )
     const status = await mockClient.status()
+    const { HomePage } = z
+      .object({
+        HomePage: z.custom<
+          (props: {
+            client: ManagementClient
+            status: RuntimeStatus | null
+            loading: boolean
+          }) => ReactNode
+        >((value) => typeof value === "function"),
+      })
+      .parse(await vite.ssrLoadModule("/src/features/home/views/home-page.tsx"))
+    const renderHome = async (
+      current: RuntimeStatus | null,
+      loading = false
+    ) => {
+      await act(async () =>
+        root.render(
+          createElement(HomePage, {
+            client: mockClient,
+            status: current,
+            loading,
+          })
+        )
+      )
+    }
+    await renderHome(null, true)
+    assert.match(node.textContent ?? "", /正在读取当前人格/)
+    assert.equal(node.querySelector(".console-hero-action"), null)
+    await renderHome(null)
+    assert.match(node.textContent ?? "", /重试连接/)
+    assert.doesNotMatch(node.textContent ?? "", /第一次人格记录|选择初始人格/)
+    await renderHome({ ...status, ready: false, persona: null })
+    assert.match(node.textContent ?? "", /尚未就绪/)
+    assert.equal(node.querySelector(".console-hero-action"), null)
+    await renderHome({ ...status, ready: true, persona: null })
+    assert.equal(
+      node.querySelector(".console-hero-action")?.textContent,
+      "选择初始人格"
+    )
+    assert.ok(status.persona)
+    await renderHome({
+      ...status,
+      persona: { ...status.persona, text: "", revisions: [] },
+    })
+    assert.equal(
+      node.querySelector(".console-hero-action")?.textContent,
+      "打理当前人格"
+    )
+    assert.doesNotMatch(
+      node.textContent ?? "",
+      /第一次人格记录|选择一个初始人格/
+    )
     await act(async () =>
       root.render(
         createElement(runtime.RuntimePanel, {
