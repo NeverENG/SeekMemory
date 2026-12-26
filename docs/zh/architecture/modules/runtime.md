@@ -8,7 +8,8 @@ app/runtime 定义不依赖 AstrBot 的会话状态、注意力决策和运行�
 
 - RuntimeInput 是从宿主事件裁剪出的输入；RunContext 是一项待执行任务的上下文。
 - SessionState 保存 wait、retry、quiet、proactive、unread/read-through、dispatch 尝试等会话运行状态。它不是 Source 或 Artifact。
-- `DefaultAttentionPolicy` 只给出“是否回复”：主人、私聊和直接提及回复；非主人被直接提及后，为该说话人保留 3 轮后续回复窗口；其余消息观察。它不包含群聊、关系、热度或额度算法。
+- `DefaultAttentionPolicy` 优先识别明确的中文话轮信号。要求不用回复时返回 `IGNORE`，私聊还会撤销未派发的普通等待，但保留失败重试。明确表示内容未发完时返回 `WAIT`，只有 `wait_seconds > 0` 才安排期限。群聊中点名助手后再发下一段，无需重复点名。
+- 当宿主标记 `scene=group`，非主人且未点名助手的消息若明确转向其他人、改为私聊或结束话题，返回 `IGNORE`。忽略仅关闭该发言者的追问窗口，不清除群内已有期限。其余消息仍按主人、私聊、直接提及和同一发言者追问（默认 3 轮）决定回复，普通环境消息仍为 `OBSERVE`。规则依赖有限的语言线索，无法可靠识别所有引用、昵称或语境。
 - TimingPolicy 是纯 wait/retry 截止时间策略。Scheduler 只读持久化状态并返回 due runs；RuntimeWorker 轮询、去重并分发，不拥有记忆规则。
 - MemoryContextPort 将运行时输入交给既有 RecallService；Runtime 本身不实现第二套记忆检索。
 - ActionPort 接收临时 ActionRequest（session_id、kind、text），返回 ActionResult（ok、reason）。MessageSender 的布尔发送接口保持兼容；ActionRecord 仍只保存无正文审计信息，执行结果不负责决定审计终态。
