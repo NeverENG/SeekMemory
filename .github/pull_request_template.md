@@ -10,7 +10,7 @@ Fixes # (issue)
 
 ## Compatibility, data and privacy / 兼容性、数据与隐私
 
-<!-- 说明持久化数据、schema、公开配置、Source 证据、披露和日志的影响；如涉及数据或配置兼容，由用户决定方案；适用时更新中英 changelog。 / Describe impacts to persisted data, schema, public configuration, Source evidence, disclosure and logging; let the user choose a compatibility strategy when data or configuration is affected; update both changelogs when applicable. -->
+<!-- 说明持久化数据、schema、公开配置、Source 证据、披露和日志的影响；如涉及数据或配置兼容，由用户决定方案；用户可见变化新增 changelog.d/<topic>.md 双语片段。 / Describe impacts to persisted data, schema, public configuration, Source evidence, disclosure and logging; let the user choose a compatibility strategy when data or configuration is affected; add a bilingual changelog.d/<topic>.md fragment for user-visible changes. -->
 
 ## Risk and rollback / 风险与回滚
 

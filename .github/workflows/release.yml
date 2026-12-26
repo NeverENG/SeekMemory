@@ -23,6 +23,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.10"
+      - name: Validate bilingual changelog fragments
+        env:
+          RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
+        run: python scripts/changelog.py --tag "$RELEASE_TAG"
       - uses: pnpm/action-setup@v4
         with:
           version: "10.13.1"

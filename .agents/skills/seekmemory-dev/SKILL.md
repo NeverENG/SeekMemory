@@ -14,7 +14,7 @@ This is the repository's single operating guide; there is no root `AGENTS.md`. T
 3. For behavior changes, describe scenarios before writing tests or implementation. Test caller-observable behavior and fake external systems at their boundaries.
 4. Choose local validation by risk and necessity. Record exact commands, results and skipped checks. CI runs the full required suite for every PR; risk-based local checks do not replace CI.
 5. If persisted data, schema or public configuration may be affected, stop before implementation. Explain the current format, impact and viable compatibility, migration or breaking/reset options; wait for the Lead to choose.
-6. Keep contracts and user-facing records aligned: update the appropriate technical docs, add equivalent Simplified Chinese and English changelog notes when applicable, and record risks and rollback for P0/P1 work.
+6. Keep contracts and user-facing records aligned: update the appropriate technical docs, add a separate bilingual `changelog.d/<topic>.md` fragment for user-visible changes (root `CHANGELOG.md` is release-only), and record risks and rollback for P0/P1 work.
 7. Report what changed, what was verified, compatibility impact and the current branch/worktree state. Never claim evidence that was not collected.
 
 ## Repository invariants
