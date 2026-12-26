@@ -141,12 +141,12 @@ class PrivacyStrategyRuntimeTest(unittest.TestCase):
 
     def test_broken_prior_cannot_leak_through_fallback(self) -> None:
         service = self.service(BrokenPriorPolicy())
-        text, info = service.query("我的名字", self.owner, True, "u1")
+        text, info = service.query("我的基础信息", self.owner, True, "u1")
         adapter = SeekMemoryContextAdapter(lambda request: MemoryContext(
             *service.query(request.query, request.session_id, request.private, request.speaker_id)
         ))
         runtime = AgentRuntime(InMemoryStateStore(), memory_context=adapter).build_context(
-            RuntimeInput(self.owner, "我的名字", speaker_id="u1", private=True))
+            RuntimeInput(self.owner, "我的基础信息", speaker_id="u1", private=True))
         self.assertEqual(info["fallback"], "recent_profile")
         self.assertNotIn(self.text, text)
         self.assertNotIn(self.text, runtime.text)
@@ -164,12 +164,12 @@ class PrivacyStrategyRuntimeTest(unittest.TestCase):
                                  source_ids=self.art.header.lineage.sources)
         self.cache.put(art)
         service = self.service(WithholdPolicy())
-        direct, info = service.query("你好", self.owner, True, "u1")
+        direct, info = service.query("你对我的印象如何", self.owner, True, "u1")
         adapter = SeekMemoryContextAdapter(lambda request: MemoryContext(
             *service.query(request.query, request.session_id, request.private, request.speaker_id)
         ))
         runtime = AgentRuntime(InMemoryStateStore(), memory_context=adapter).build_context(
-            RuntimeInput(self.owner, "你好", speaker_id="u1", private=True))
+            RuntimeInput(self.owner, "你对我的印象如何", speaker_id="u1", private=True))
         self.assertNotIn(pinned_text, direct)
         self.assertNotIn(pinned_text, runtime.text)
         self.assertEqual(info["disclosure"][art.header.id], "silence")

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from .contracts import AttentionDecision, RunDecision, RuntimeInput, SessionState, WakeAction
+from .contracts import AttentionDecision, AttentionLevel, RunDecision, RuntimeInput, SessionState, WakeAction
 
 MAX_FOLLOWUP_SPEAKERS = 64
 
@@ -55,6 +55,10 @@ def apply_attention(state: SessionState, policy_decision: AttentionDecision,
         state.ignored_streak = 0
     elif decision.action is WakeAction.IGNORE:
         state.ignored_streak += 1
+        # Only a private opt-out can disarm an ordinary wait. Retry deadlines are independent.
+        if (decision.reason == "no_reply_requested" and decision.attention is AttentionLevel.PRIVATE
+                and not state.next_retry_at):
+            state.wait_until = 0.0
     if wait_seconds > 0 and decision.action in (
         WakeAction.OBSERVE,
         WakeAction.WAIT,

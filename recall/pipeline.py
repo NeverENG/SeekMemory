@@ -22,9 +22,9 @@ try:  # Plugin namespace / 插件命名空间。
     from ..recall.designated import deliverable, mark_given, current_heads
     from ..recall.drift import best_of as drift_best
     from ..recall.drift import should_drift
-    from ..recall.gate import pinned
+    from ..recall.gate import rank_pins
     from ..recall.history import trajectory
-    from ..recall.intent import intent_of, is_profile_recall, is_topic_recall
+    from ..recall.intent import asks_self_impression, intent_of, is_profile_recall, is_topic_recall
     from ..recall.retriever import GraphRetriever, HybridRetriever
     from ..recall.scope import visible
     from ..recall.temporal import filter_valid, in_window, query_window
@@ -45,9 +45,9 @@ except ImportError:  # Top-level package / 顶层包。
     from recall.designated import deliverable, mark_given, current_heads
     from recall.drift import best_of as drift_best
     from recall.drift import should_drift
-    from recall.gate import pinned
+    from recall.gate import rank_pins
     from recall.history import trajectory
-    from recall.intent import intent_of, is_profile_recall, is_topic_recall
+    from recall.intent import asks_self_impression, intent_of, is_profile_recall, is_topic_recall
     from recall.retriever import GraphRetriever, HybridRetriever
     from recall.scope import visible
     from recall.temporal import filter_valid, in_window, query_window
@@ -58,7 +58,9 @@ except ImportError:  # Top-level package / 顶层包。
 Conf = Callable[[str, Any], Any]
 
 
-from .selection import _conf_bool, subject_of, recent_context
+from .selection import (
+    _conf_bool, is_specific_profile, profile_filter, profile_subjects, recent_context, subject_of,
+)
 from .source_fallback import supplement
 from .disclosure import disclose
 from .context_recording import record_context
@@ -98,12 +100,20 @@ def query_block(
                      and _conf_bool(conf, "owner_private_full_enabled", False))
     scene = RecallScene(umo, speaker_id, str(owner_umo or ""), present,
                         owner_private=owner_private)
-    pinned_arts = visible(pinned(cache, subject), umo, owner_umo, lookup)
+    impression_query = asks_self_impression(text)
+    subjects = profile_subjects(speaker_id, str(owner_umo or ""))
+    matches_profile = profile_filter(text, speaker_id, str(owner_umo or ""))
+
+    def accepts(art: Any) -> bool:
+        if impression_query and art.header.family == "memory":
+            return art.header.subject_id in subjects
+        return matches_profile(art)
+
     pool = [
         art
         for art in visible(current_heads(cache.active(), artifacts), umo, owner_umo, lookup)
         if art.header.family != "relationship"
-        and deliverable(art, text, private)
+        and deliverable(art, text, private) and accepts(art)
     ]
     pool = filter_valid(pool)
     window = query_window(text)
@@ -112,6 +122,7 @@ def query_block(
             art for art in pool
             if art.header.family != "memory" or in_window(art, window)
         ]
+    pinned_arts = rank_pins(pool, subject, impressions_enabled=impression_query)
     source_enabled = _conf_bool(conf, "source_recall_enabled", True)
     if not pool and not pinned_arts and not source_enabled:
         return "", {
@@ -172,7 +183,7 @@ def query_block(
     fallback = ""
     if not picked:
         fallback_subject = owner_id if subject == "owner" else subject
-        if is_profile_recall(text):
+        if is_profile_recall(text) or is_specific_profile(text):
             picked = recent_context(pool, fallback_subject, profile=True)
             fallback = "recent_profile" if picked else ""
         elif is_topic_recall(text):
@@ -199,7 +210,7 @@ def query_block(
     source_info = supplement(
         picked, mode=mode, text=text, sources=sources, artifacts=artifacts, conf=conf,
         umo=umo, owner_umo=owner_umo, speaker=speaker, private=private,
-        lookup=lookup, window=window, log=log,
+        lookup=lookup, window=window, log=log, accepts=accepts,
     ) if source_enabled else None
 
     tree_info = None

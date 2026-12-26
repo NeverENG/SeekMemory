@@ -256,12 +256,16 @@ class AstrBotHooks:
     async def capture_reply(self, event: AstrMessageEvent, response) -> None:
         """Record a successful assistant response and correlate its pending send attempt / 记录成功助手响应，并关联其待发送尝试。"""
         try:
-            if self._may_observe(event):
+            if not self._may_observe(event) or not AstrBotRuntimeAdapter.matches_input(event):
+                return
+            try:
                 self._bindings.run_tracer.response(
                     event,
                     "error" if getattr(response, "role", "") == "err" else "ok",
                 )
-            if not self._may_observe(event) or self._bindings.store is None:
+            except Exception:  # Trace failure must not suppress reply capture.
+                pass
+            if self._bindings.store is None:
                 return
             if str(getattr(response, "role", "assistant")) == "err":
                 return
@@ -290,25 +294,30 @@ class AstrBotHooks:
 
     async def record_delivery(self, event) -> None:
         """Acknowledge only confirmed host delivery and delegate runtime writeback / 仅确认宿主已证实交付，并委托运行时写回。"""
-        if self._may_observe(event):
+        if not self._may_observe(event) or AstrBotRuntimeAdapter.episode_recorded(event):
+            return
+        binding = None
+        if AstrBotRuntimeAdapter.assistant_source_id(event):
+            binding = AstrBotRuntimeAdapter.delivery(event, self._bindings.run_tracer.run_id(event))
+            if binding is None:
+                return
+        try:
             self._bindings.run_tracer.delivered(event)
-        if not self._may_observe(event) or self._bindings.store is None:
+        except Exception:  # Diagnostics must not suppress a confirmed host delivery.
+            pass
+        if binding is None or self._bindings.store is None:
             return
-        assistant_source_id = AstrBotRuntimeAdapter.assistant_source_id(event)
-        if not assistant_source_id:
-            return
-        if AstrBotRuntimeAdapter.episode_recorded(event):
-            return
+        reply = binding.reply
         self._bindings.services.runtime.record_delivery(
-            run_id=self._bindings.run_tracer.run_id(event),
-            session_id=str(getattr(event, "unified_msg_origin", "") or ""),
+            run_id=reply.run_id,
+            session_id=reply.session_id,
             decision=AstrBotRuntimeAdapter.runtime_action(event),
             reason=AstrBotRuntimeAdapter.runtime_reason(event),
-            response_chars=AstrBotRuntimeAdapter.reply_chars(event),
+            response_chars=reply.response_chars,
             tool_calls=AstrBotRuntimeAdapter.tool_calls(event),
-            user_source_id=AstrBotRuntimeAdapter.user_source_id(event),
-            assistant_source_id=assistant_source_id,
-            read_through_seq=AstrBotRuntimeAdapter.read_through_seq(event),
+            user_source_id=binding.user_source_id,
+            assistant_source_id=reply.assistant_source_id,
+            read_through_seq=binding.read_through_seq,
         )
         self._finish_send_action(event, ActionStatus.SUCCEEDED)
         AstrBotRuntimeAdapter.mark_episode_recorded(event)

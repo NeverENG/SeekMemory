@@ -125,7 +125,7 @@ class SubjectIdentityIntegrationTest(unittest.TestCase):
     def test_normalized_impression_still_obeys_cross_session_pinned_disclosure(self) -> None:
         art = self.extract(level="impression")
         recall = self.reopen()
-        block, info = recall.query("hello", "test:GroupMessage:g2", False, "u1")
+        block, info = recall.query("你对我的印象如何", "test:GroupMessage:g2", False, "u1")
         self.assertIn(art.header.id, info["pinned_ids"])
         self.assertNotIn("茉莉花茶", block)
         self.assertNotEqual(info["disclosure"].get(art.header.id), "full")

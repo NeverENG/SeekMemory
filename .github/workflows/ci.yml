@@ -24,6 +24,8 @@ jobs:
         run: python scripts/run_tests.py --layer all
       - name: Benchmark
         run: python benchmarks/run.py
+      - name: 人物印象与错主体召回回归
+        run: python -m benchmarks.impression_recall
       - name: 规模基准
         run: SCALE_USERS=8 SCALE_DAYS=30 SCALE_MSGS=40 python benchmarks/scale.py
       - name: BM25 旧集不退化与冻结验收

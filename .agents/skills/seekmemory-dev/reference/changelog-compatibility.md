@@ -2,8 +2,8 @@
 
 ## Changelog
 
-- Add new release notes to the root `CHANGELOG.md` in Simplified Chinese and English with equivalent meaning.
-- Put unreleased work under `Unreleased`; do not rewrite published history unless the Lead asks.
+- For user-visible behavior or compatibility changes, add a separate [bilingual fragment](../../../../changelog.d/README.md) in `changelog.d/<topic>.md`. Skip fragments for internal-only changes.
+- Preview using `python scripts/changelog.py --preview`. Only the Lead updates the root `CHANGELOG.md` during [release preparation](../../../../CONTRIBUTING.md#release-packaging). Preserve published history.
 - Describe user-visible behavior and compatibility impact. Keep the two language sections aligned in meaning; literal translation is not required.
 
 ## Persisted data and public configuration

@@ -4,6 +4,10 @@
 
 所有改动都在非 `main` 分支完成。CI 对每个 PR 执行完整必需检查；开发者本地按改动风险选择足够的验证，并记录命令和结果。P0/P1 工作通过 GitHub Issue 和 PR 跟踪；长期有效的技术事实和决策写入对应的 `docs/` 文档，不复制 issue/PR 工作记录。生产改动和发布由 Lead 负责。
 
+## 变更记录
+
+日常合入无需修改根目录的 `CHANGELOG.md`。用户可见变化和兼容性调整各自添加[双语片段](changelog.d/README.md)，纯测试、内部重构或内部文档可省略。运行 `python scripts/changelog.py --preview` 只读预览，CI 检查格式。
+
 <a id="release-packaging"></a>
 
 ## 发布打包
@@ -12,7 +16,7 @@
 
 正式发布只能由 Lead 执行。评审合并后的发布步骤：
 
-1. 在短期分支 `release/X.Y.Z` 更新 `metadata.yaml` 和 `CHANGELOG.md`，评审并合并后再打标签。
+1. 在短期分支 `release/X.Y.Z` 更新 `metadata.yaml`，预览并核对双语条目后执行 `python scripts/changelog.py --release X.Y.Z`（版本与元数据一致，不带 v）。脚本将原 Unreleased 条目与片段写入同一版本并移除已收录的片段。一起提交元数据、日志和片段删除，评审合并后再打标签。标签构建检查无待发布条目且最新日志版本匹配。
 2. 在已评审的提交上推送 `vX.Y.Z` 标签。标签必须与 metadata 版本完全一致，支持 `1.2.3-rc.1` 等预发布版本。
 3. CI 按锁文件安装前端依赖，执行严格前端检查和 Python 测试，构建生产资源，按运行文件白名单打包。
 4. 独立任务使用已有标签发布 `astrbot_plugin_seekmemory.zip` 和 `SHA256SUMS`。预发布标签对应预发布版本；已有 Release 不会被覆盖，重复发布会失败，需检查原因。
