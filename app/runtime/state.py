@@ -13,6 +13,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from .contracts import SessionState
+from .followups import valid_queue
 from .port.capabilities import StateRepository
 
 
@@ -28,6 +29,8 @@ def session_state_from_payload(
         for name in SessionState.__dataclass_fields__
         if name in raw and raw[name] is not None
     }
+    if not valid_queue(data.get("followup_due", {})):
+        data.update(followup_due={}, proactive_due_at=0.0)
     data["session_id"] = key
     try:
         return SessionState(**data)

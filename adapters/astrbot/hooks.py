@@ -12,7 +12,7 @@ from astrbot.api.event import AstrMessageEvent
 
 from ...app.runtime.contracts import ActionKind, ActionRequest, ActionStatus, RuntimeInput
 from ...app.runtime.tools import tool_result_failed
-from ...app.runtime.policy.followup import followup_delay, requested_followup
+from ...app.runtime.policy.followup import closed_topics, followup_delay, requested_followup
 from ...perceive.calls import log_call
 from .attention import AttentionHooks
 from .runtime import AstrBotRuntimeAdapter
@@ -92,7 +92,7 @@ class AstrBotHooks:
             )
             budget = self._bindings.budget
             if (not note or len(framed) + len(note) + 1 > budget.injection_chars
-                    or len(base) + len(note) + 1 > budget.system_chars):
+                    or len(base) + len(framed) + len(note) + 1 > budget.system_chars):
                 return ""
             return note + "\n"
         except Exception:  # A missing host capability never interrupts ordinary recall.
@@ -235,7 +235,7 @@ class AstrBotHooks:
             AstrBotRuntimeAdapter.bind_user(event, receipt)
             if receipt.decision.reason not in ("stale_event", "replayed_event"):
                 self._correct_profile(event, runtime_input, receipt.source_id)
-                self._schedule_proactive(umo, text, sender, private=runtime_input.private)
+                self._schedule_proactive(umo, text, sender, private=runtime_input.private, source_id=receipt.source_id)
             AstrBotRuntimeAdapter.apply_decision(event, receipt.decision)
 
             AstrBotRuntimeAdapter.apply_llm_gate(
@@ -264,18 +264,28 @@ class AstrBotHooks:
             return
 
     def _schedule_proactive(self, session_id: str, text: str = "", sender: str = "",
-                            *, private: bool = False) -> None:
+                            *, private: bool = False, source_id: str = "") -> None:
         """Delegate enabled proactive scheduling to runtime / 将已启用主动调度委托给运行时。"""
-        if not bool(self._bindings._c("proactive_enabled", False)):
-            return
         try:
-            delay = followup_delay(text, idle_seconds=float(self._bindings._c("proactive_idle_seconds", 1800)))
-            request = requested_followup(text)
-            if delay is None or (request is not None and (
-                not private or not self._bindings._c("runtime_gate_enabled", False)
-                or not self._bindings.services.access_service.may_remember(session_id, sender)
-            )):
-                self._bindings.services.runtime.clear_proactive(session_id)
+            enabled = bool(self._bindings._c("proactive_enabled", False))
+            runtime = self._bindings.services.runtime
+            idle = float(self._bindings._c("proactive_idle_seconds", 1800))
+            if private:
+                # Opt-outs still apply if delivery has temporarily been switched off.
+                if not (enabled and self._bindings._c("runtime_gate_enabled", False)):
+                    if closed_topics(text) == set():
+                        return
+                if not source_id or not self._bindings.services.access_service.may_remember(session_id, sender):
+                    runtime.clear_proactive(session_id)
+                    return
+                runtime.update_followups(session_id, text=text, speaker=sender, source_id=source_id,
+                                         idle=idle, now=self.clock())
+                return
+            if not enabled:
+                return
+            delay = followup_delay(text, idle_seconds=idle)
+            if delay is None or requested_followup(text) is not None:
+                runtime.clear_proactive(session_id)
                 return
             schedule = getattr(self._bindings.services.runtime, "schedule_proactive", None)
             if callable(schedule):

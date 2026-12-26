@@ -9,6 +9,7 @@ import datetime
 from dataclasses import dataclass, replace
 from typing import Awaitable, Callable
 
+from . import followups
 from .contracts import (
     ActionKind,
     ActionRequest,
@@ -361,6 +362,22 @@ class AgentRuntime:
         """Persist an explicit proactive due time / 保存明确的主动发言时间。"""
         moment = self.clock() if now is None else float(now)
         return StateOperations(self.store).apply(session_id, transitions.schedule_proactive, delay_seconds, moment)
+
+    def update_followups(self, session_id: str, *, text: str, speaker: str, source_id: str,
+                         idle: float, now: float) -> SessionState:
+        """Apply an authorized private message to this session's independent requests."""
+        if self.source_reader is None:
+            return self.store.get(session_id)
+        return StateOperations(self.store).apply(session_id, followups.update, self.source_reader,
+                                                 text=text, speaker=speaker, source_id=source_id,
+                                                 idle=idle, now=now)
+
+    def discard_proactive(self, session_id: str) -> SessionState:
+        """Discard an expired or invalid opportunity without cancelling later items."""
+        state = self.store.get(session_id)
+        if state.followup_due:
+            return StateOperations(self.store).apply(session_id, followups.consume, followups.first(state))
+        return self.clear_proactive(session_id)
 
     def clear_proactive(self, session_id: str) -> SessionState:
         """Cancel the proactive marker / 取消主动发言标记。"""

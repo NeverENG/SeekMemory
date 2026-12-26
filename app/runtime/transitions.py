@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from . import followups
 from .contracts import AttentionDecision, AttentionLevel, RunDecision, RuntimeInput, SessionState, WakeAction
 
 MAX_FOLLOWUP_SPEAKERS = 64
@@ -14,7 +15,7 @@ MAX_FOLLOWUP_SPEAKERS = 64
 
 def snapshot(state: SessionState) -> SessionState:
     """Copy state including the mutable follow-up map / 复制状态及可变的后续回复表。"""
-    return replace(state, followup_by_speaker=dict(state.followup_by_speaker),
+    return replace(state, followup_due=dict(state.followup_due), followup_by_speaker=dict(state.followup_by_speaker),
                    unread_sources=dict(state.unread_sources))
 
 
@@ -83,6 +84,7 @@ def clear_proactive(state: SessionState) -> SessionState:
     """Clear only the proactive marker / 仅清理主动标记。"""
     state = snapshot(state)
     state.proactive_due_at = 0.0
+    state.followup_due.clear()
     return state
 
 
@@ -173,7 +175,8 @@ def pending_changed(state: SessionState, claimed: SessionState) -> bool:
 
 def proactive_changed(state: SessionState, claimed: SessionState) -> bool:
     """Recognize a rescheduled opportunity or intervening user activity."""
-    return (state.proactive_due_at != claimed.proactive_due_at
+    return (state.followup_due != claimed.followup_due
+            or state.proactive_due_at != claimed.proactive_due_at
             or state.proactive_attempts != claimed.proactive_attempts
             or state.last_seen_at != claimed.last_seen_at
             or state.last_unread_seq != claimed.last_unread_seq
@@ -188,6 +191,11 @@ def finish_proactive(state: SessionState, moment: float, reason: str,
     """
     state = snapshot(state)
     state.last_proactive_at = max(state.last_proactive_at, moment)
+    if claimed is not None and claimed.followup_due:
+        if not proactive_changed(state, claimed):
+            state.last_action = "reply"
+            state.last_reason = reason
+        return followups.consume(state, followups.first(claimed))
     if claimed is None or not proactive_changed(state, claimed):
         state.proactive_attempts = int(state.proactive_attempts or 0) + 1
         state.proactive_due_at = 0.0

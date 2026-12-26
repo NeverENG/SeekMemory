@@ -29,6 +29,7 @@ class SessionState:
     proactive_due_at: float = 0.0
     proactive_attempts: int = 0
     followup_by_speaker: dict[str, int] = field(default_factory=dict)
+    followup_due: dict[str, float] = field(default_factory=dict, repr=False)
 
 
 class SessionStateStore(Protocol):

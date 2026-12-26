@@ -24,3 +24,9 @@ class ConversationBenchmarkTest(unittest.TestCase):
         for name in ("expression", "followup"):
             with self.subTest(name=name):
                 self.check_report(report[name], 16)
+
+    def test_extended_dialogue_and_recall(self):
+        for name, count in (("natural_expression", 24), ("multi_followup", 18),
+                            ("open_correction", 30), ("recall_audit", 24), ("recall_transfer", 18)):
+            with self.subTest(name=name):
+                self.check_report(self.run_suite(name), count)

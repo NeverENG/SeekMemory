@@ -243,6 +243,11 @@ class RuntimeWorker:
         except Exception as exc:  # noqa: BLE001 - isolate proactive failure / 隔离主动计划失败
             self._record_failure("proactive_plan_failed", exc)
             return dispatched
+        for session_id in plan.exhausted:
+            try:
+                self.runtime.discard_proactive(session_id)
+            except Exception as exc:
+                self._record_failure("proactive_discard_failed", exc)
         deferred_ids = {item.session_id for item in due}
         for candidate in plan.selected:
             if candidate.session_id in deferred_ids:
@@ -254,9 +259,15 @@ class RuntimeWorker:
                 continue
             if self.topic_source is not None and topic is None:
                 self._record_failure("proactive_no_topic", RuntimeError("no_topic"))
-                clear = getattr(self.runtime, "clear_proactive", None)
+                clear = getattr(self.runtime, "discard_proactive", None) or getattr(self.runtime, "clear_proactive", None)
                 if callable(clear):
-                    clear(candidate.session_id)
+                    try:
+                        if self.scheduler.proactive_due(
+                            [candidate.session_id], moment, self.proactive_policy, max_fanout=1,
+                        ).selected:
+                            clear(candidate.session_id)
+                    except Exception as exc:
+                        self._record_failure("proactive_discard_failed", exc)
                 continue
             try:
                 result = await self.dispatch_proactive(

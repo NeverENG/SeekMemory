@@ -7,9 +7,10 @@ from __future__ import annotations
 
 import asyncio
 import datetime
+from dataclasses import replace
 from typing import Awaitable, Callable
 
-from . import transitions
+from . import followups, transitions
 from .contracts import (
     ActionKind, ActionRequest, MemoryContext, MemoryContextRecorder, MemoryContextPort, MemoryContextRequest,
     MessageSender, ModelGateway, ProactiveDecision, RunContext, RunResult,
@@ -357,6 +358,16 @@ class Dispatch:
         run_id = str(context.run_id or "")
         if not decision.should_speak:
             return RunResult(run_id, session_id, False, error="not_due")
+        claimed = transitions.snapshot(self.store.get(session_id))
+        key = followups.first(claimed)
+        if key:
+            if (topic is None or topic.kind != "requested_followup" or topic.memory_ids != (key,)
+                    or self.source_reader is None or not 0 <= moment - claimed.followup_due[key] <= followups.EXPIRY):
+                return RunResult(run_id, session_id, False, error="superseded")
+            source = self.source_reader.sources_by_ids([key]).get(key)
+            if not source or source.id != key or source.session_id != session_id or source.role != "user":
+                return RunResult(run_id, session_id, False, error="superseded")
+            context = replace(context, text=source.text, source_id=key)
         request = None
         if topic is not None and topic.kind == "requested_followup":
             request = requested_followup(context.text)
@@ -382,7 +393,6 @@ class Dispatch:
             event_time=context.event_time,
             received_at=context.received_at,
         )
-        claimed = transitions.snapshot(self.store.get(session_id))
         try:
             if request is not None:
                 # Never pass a reminder or related private memories into a model prompt.

@@ -23,6 +23,7 @@ class ProactiveDispatchPlan:
 
     selected: tuple[ProactiveCandidate, ...] = ()
     deferred: tuple[ProactiveCandidate, ...] = ()
+    exhausted: tuple[str, ...] = ()
 
     @property
     def eligible_count(self) -> int:
@@ -43,6 +44,7 @@ def plan_proactive_dispatch(
         raise ValueError("max_fanout must be non-negative")
 
     candidates: list[ProactiveCandidate] = []
+    exhausted: list[str] = []
     seen: set[str] = set()
     for state in states:
         session_id = str(state.session_id or "")
@@ -50,6 +52,8 @@ def plan_proactive_dispatch(
             continue
         seen.add(session_id)
         decision = policy.evaluate(state, now=now)
+        if decision.reason == "max_attempts" and state.followup_due:
+            exhausted.append(session_id)
         if decision.should_speak:
             candidates.append(ProactiveCandidate(session_id, decision))
 
@@ -58,6 +62,7 @@ def plan_proactive_dispatch(
         item.session_id,
     ))
     return ProactiveDispatchPlan(
+        exhausted=tuple(exhausted),
         selected=tuple(candidates[:limit]),
         deferred=tuple(candidates[limit:]),
     )
