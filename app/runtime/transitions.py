@@ -171,6 +171,15 @@ def pending_changed(state: SessionState, claimed: SessionState) -> bool:
     )
 
 
+def proactive_changed(state: SessionState, claimed: SessionState) -> bool:
+    """Recognize a rescheduled opportunity or intervening user activity."""
+    return (state.proactive_due_at != claimed.proactive_due_at
+            or state.proactive_attempts != claimed.proactive_attempts
+            or state.last_seen_at != claimed.last_seen_at
+            or state.last_unread_seq != claimed.last_unread_seq
+            or state.last_spoke_at != claimed.last_spoke_at)
+
+
 def finish_proactive(state: SessionState, moment: float, reason: str,
                      claimed: SessionState | None) -> SessionState:
     """Finish only the claimed proactive marker, retaining new user work.
@@ -179,11 +188,7 @@ def finish_proactive(state: SessionState, moment: float, reason: str,
     """
     state = snapshot(state)
     state.last_proactive_at = max(state.last_proactive_at, moment)
-    if claimed is None or (
-        state.proactive_due_at == claimed.proactive_due_at
-        and state.proactive_attempts == claimed.proactive_attempts
-        and state.last_seen_at == claimed.last_seen_at
-    ):
+    if claimed is None or not proactive_changed(state, claimed):
         state.proactive_attempts = int(state.proactive_attempts or 0) + 1
         state.proactive_due_at = 0.0
         state.last_action = "reply"
