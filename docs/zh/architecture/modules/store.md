@@ -37,6 +37,8 @@ SQL schema 和迁移由 SqliteDatabase 管理；仓储共享连接，不创建�
 
 Cache 仅持有 active Artifact，并维护 family、level、subject 索引。读路径用它构建候选池。put/remove/load 更新单调递增的 version；HybridRetriever 用 version 确认自己的内存索引是否过期。Cache 不能取代数据库提交，也不应在 CAS 失败时提前更新。
 
+每个 Cache 实例最多保留一份按 ID 排序的全量快照，仅包含已有对象的引用。超过 65,536 项时按次排序，不保留快照。增删、替换和成功重载立即使快照失效。每次读取返回独立列表，会话可见性、触发条件、时效和披露仍按请求判断。
+
 ## 恢复与诊断
 
 Artifact 版本快照和证据是审计事实；ledger 的哈希链用于检查账本连续性。Runtime episodes、Dream 状态和 Run Trace 分属不同用途，不能拿诊断轨迹代替 Artifact 变更账本。旧行解析、schema 演进和仓储实现都留在 store。TraceStore 的只读模式在内存中校验与筛选事件，拒绝追加，初始化和 snapshot 均不创建、裁剪或重写文件；写入模式继续由生产者执行持久化和保留清理。

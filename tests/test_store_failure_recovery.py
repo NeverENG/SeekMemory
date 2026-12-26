@@ -37,7 +37,46 @@ class StoreRecoveryTest(unittest.TestCase):
         self.assertEqual(self.cache.by_subject("u"), [self.art])
         self.assertEqual(self.cache.active("memory"), [self.art])
 
+    def test_active_snapshot_is_local_and_invalidated_by_every_change(self):
+        other = Cache(self.db.artifacts)
+        self.assertEqual(other.active(), [])
+        self.cache.active().clear()
+        self.assertEqual(self.cache.active(), [self.art])
+        changed = revise(self.art, payload={"text": "新版本"})
+        self.cache.put(changed)
+        self.assertEqual(self.cache.active(), [changed])
+        self.assertEqual(other.active(), [])
+        self.cache.load()
+        self.assertEqual(self.cache.active(), [self.art])
+        self.cache.remove(self.art.header.id)
+        self.assertEqual(self.cache.active(), [])
+        self.cache.put(changed)
+        self.assertEqual(self.cache.active(), [changed])
+        self.cache.put(revise(changed, state="forgotten"))
+        self.assertEqual(self.cache.active(), [])
+
+    def test_active_snapshot_bound_and_order(self):
+        cache = Cache(self.db.artifacts)
+        a = make("memory", {"text": "甲"}, id="a")
+        b = make("example", {"text": "乙"}, id="b")
+        with patch("store.cache._ACTIVE_SNAPSHOT_LIMIT", 1), \
+             patch("store.cache.sorted", create=True, wraps=sorted) as sort:
+            cache.put(b)
+            cache.active().clear()
+            self.assertEqual(cache.active(), [b])
+            self.assertEqual(sort.call_count, 1)
+            cache.put(a)
+            self.assertEqual(cache.active(), [a, b])
+            self.assertEqual(cache.active(), [a, b])
+            self.assertEqual(sort.call_count, 3)
+            cache.remove(b.header.id)
+            self.assertEqual(cache.active(), [a])
+            self.assertEqual(cache.active(), [a])
+            self.assertEqual(sort.call_count, 4)
+            self.assertEqual(cache.active("example"), [])
+
     def test_failed_cache_read_keeps_old_indices_and_version(self):
+        self.assertEqual(self.cache.active(), [self.art])
         version = self.cache.version
         with patch.object(self.db.artifacts, "list", side_effect=OSError("read failed")):
             with self.assertRaises(OSError):
@@ -47,6 +86,7 @@ class StoreRecoveryTest(unittest.TestCase):
         self.assertGreater(self.cache.version, version)
 
     def test_failed_cache_rebuild_keeps_whole_previous_snapshot(self):
+        self.assertEqual(self.cache.active(), [self.art])
         version = self.cache.version
         valid = make("memory", {"text": "另一条记忆", "level": "detail"})
         broken = replace(revise(self.art), payload=None)
@@ -56,6 +96,7 @@ class StoreRecoveryTest(unittest.TestCase):
         self.assert_cache_unchanged(version)
 
     def test_failed_replacement_preparation_keeps_existing_memory(self):
+        self.assertEqual(self.cache.active(), [self.art])
         version = self.cache.version
         broken = replace(revise(self.art), payload=None)
         with self.assertRaises(AttributeError):

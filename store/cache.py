@@ -14,6 +14,9 @@ except ImportError:  # Top-level package / 顶层包。
 
 from .ports import ArtifactReader
 
+# One tuple per cache, at most 512 KiB of references on 64-bit Python.
+_ACTIVE_SNAPSHOT_LIMIT = 65_536
+
 
 @dataclass(frozen=True)
 class _IndexKeys:
@@ -43,6 +46,7 @@ class Cache:
         self._by_level: dict[str, set[str]] = {}
         self._by_subject: dict[str, set[str]] = {}
         self._version = 0
+        self._active_snapshot: tuple[Artifact, ...] | None = None
 
     @property
     def version(self) -> int:
@@ -61,6 +65,7 @@ class Cache:
         self._by_family = prepared._by_family
         self._by_level = prepared._by_level
         self._by_subject = prepared._by_subject
+        self._active_snapshot = None
         self._version += 1 + prepared._version
 
     def put(self, art: Artifact) -> None:
@@ -80,6 +85,7 @@ class Cache:
             self._by_level.setdefault(keys.level, set()).add(node_id)
         if keys.subject:
             self._by_subject.setdefault(keys.subject, set()).add(node_id)
+        self._active_snapshot = None
         self._version += 1
 
     def get(self, node_id: str) -> Artifact | None:
@@ -88,7 +94,15 @@ class Cache:
 
     def active(self, family: str | None = None) -> list[Artifact]:
         """Read sorted active cached memories, optionally filtered by family / 按排序读取有效缓存记忆，可限定类型。"""
-        ids = set(self._items) if family is None else self._by_family.get(family, set())
+        if family is None:
+            # Share only the raw order. Each caller owns its list and filters it independently.
+            if self._active_snapshot is not None:
+                return list(self._active_snapshot)
+            ordered = [self._items[key] for key in sorted(self._items)]
+            if len(ordered) <= _ACTIVE_SNAPSHOT_LIMIT:
+                self._active_snapshot = tuple(ordered)
+            return ordered
+        ids = self._by_family.get(family, set())
         return [self._items[i] for i in sorted(ids) if i in self._items]
 
     def by_level(self, level: str) -> list[Artifact]:
@@ -108,6 +122,7 @@ class Cache:
             return
         keys = _index_keys(art)
         self._items.pop(node_id)
+        self._active_snapshot = None
         self._version += 1
         family_ids = self._by_family.get(keys.family)
         if family_ids is not None:

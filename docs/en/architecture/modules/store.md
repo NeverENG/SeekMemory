@@ -37,6 +37,8 @@ Tree transactions retain `edges` as the current query projection and incremental
 
 Cache holds active Artifacts only and indexes them by family, level, and subject. Recall uses it to build the candidate pool. put/remove/load increment a monotonic version; HybridRetriever uses that version to decide when to rebuild its in-memory index. Cache cannot replace a database commit and must not update before a failed CAS.
 
+Each Cache instance retains at most one ID-ordered snapshot of existing object references. Above 65,536 items it sorts on demand without retaining a snapshot. Inserts, removals, replacements and successful reloads invalidate the snapshot. Each read returns a separate list. Visibility, triggers, validity and disclosure are evaluated per request.
+
 ## Recovery and diagnostics
 
 Artifact version snapshots and evidence are audit facts; the ledger hash chain checks ledger continuity. Runtime episodes, Dream state, and Run Trace have separate purposes. A diagnostic timeline is not a substitute for the Artifact change ledger. Legacy row parsing, schema evolution, and repository implementation stay inside store. TraceStore read-only mode validates and filters events in memory, rejects appends, and never creates, prunes, or rewrites files during initialization or snapshots. Producer write mode retains ownership of persistence and retention cleanup.
