@@ -24,7 +24,7 @@ try:  # Plugin namespace / 插件命名空间。
     from ..recall.drift import should_drift
     from ..recall.gate import rank_pins
     from ..recall.history import trajectory
-    from ..recall.intent import asks_self_impression, intent_of, is_profile_recall, is_topic_recall
+    from ..recall.intent import asks_self_impression, intent_of, is_topic_recall
     from ..recall.retriever import GraphRetriever, HybridRetriever
     from ..recall.scope import visible
     from ..recall.temporal import filter_valid, in_window, query_window
@@ -47,7 +47,7 @@ except ImportError:  # Top-level package / 顶层包。
     from recall.drift import should_drift
     from recall.gate import rank_pins
     from recall.history import trajectory
-    from recall.intent import asks_self_impression, intent_of, is_profile_recall, is_topic_recall
+    from recall.intent import asks_self_impression, intent_of, is_topic_recall
     from recall.retriever import GraphRetriever, HybridRetriever
     from recall.scope import visible
     from recall.temporal import filter_valid, in_window, query_window
@@ -58,8 +58,10 @@ except ImportError:  # Top-level package / 顶层包。
 Conf = Callable[[str, Any], Any]
 
 
+from .conflicts import conflicting_ids
+from .profile import requested_fields
 from .selection import (
-    _conf_bool, is_specific_profile, profile_filter, profile_subjects, recent_context, subject_of,
+    _conf_bool, is_profile_recall, profile_filter, profile_subjects, recent_context, subject_of,
 )
 from .source_fallback import supplement
 from .disclosure import disclose
@@ -102,6 +104,8 @@ def query_block(
                         owner_private=owner_private)
     impression_query = asks_self_impression(text)
     subjects = profile_subjects(speaker_id, str(owner_umo or ""))
+    fields = requested_fields(text)
+    profile_query = bool(fields) or is_profile_recall(text)
     matches_profile = profile_filter(text, speaker_id, str(owner_umo or ""))
 
     def accepts(art: Any) -> bool:
@@ -122,6 +126,10 @@ def query_block(
             art for art in pool
             if art.header.family != "memory" or in_window(art, window)
         ]
+    original_pool = pool
+    blocked = conflicting_ids(pool, fields, sources, umo, subjects) if profile_query else set()
+    if blocked:
+        pool = [art for art in pool if art.header.id not in blocked]
     pinned_arts = rank_pins(pool, subject, impressions_enabled=impression_query)
     source_enabled = _conf_bool(conf, "source_recall_enabled", True)
     if not pool and not pinned_arts and not source_enabled:
@@ -183,7 +191,7 @@ def query_block(
     fallback = ""
     if not picked:
         fallback_subject = owner_id if subject == "owner" else subject
-        if is_profile_recall(text) or is_specific_profile(text):
+        if profile_query:
             picked = recent_context(pool, fallback_subject, profile=True)
             fallback = "recent_profile" if picked else ""
         elif is_topic_recall(text):
@@ -207,12 +215,24 @@ def query_block(
         return disclose(arts, relevance, scene=scene, sources=sources, umo=umo, owner_umo=owner_umo,
                         overrides=overrides, disclosure_info=disclosure_info, privacy_policy=policy)
 
+    def reconcile_extra(extra: list) -> set[str]:
+        """Account for eligible Source-linked rows missing from the cache before truncation."""
+        known = {art.header.id for art in original_pool}
+        unseen = [art for art in extra if art.header.id not in known]
+        if unseen:
+            blocked.update(conflicting_ids(original_pool + unseen, fields, sources, umo, subjects))
+        return blocked
+
     source_info = supplement(
         picked, mode=mode, text=text, sources=sources, artifacts=artifacts, conf=conf,
         umo=umo, owner_umo=owner_umo, speaker=speaker, private=private,
-        lookup=lookup, window=window, log=log, accepts=accepts,
+        lookup=lookup, window=window, log=log,
+        accepts=accepts, reconcile=reconcile_extra if profile_query else None,
     ) if source_enabled else None
 
+    if blocked:
+        pool = [art for art in pool if art.header.id not in blocked]
+        picked = [art for art in picked if art.header.id not in blocked]
     tree_info = None
     if tree_enabled and tree is not None and picked:
         original = list(picked)

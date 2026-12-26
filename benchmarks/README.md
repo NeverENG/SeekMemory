@@ -46,6 +46,18 @@ Start Ollama on `127.0.0.1:11434` before running `--vector`. The two arms share 
 
 The 300,000-message profile needs about 1.14 GiB for 1024-dimensional float32 vectors. Reuse `--vector-cache` to resume or skip completed document batches, and use a new directory if the model or corpus changes. If an abrupt stop leaves `running.lock`, remove that file only after confirming its recorded process has stopped. Reuse still requires Ollama for model validation and query encoding. Reports include fingerprints, per-probe results, and privacy findings; keep holdout probes, weights, vectors, and generated reports local.
 
+## 中文资料、冲突与拒答
+
+```bash
+python -m benchmarks.recall_quality
+python -m benchmarks.recall_holdout
+python -m benchmarks.recall_audit
+```
+
+三个命令分别运行 60 道开发题、40 道已用于修正规则的回归题和 24 道独立抽查题。每次运行单独启动进程，传入 `--repo <源码目录>` 可检查旧版本。输出包含语料、评测器和生产代码指纹。比较时确保两侧使用相同评测器、语料、时钟与配置。
+
+每道题独立写入合成 Source 与关联 Artifact，运行生产查询，检查最终编号和可见文本。正例必须包含目标且不混入禁入项，普通负例要求留空，跨会话允许安全提示。漏答和误注入可在同一道题发生。命令正常退出代表完成评测。全量测试通过 `test_recall_quality_integration.py` 校验前两组，独立抽查单独报告。没有调用真实抽取模型或回答模型。
+
 ## 人物印象回归
 
 运行 `python -m benchmarks.impression_recall`，或用 `--repo <源码快照目录>` 在单独进程对照旧实现。固定的十个合成场景检查最终上下文、主体、有效期和跨会话披露。任一不符返回非零。场景直接构造带证据的 Artifact，不评估模型抽取或生成。下方固定记忆回归的组件行仍使用无查询条件的常驻列表，生产策略变化看 `full_pipeline` 行。

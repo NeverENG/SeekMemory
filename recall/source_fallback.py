@@ -12,6 +12,7 @@ try:
     from ..app.ports import ArtifactStore, SourceStore
 except ImportError:
     from app.ports import ArtifactStore, SourceStore
+from .intent import is_topic_recall
 from .scope import visible
 from .designated import deliverable
 from .temporal import filter_valid, in_window
@@ -21,7 +22,8 @@ from .source_query import query_recent
 def supplement(picked: list, *, mode: str, text: str, sources: SourceStore,
                artifacts: ArtifactStore, conf, umo: str, owner_umo: str,
                speaker: str, private: bool, lookup, window, log,
-               accepts: Callable[[Any], bool]) -> dict:
+               accepts: Callable[[Any], bool],
+               reconcile: Callable[[list], set[str]] | None = None) -> dict:
     """Append eligible current memories to picked and return content-free counts.
 
     将符合条件的当前记忆加入候选，返回无正文计数；不写入记忆或缓存。
@@ -51,6 +53,10 @@ def supplement(picked: list, *, mode: str, text: str, sources: SourceStore,
                 speaker=speaker,
                 limit=max_candidates,
             )
+            # Recency alone may support an explicit conversation recap. For profile
+            # questions the body/subject gate below supplies the independent signal.
+            if reconcile is None and not is_topic_recall(text):
+                hits = [hit for hit in hits if hit.lexical > 0]
             source_info["candidates"] = len(hits)
             source_ids = [hit.source_id for hit in hits]
             if source_ids:
@@ -97,6 +103,10 @@ def supplement(picked: list, *, mode: str, text: str, sources: SourceStore,
                         continue
                     existing.add(art.header.id)
                     eligible.append(art)
+                if reconcile is not None and eligible:
+                    blocked = reconcile(eligible)
+                    picked[:] = [art for art in picked if art.header.id not in blocked]
+                    eligible = [art for art in eligible if art.header.id not in blocked]
                 capacity = max(0, recall_k - len(picked))
                 selected = eligible[:capacity]
                 picked.extend(selected)
