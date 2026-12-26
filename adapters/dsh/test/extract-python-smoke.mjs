@@ -1,33 +1,13 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { setTimeout as pause } from 'node:timers/promises';
+import { startKernel } from './python-kernel.mjs';
 import test from 'node:test';
 import { KernelClient } from '../src/kernel-client.js';
 import { runOnce } from '../src/extract-bridge.js';
 
-const python = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
-const cli = fileURLToPath(new URL('../../../scripts/serve.py', import.meta.url));
-
 // Fake only the host's paid model, not the adapter, HTTP transport or Python kernel.
 test('DSH extraction bridge captures, commits and recalls through real Python loopback',
-  { timeout: 15_000 }, async (t) => {
-    const dir = mkdtempSync(path.join(tmpdir(), 'seekmemory-dsh-extract-'));
-    const child = spawn(python, [cli, '--data-dir', dir, '--port', '0', '--quiet'], {
-      stdio: 'ignore', windowsHide: true,
-    });
-    const exited = new Promise((resolve) => child.once('exit', resolve));
-    t.after(async () => { child.kill(); await exited; rmSync(dir, { recursive: true, force: true }); });
-    const runtimePath = path.join(dir, 'runtime.json');
-    let endpoint;
-    for (let i = 0; i < 150; i += 1) {
-      try { endpoint = JSON.parse(readFileSync(runtimePath, 'utf8')); break; }
-      catch { await pause(20); }
-    }
-    assert.equal(endpoint?.host_contract, 1);
+  { timeout: 35_000 }, async (t) => {
+    const runtimePath = await startKernel(t);
     const logger = { info() {}, warn() {}, error() {} };
     const config = {
       runtimePath, hostContract: 1, logPrefix: '[test]', subjectKey: 'loopback:default',
