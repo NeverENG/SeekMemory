@@ -2,6 +2,10 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { httpClient, consoleBaseUrl } from "./infrastructure/http-client"
 import { exchangeTicket, gatewayReader } from "./infrastructure/gateway"
 import { ConnectionForm } from "./features/connection/connection-form"
+import {
+  GatewayRecovery,
+  type RecoveryReason,
+} from "./features/connection/gateway-recovery"
 import { GatewayStatus } from "./features/connection/gateway-activity"
 import { ConsoleWorkspace } from "./features/shell/console-workspace"
 import { Button } from "./ui"
@@ -17,17 +21,22 @@ export function StandaloneApp({ defaultUrl }: { defaultUrl: string }) {
   const [opening, setOpening] = useState(() =>
     window.location.hash.startsWith("#launch=")
   )
+  const [recovery, setRecovery] = useState<RecoveryReason | null>(() =>
+    window.location.search === "?gateway=1" ? "refresh" : null
+  )
   const started = useRef(false)
   const connect = useCallback(
     async (url: string, token: string, integrated = false) => {
       const controller = new AbortController()
+      const onUnauthorized = () => {
+        controller.abort()
+        setSession(null)
+        if (integrated) setRecovery("expired")
+        else setNotice("管理员令牌无效或已更换，请重新连接。")
+      }
       const client = httpClient(url, token, {
         signal: controller.signal,
-        onUnauthorized: () => {
-          controller.abort()
-          setSession(null)
-          setNotice("管理员令牌无效或已更换，请重新连接。")
-        },
+        onUnauthorized,
       })
       try {
         await client.status()
@@ -37,7 +46,13 @@ export function StandaloneApp({ defaultUrl }: { defaultUrl: string }) {
           controller,
           url: consoleBaseUrl(url).href,
           ...(integrated
-            ? { activity: gatewayReader(token, controller.signal) }
+            ? {
+                activity: gatewayReader(
+                  token,
+                  controller.signal,
+                  onUnauthorized
+                ),
+              }
             : {}),
         })
       } catch (error) {
@@ -51,15 +66,25 @@ export function StandaloneApp({ defaultUrl }: { defaultUrl: string }) {
     if (!opening || started.current) return
     started.current = true
     const ticket = window.location.hash.slice("#launch=".length)
-    window.history.replaceState(null, "", window.location.pathname)
+    // Keep only a non-secret entry hint across hash navigation and refresh.
+    window.history.replaceState(
+      null,
+      "",
+      window.location.pathname + "?gateway=1"
+    )
     void exchangeTicket(ticket)
       .then((token) =>
         connect(new URL("/api/", window.location.origin).href, token, true)
       )
-      .catch(() => setNotice("自动连接已失效，请从启动器重新打开管理界面。"))
+      .catch(() =>
+        setRecovery((previous) =>
+          previous === "expired" ? previous : "failed"
+        )
+      )
       .finally(() => setOpening(false))
   }, [opening, connect])
   const disconnect = () => {
+    if (session?.activity) setRecovery("disconnected")
     session?.controller.abort()
     setSession(null)
     setNotice("")
@@ -69,6 +94,17 @@ export function StandaloneApp({ defaultUrl }: { defaultUrl: string }) {
       <p role="status" className="p-8">
         正在连接本机网关…
       </p>
+    )
+  if (!session && recovery)
+    return (
+      <GatewayRecovery
+        reason={recovery}
+        onManual={() => {
+          window.history.replaceState(null, "", window.location.pathname)
+          setNotice("")
+          setRecovery(null)
+        }}
+      />
     )
   if (!session)
     return (
