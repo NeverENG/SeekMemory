@@ -60,16 +60,14 @@ export function ConsoleWorkspace({ client }: { client: ManagementClient }) {
         break
       }
       content = (
-        <RouteGuard.Provider value={register}>
-          <PersonaPage
-            client={client}
-            status={status.data}
-            revision={route.revision}
-            onInspect={setEditor}
-            studio={route.page === "studio"}
-            onSaved={status.reload}
-          />
-        </RouteGuard.Provider>
+        <PersonaPage
+          client={client}
+          status={status.data}
+          revision={route.revision}
+          onInspect={setEditor}
+          studio={route.page === "studio"}
+          onSaved={status.reload}
+        />
       )
       break
     case "memory":
@@ -146,11 +144,13 @@ export function ConsoleWorkspace({ client }: { client: ManagementClient }) {
         <main
           key={`${route.page}-${route.section ?? ""}-${route.node}-${route.revision}-${generation}`}
         >
-          {content || (
-            <div className="console-empty">
-              当前宿主尚未提供此控制台接口，请更新插件。
-            </div>
-          )}
+          <RouteGuard.Provider value={register}>
+            {content || (
+              <div className="console-empty">
+                当前宿主尚未提供此控制台接口，请更新插件。
+              </div>
+            )}
+          </RouteGuard.Provider>
         </main>
       </div>
       <ArtifactEditor

@@ -1,15 +1,7 @@
-import {
-  useCallback,
-  useContext,
-  useLayoutEffect,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-} from "react"
+import { useCallback, useId, useRef, useState } from "react"
 import { Button, DetailDrawer, Input } from "@/ui"
 import type { ManagementClient } from "@/features/control/model"
-import { RouteGuard, type RouteChange } from "@/features/shell/routing"
+import { useDraftGuard } from "@/features/shell/draft-guard"
 import { useResource } from "@/features/shell/use-resource"
 import { ResourceState } from "@/features/shell/page-parts"
 import {
@@ -36,7 +28,6 @@ export function PersonaEditor({
   onSaved: () => Promise<void>
 }) {
   const reasonId = useId()
-  const promptId = useId()
   const [changes, setChanges] = useState<PersonaSettings | null>(null)
   const [errors, setErrors] = useState<FieldErrors>({})
   const [reason, setReason] = useState("")
@@ -54,70 +45,12 @@ export function PersonaEditor({
   const current = replacement ?? vm.data
   const draft = changes ?? current?.settings
   const [styleName, setStyleName] = useState("")
-  const [confirm, setConfirm] = useState<
-    "close" | "reload" | RouteChange | null
-  >(null)
   const [reloading, setReloading] = useState(false)
-  const keep = useRef<HTMLButtonElement>(null)
-  const previousFocus = useRef<HTMLElement | null>(null)
   const dirty = Boolean(
     reason ||
     styleName ||
     (changes && JSON.stringify(changes) !== JSON.stringify(current?.settings))
   )
-  useEffect(() => {
-    if (!dirty) return
-    const warn = (event: BeforeUnloadEvent) => {
-      event.preventDefault()
-    }
-    window.addEventListener("beforeunload", warn)
-    return () => window.removeEventListener("beforeunload", warn)
-  }, [dirty])
-  useEffect(() => {
-    if (confirm) keep.current?.focus()
-    else previousFocus.current?.focus()
-  }, [confirm])
-  const guard = useContext(RouteGuard)
-  useLayoutEffect(() => {
-    if (!guard || !(dirty || busy || reloading)) return
-    return guard((change) => {
-      if (!change) {
-        setConfirm((value) => (typeof value === "object" ? null : value))
-        return
-      }
-      if (acting.current) {
-        change.stay()
-        return
-      }
-      if (!confirm && document.activeElement instanceof HTMLElement)
-        previousFocus.current = document.activeElement
-      setConfirm(change)
-    })
-  }, [guard, dirty, busy, reloading, confirm])
-  const stay = () => {
-    if (acting.current) return
-    if (confirm && typeof confirm === "object") confirm.stay()
-    setConfirm(null)
-  }
-  const discard = () => {
-    if (acting.current) return
-    if (confirm && typeof confirm === "object" && !confirm.leave()) return
-    onClose()
-  }
-  const requestClose = () => {
-    if (acting.current) return
-    if (confirm) {
-      stay()
-      return
-    }
-    if (!dirty) {
-      onClose()
-      return
-    }
-    if (document.activeElement instanceof HTMLElement)
-      previousFocus.current = document.activeElement
-    setConfirm("close")
-  }
   const reload = async () => {
     if (acting.current) return
     acting.current = true
@@ -136,9 +69,17 @@ export function PersonaEditor({
     } finally {
       acting.current = false
       setReloading(false)
-      setConfirm(null)
     }
   }
+  const { prompt, requestClose, requestReload } = useDraftGuard({
+    dirty,
+    busy,
+    acting,
+    reloading,
+    onClose,
+    onReload: reload,
+    subject: "当前草稿和修改原因",
+  })
   const save = async () => {
     if (
       !draft ||
@@ -146,7 +87,7 @@ export function PersonaEditor({
       acting.current ||
       blocked ||
       reviewRequired ||
-      confirm ||
+      prompt ||
       styleName.trim()
     )
       return
@@ -198,46 +139,9 @@ export function PersonaEditor({
       title="编辑当前人格"
       description="修改当前人格设定并保留历史"
     >
-      {confirm && (
-        <section className="space-y-4 p-6" aria-label="确认放弃草稿">
-          <h2 id={promptId} className="text-xl font-semibold">
-            放弃未保存的修改？
-          </h2>
-          <p className="text-sm leading-6 text-muted-foreground">
-            {confirm === "reload"
-              ? "重新加载成功后，最新版本将替换当前草稿并清空修改原因。"
-              : "关闭后，当前草稿和修改原因将无法恢复。已保存的版本不受影响。"}
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              ref={keep}
-              aria-describedby={promptId}
-              type="button"
-              variant="outline"
-              disabled={reloading}
-              onClick={stay}
-            >
-              保留草稿
-            </Button>
-            {confirm === "reload" ? (
-              <Button
-                type="button"
-                variant="destructive"
-                disabled={reloading}
-                onClick={() => void reload()}
-              >
-                {reloading ? "正在重新加载…" : "放弃并重新加载"}
-              </Button>
-            ) : (
-              <Button type="button" variant="destructive" onClick={discard}>
-                {confirm === "close" ? "放弃并关闭" : "放弃并离开"}
-              </Button>
-            )}
-          </div>
-        </section>
-      )}
+      {prompt}
       <form
-        hidden={!!confirm}
+        hidden={!!prompt}
         className="space-y-5 p-6"
         onSubmit={(e) => {
           e.preventDefault()
@@ -290,8 +194,7 @@ export function PersonaEditor({
             type="button"
             variant="outline"
             onClick={(event) => {
-              previousFocus.current = event.currentTarget
-              setConfirm("reload")
+              requestReload(event.currentTarget)
             }}
           >
             重新加载当前人格并核对（替换草稿）

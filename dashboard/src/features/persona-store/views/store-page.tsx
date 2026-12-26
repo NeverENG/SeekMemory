@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from "react"
 import { Plus } from "lucide-react"
-import { Button } from "@/ui"
+import { Button, DetailDrawer } from "@/ui"
 import type { ArtifactDetail, RuntimeStatus } from "@/features/control/model"
 import type { ConsoleClient, PersonaPack } from "@/features/shell/model"
 import { useResource } from "@/features/shell/use-resource"
@@ -28,7 +28,7 @@ export function StorePage({
   const [collection, setCollection] = useState<"official" | "mine">("official")
   const [offset, setOffset] = useState(0)
   const [draft, setDraft] = useState<PackDraft | null>(null)
-  const [editorKey, setEditorKey] = useState(0)
+  const closeEditor = useRef<(() => void) | null>(null)
   const [error, setError] = useState("")
   const [notice, setNotice] = useState("")
   const [busy, setBusy] = useState(false)
@@ -43,7 +43,6 @@ export function StorePage({
   const openEditor = (value: PackDraft) => {
     preview.close()
     setDraft(value)
-    setEditorKey((key) => key + 1)
     setNotice("")
     setError("")
   }
@@ -187,7 +186,7 @@ export function StorePage({
                     },
                     title: "保存当前人格为包",
                   })
-                }, "请核对包内容后保存。")
+                }, "")
               }}
             >
               保存当前人格为包
@@ -200,14 +199,23 @@ export function StorePage({
         </section>
       )}
       {draft && (
-        <PackEditor
-          key={editorKey}
-          initial={draft}
-          client={client}
-          blocked={blocked}
-          onSaved={saved}
-          onCancel={() => setDraft(null)}
-        />
+        <DetailDrawer
+          open
+          title={draft.title}
+          description="编辑个人包草稿，保存后可单独应用。"
+          onOpenChange={(open) => {
+            if (!open) closeEditor.current?.()
+          }}
+        >
+          <PackEditor
+            ref={closeEditor}
+            initial={draft}
+            client={client}
+            blocked={blocked}
+            onSaved={saved}
+            onCancel={() => setDraft(null)}
+          />
+        </DetailDrawer>
       )}
       {error && (
         <p role="alert" className="my-4 text-sm text-destructive">
