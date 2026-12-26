@@ -23,6 +23,8 @@ The data directory contains the existing `memory.db`, `persona_packs/`, and `run
 
 The standalone console supports the memory list, details, manual revisions, persona packs, and recall diagnostics. It starts no chat host, model, extraction queue, or maintenance scheduler; maintenance buttons are unavailable. Lifecycle logs are empty. Run traces load an allowlisted offline snapshot from the selected directory read-only at startup. The trace API filters its in-memory view to seven days and at most 5,000 events by default. Starting, reading, and closing never rewrite the original file; the producer owns persisted retention. Restart after replacing an offline snapshot. Import-task status still awaits a real memory-import API; persona-pack import does not provide that task status.
 
+The home page shows up to 50 recent runs and the last successful read time. The standalone console and gateway use a read-only snapshot without polling. An empty snapshot gives no indication of host connectivity. In launcher sessions, check the gateway status at the top for DSH activity. AstrBot refreshes the feed 15 seconds after each read finishes. Automatic reads stop in background tabs and while manually paused. Returning to the tab preserves a manual pause. Failed reads keep the last successful result for the same connection and offer a retry.
+
 For development, run `pnpm --dir dashboard dev:standalone` and add `--allow-origin http://127.0.0.1:5176` to the service command. Enter `http://127.0.0.1:8766/api/` on the connection page. Allowed origins must be explicit local HTTP origins; other page origins are rejected by default. Stop with Ctrl+C. Restart reads the token from the environment and creates no token file.
 
 ## Memory library

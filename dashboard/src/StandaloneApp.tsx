@@ -35,6 +35,7 @@ export function StandaloneApp({ defaultUrl }: { defaultUrl: string }) {
         else setNotice("管理员令牌无效或已更换，请重新连接。")
       }
       const client = httpClient(url, token, {
+        integrated,
         signal: controller.signal,
         onUnauthorized,
       })

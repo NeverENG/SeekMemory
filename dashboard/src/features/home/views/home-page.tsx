@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useEffect, useState } from "react"
+import { useRecentRuns } from "../use-recent-runs"
 import { ArrowUpRight, Pause, Play } from "lucide-react"
 import { Button } from "@/ui"
 import avatar from "@/assets/ds-chibi-head.webp"
 import type { ManagementClient, RuntimeStatus } from "@/features/control/model"
-import { useResource } from "@/features/shell/use-resource"
-import { formatDate, ResourceState } from "@/features/shell/page-parts"
+import { formatDate } from "@/features/shell/page-parts"
 export function HomePage({
   client,
   status,
@@ -15,24 +15,26 @@ export function HomePage({
   loading: boolean
 }) {
   const persona = status?.persona
-  const [paused, setPaused] = useState(false)
-  const read = useCallback(() => client.traces(), [client])
-  const feed = useResource(read)
-  const refreshFeed = feed.reload
-  const terminal = useRef<HTMLDivElement>(null)
+  const [hidden, setHidden] = useState(document.hidden)
+  const feed = useRecentRuns(client, !hidden)
   useEffect(() => {
-    if (paused) return
-    const timer = setInterval(() => {
-      void refreshFeed()
-    }, 15000)
-    return () => clearInterval(timer)
-  }, [paused, refreshFeed])
-  useEffect(() => {
-    if (!paused) terminal.current?.scrollTo({ top: 0 })
-  }, [feed.data, paused])
+    if (feed.snapshot) return
+    const change = () => setHidden(document.hidden)
+    change()
+    document.addEventListener("visibilitychange", change)
+    return () => document.removeEventListener("visibilitychange", change)
+  }, [feed.snapshot])
+
+  let caption = "每 15 秒更新"
+  if (feed.paused) caption = "已暂停更新"
+  if (feed.snapshot) caption = "只读快照"
+  if (feed.updated)
+    caption += " · 读取于 " + feed.updated.toLocaleTimeString("zh-CN")
   const milestones = [...(persona?.revisions ?? [])]
     .sort((a, b) => b.revision - a.revision)
     .slice(0, 3)
+  let retryLabel = feed.paused ? "继续并重试" : "重试"
+  if (feed.retrying) retryLabel = "正在重试…"
   return (
     <div className="console-home">
       <section className="persona-stage">
@@ -61,26 +63,62 @@ export function HomePage({
         <section className="console-panel event-terminal">
           <div className="console-panel-heading">
             <div>
-              <h2>运行事件</h2>
+              <h2>最近运行轨迹</h2>
+              <p className="mt-1 text-xs text-muted-foreground">{caption}</p>
             </div>
-            <Button
-              variant="ghost"
-              size="icon"
-              title={paused ? "继续更新事件" : "每 15 秒更新，点击暂停"}
-              aria-label={paused ? "继续更新事件" : "暂停更新事件"}
-              onClick={() => setPaused(!paused)}
-            >
-              {paused ? <Play size={16} /> : <Pause size={16} />}
-            </Button>
+            {!feed.snapshot && (
+              <Button
+                variant="ghost"
+                size="icon"
+                title={feed.paused ? "继续更新轨迹" : "暂停更新轨迹"}
+                aria-label={feed.paused ? "继续更新轨迹" : "暂停更新轨迹"}
+                onClick={() => feed.setPaused(!feed.paused)}
+              >
+                {feed.paused ? <Play size={16} /> : <Pause size={16} />}
+              </Button>
+            )}
           </div>
-          <div className="terminal-rows" ref={terminal}>
-            <ResourceState
-              loading={feed.loading && !feed.data}
-              error={feed.error}
-              empty={feed.data?.runs.length === 0}
-              onRetry={feed.reload}
-            />
-            {feed.data?.runs.slice(0, 50).map((run) => (
+          <div className="terminal-rows">
+            {feed.error && (
+              <div
+                role="alert"
+                className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground"
+              >
+                <span>
+                  {feed.error}
+                  {feed.updated && "，保留上次读取的结果"}
+                </span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={feed.retrying}
+                  onClick={feed.retry}
+                >
+                  {retryLabel}
+                </Button>
+              </div>
+            )}
+            {!feed.error && !feed.runs && !feed.paused && (
+              <p role="status" className="console-empty">
+                正在读取…
+              </p>
+            )}
+            {feed.runs?.length === 0 && (
+              <div className="py-8 text-center text-sm leading-6 text-muted-foreground">
+                <p>暂无可显示的运行轨迹</p>
+                {client.traceSource === "gateway" && (
+                  <p className="mt-2">
+                    查看 DSH 最近请求和抽取进度，请打开顶部的网关状态。
+                  </p>
+                )}
+                {client.traceSource === "snapshot" && (
+                  <p className="mt-2">
+                    这里只展示服务加载的历史记录。更换轨迹文件后，请重启独立服务。
+                  </p>
+                )}
+              </div>
+            )}
+            {feed.runs?.map((run) => (
               <a
                 className="terminal-row"
                 key={run.id}

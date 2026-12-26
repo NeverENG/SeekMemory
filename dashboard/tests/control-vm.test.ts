@@ -1,10 +1,12 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { Window } from "happy-dom"
-import { act, createElement, useEffect } from "react"
+import { act, createElement, useEffect, useState } from "react"
 import { createRoot } from "react-dom/client"
 import { useDiagnostics } from "../src/features/control/use-diagnostics.ts"
 import { useControl } from "../src/features/control/use-control.ts"
+import { useRecentRuns } from "../src/features/home/use-recent-runs.ts"
+import { demoTraces } from "../src/dev/mock-traces.ts"
 import type {
   Diagnostic,
   ManagementClient,
@@ -364,4 +366,100 @@ void test("DSH defaults require an explicit action and never overwrite manual ID
   await act(async () => h.vm.setQuery(" sample "))
   await act(async () => h.vm.diagnose())
   assert.equal(calls, 1)
+})
+
+void test("local trace snapshots do not poll, and a different client never inherits their rows", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] })
+  let reads = 0
+  const h = await mountHook(
+    clientWith({
+      traceSource: "snapshot",
+      async traces() {
+        reads++
+        return demoTraces("memory")
+      },
+    }),
+    useRecentRuns
+  )
+  t.after(() => h.close())
+  assert.equal(h.vm.runs?.length, 4)
+  await act(async () => t.mock.timers.tick(60000))
+  assert.equal(reads, 1)
+  await h.replaceClient(
+    clientWith({
+      traceSource: "gateway",
+      async traces() {
+        throw Error("unavailable")
+      },
+    })
+  )
+  assert.equal(h.vm.runs, null)
+  assert.ok(h.vm.error)
+  assert.equal(h.vm.updated, null)
+})
+
+void test("a paused slow trace read is discarded, resume queues one read, and failed refresh keeps the last snapshot", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] })
+  let reads = 0
+  const slow = deferred<ReturnType<typeof demoTraces>>()
+  const h = await mountHook(
+    clientWith({
+      async traces() {
+        reads++
+        if (reads === 1) return slow.promise
+        if (reads === 3) throw new Error("unavailable")
+        return demoTraces("memory")
+      },
+    }),
+    useRecentRuns
+  )
+  t.after(() => h.close())
+  await act(async () => t.mock.timers.tick(30000))
+  assert.equal(reads, 1)
+  await act(async () => h.vm.setPaused(true))
+  await act(async () => h.vm.setPaused(false))
+  assert.equal(reads, 1)
+  await act(async () => slow.resolve({ ...demoTraces("memory"), runs: [] }))
+  assert.equal(reads, 2)
+  assert.equal(h.vm.runs?.length, 4)
+  const last = h.vm.updated
+  assert.ok(last)
+  await act(async () => t.mock.timers.tick(15000))
+  assert.ok(h.vm.error)
+  assert.equal(h.vm.updated, last)
+  assert.equal(h.vm.runs?.length, 4)
+  await act(async () => h.vm.retry())
+  assert.equal(h.vm.error, "")
+  assert.equal(reads, 4)
+  await act(async () => h.vm.setPaused(true))
+  await act(async () => t.mock.timers.tick(30000))
+  assert.equal(reads, 4)
+})
+
+void test("background tabs freeze recent runs without undoing manual pause", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] })
+  let reads = 0
+  const h = await mountHook(
+    clientWith({
+      async traces() {
+        reads++
+        return demoTraces("memory")
+      },
+    }),
+    function useVisibleRuns(client) {
+      const [visible, setVisible] = useState(true)
+      return { ...useRecentRuns(client, visible), setVisible }
+    }
+  )
+  t.after(() => h.close())
+  const hide = (hidden: boolean) => act(async () => h.vm.setVisible(!hidden))
+  await hide(true)
+  await act(async () => t.mock.timers.tick(60000))
+  assert.equal(reads, 1)
+  await hide(false)
+  assert.equal(reads, 2)
+  await act(async () => h.vm.setPaused(true))
+  await hide(true)
+  await hide(false)
+  assert.equal(reads, 2)
 })

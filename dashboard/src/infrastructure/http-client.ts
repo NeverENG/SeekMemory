@@ -18,7 +18,11 @@ export function consoleBaseUrl(value: string): URL {
 export function httpClient(
   baseUrl: string,
   token: string,
-  options: { signal: AbortSignal; onUnauthorized: () => void }
+  options: {
+    integrated?: boolean
+    signal: AbortSignal
+    onUnauthorized: () => void
+  }
 ) {
   const base = consoleBaseUrl(baseUrl)
   async function request(
@@ -74,8 +78,10 @@ export function httpClient(
       throw new Error("API 返回了无效 JSON，请检查地址与服务版本。")
     }
   }
-  return managementClient(async () => ({
+  const client = managementClient(async () => ({
     apiGet: (endpoint, query) => request(endpoint, "GET", query),
     apiPost: (endpoint, body) => request(endpoint, "POST", undefined, body),
   }))
+  client.traceSource = options.integrated ? "gateway" : "snapshot"
+  return client
 }

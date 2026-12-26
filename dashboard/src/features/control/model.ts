@@ -224,6 +224,7 @@ export type UpdateCommand = z.infer<typeof updateSchema>
 export type DiagnosticQuery = ApiRequest<"diagnose">
 
 export interface ManagementClient {
+  traceSource?: "snapshot" | "gateway"
   console?: import("../shell/model.ts").ConsoleClient
   traces(query?: TraceQuery): Promise<TraceSnapshot>
   records(): Promise<readonly MemoryRecord[]>
