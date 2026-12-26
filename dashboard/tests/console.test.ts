@@ -116,6 +116,44 @@ void test("stale async results, unmount and hash back/forward do not leak old pa
     assert.equal(vm?.data, "fresh")
     await act(async () => finish("stale"))
     assert.equal(vm?.data, "fresh")
+    let reject: (reason: Error) => void = () => {
+      throw Error("not started")
+    }
+    const controlled = () =>
+      new Promise<string>((resolve, fail) => {
+        finish = resolve
+        reject = fail
+      })
+    await act(async () =>
+      root.render(createElement(Probe, { read: controlled }))
+    )
+    assert.ok(vm)
+    assert.equal(await vm.refreshIf(() => true), false)
+    await act(async () => finish("baseline"))
+    let accepted = true
+    const pendingRefresh = vm.refreshIf(() => accepted)
+    accepted = false
+    await act(async () => finish("late"))
+    assert.equal(await pendingRefresh, false)
+    assert.equal(vm.data, "baseline")
+    const failed = vm.refreshIf(() => true)
+    reject(Error("offline"))
+    await assert.rejects(failed, /offline/)
+    assert.equal(vm.data, "baseline")
+    assert.equal(vm.error, "")
+    const staleRefresh = vm.refreshIf(() => true)
+    const finishOld = finish
+    await act(async () => {
+      void vm?.reload()
+    })
+    await act(async () => finish("after save"))
+    await act(async () => finishOld("obsolete"))
+    assert.equal(await staleRefresh, false)
+    assert.equal(vm.data, "after save")
+    const retry = vm.refreshIf(() => true)
+    await act(async () => finish("recovered"))
+    assert.equal(await retry, true)
+    assert.equal(vm.data, "recovered")
     for (const hash of [
       "#/memory?node=load-2",
       "#/home",

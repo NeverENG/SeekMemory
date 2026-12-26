@@ -7,6 +7,8 @@ Install the SeekMemory Release plugin and reload it in AstrBot. Open the managem
 The AstrBot entry requires the host's authenticated administrator context; the standalone entry uses a separate administrator token. The interface can read the complete memory catalog and original evidence, so use it only in a trusted admin session.
 The plugin and its Dashboard have separate host requirements. The AstrBot 4.24.1 Python package lacks `astrbot.api.web`, so SeekMemory skips management route registration. If the log reports “宿主不支持插件 Web API”, use a host with that API. The management API integration tests passed on 4.30.5.
 
+The sidebar refresh button reads the console status again. Switching pages, opening an editor or entering text while waiting discards the late refresh. If the read fails, the current page stays open and you can select “重试刷新”. Expired sessions still disconnect.
+
 ## Build the local gateway bundle
 
 In a clean checkout run `pnpm --dir dashboard install --frozen-lockfile`, `pnpm --dir dashboard build` and `python3 scripts/package_gateway.py`. This builds `dist/seekmemory-gateway.zip` and its `.zip.sha256` checksum locally. The AstrBot plugin ZIP retains its separate build process.

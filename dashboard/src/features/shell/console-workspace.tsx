@@ -1,5 +1,5 @@
 import { ResourceState } from "./page-parts"
-import { useCallback, useRef, useState } from "react"
+import { useCallback, useLayoutEffect, useRef, useState } from "react"
 import { Button } from "@/ui"
 import type { ManagementClient } from "@/features/control/model"
 import { ArtifactEditor } from "@/features/control/views/artifact-editor"
@@ -31,7 +31,51 @@ export function ConsoleWorkspace({ client }: { client: ManagementClient }) {
   const status = useResource(read)
   const [editor, setEditor] = useState<string | null>(null),
     [generation, setGeneration] = useState(0)
+  const [refreshState, setRefreshState] = useState<{
+    route: typeof route
+    client: ManagementClient
+    failed: boolean
+  } | null>(null)
+  const refreshing =
+    refreshState?.route === route &&
+    refreshState.client === client &&
+    !refreshState.failed
+  const refreshFailed =
+    refreshState?.route === route &&
+    refreshState.client === client &&
+    refreshState.failed
+  const manual = useRef<symbol | null>(null)
+  const interrupt = useCallback(() => {
+    if (manual.current) {
+      manual.current = null
+      setRefreshState(null)
+    }
+  }, [])
+  useLayoutEffect(() => {
+    return () => {
+      manual.current = null
+    }
+  }, [route, client])
+  const refresh = async () => {
+    if (manual.current || guard.current || editor || status.loading) return
+    const request = Symbol()
+    manual.current = request
+    setRefreshState({ route, client, failed: false })
+    const valid = () => manual.current === request && !guard.current
+    try {
+      if ((await status.refreshIf(valid)) && valid())
+        setGeneration((v) => v + 1)
+    } catch {
+      if (valid()) {
+        manual.current = null
+        setRefreshState({ route, client, failed: true })
+      }
+    } finally {
+      if (manual.current === request) interrupt()
+    }
+  }
   const afterSave = async () => {
+    interrupt()
     await status.reload()
     setGeneration((v) => v + 1)
   }
@@ -122,12 +166,24 @@ export function ConsoleWorkspace({ client }: { client: ManagementClient }) {
           collapsed={collapsed}
           onToggle={() => setCollapsed(!collapsed)}
           ready={!!status.data?.ready}
-          loading={status.loading}
+          loading={status.loading || refreshing}
           onRefresh={() => {
-            void afterSave()
+            void refresh()
           }}
         />
         <div className="console-content">
+          {refreshFailed && !status.error && (
+            <div role="alert" className="console-status-error">
+              刷新失败，已保留当前页面。
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => void refresh()}
+              >
+                重试刷新
+              </Button>
+            </div>
+          )}
           {status.error && (
             <div role="alert" className="console-status-error">
               {status.error}
@@ -143,6 +199,8 @@ export function ConsoleWorkspace({ client }: { client: ManagementClient }) {
             </div>
           )}
           <main
+            onClickCapture={interrupt}
+            onChangeCapture={interrupt}
             key={`${route.page}-${route.section ?? ""}-${route.node}-${route.revision}-${generation}`}
           >
             {content || (

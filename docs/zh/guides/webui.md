@@ -7,6 +7,8 @@
 AstrBot 入口要求宿主提供已登录管理员请求上下文；独立入口使用单独的管理员令牌。管理页可以读取完整记忆和原始来源证据，请仅在可信管理员会话中使用。
 插件版本要求与管理页能力需分别核对。AstrBot 4.24.1 的 Python 发行包缺少 `astrbot.api.web`，插件会跳过管理路由注册。若日志提示“宿主不支持插件 Web API”，请使用支持该接口的宿主版本。4.30.5 已通过管理接口集成测试。
 
+侧栏的“刷新控制台”会重新读取状态。等待期间如果切换页面、打开编辑器或输入内容，迟到的刷新结果会被忽略。读取失败时会保留原页面，可点击“重试刷新”。登录失效仍会断开连接。
+
 ## 本地构建独立网关包
 
 在干净的源码检出中依次执行 `pnpm --dir dashboard install --frozen-lockfile`、`pnpm --dir dashboard build` 和 `python3 scripts/package_gateway.py`。输出为 `dist/seekmemory-gateway.zip` 和同名 `.zip.sha256` 校验文件。此命令只生成本地产物，AstrBot 插件 ZIP 仍由原流程单独构建。
