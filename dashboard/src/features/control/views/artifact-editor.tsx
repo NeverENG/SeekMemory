@@ -1,5 +1,9 @@
 import { useEffect, useRef } from "react"
 import { VersionList } from "./version-list"
+import {
+  scopeLabels,
+  scopeDescriptions,
+} from "@/features/memory/views/presentation"
 import { useDraftGuard } from "@/features/shell/draft-guard"
 import {
   Button,
@@ -12,6 +16,8 @@ import {
 } from "@/ui"
 import type { ManagementClient } from "../model"
 import { useEditor } from "../use-editor"
+
+const stateLabels = { active: "有效", forgotten: "已遗忘", merged: "已合并" }
 
 const subjectLabels: Record<string, string> = {
   owner: "主人",
@@ -47,6 +53,7 @@ export function ArtifactEditor({
   useEffect(() => {
     if (vm.loadCount) payloadField.current?.focus()
   }, [vm.loadCount])
+  const header = vm.detail?.artifact.header
   const busy = vm.saving || vm.reloading
   return (
     <DetailDrawer
@@ -152,12 +159,25 @@ export function ArtifactEditor({
                         ref={payloadField}
                         id="artifact-payload"
                         aria-label="记忆内容 JSON"
+                        aria-invalid={!!vm.payloadError}
+                        aria-describedby={
+                          vm.payloadError ? "artifact-payload-error" : undefined
+                        }
                         className="font-mono text-xs"
                         rows={12}
                         value={vm.payload}
                         onChange={(event) => vm.setPayload(event.target.value)}
                       />
                     </label>
+                    {vm.payloadError && (
+                      <p
+                        role="status"
+                        id="artifact-payload-error"
+                        className="text-sm text-destructive"
+                      >
+                        {vm.payloadError}
+                      </p>
+                    )}
                     <div className="flex flex-wrap gap-3">
                       <Select
                         label="可见范围"
@@ -196,14 +216,39 @@ export function ArtifactEditor({
                         placeholder="说明内容修订、遗忘或恢复的原因"
                       />
                     </label>
-                    <p className="text-xs leading-6 text-muted-foreground">
-                      shared
-                      在现有召回规则下跨会话可见。群聊记录的来源会话不等于访问隔离；请在修改范围前核对来源与内容。
-                    </p>
+                    {header && (
+                      <div
+                        id="artifact-review"
+                        role="status"
+                        className={
+                          vm.scope === "shared"
+                            ? "space-y-2 rounded-xl border border-primary/40 bg-primary/5 p-3 text-sm"
+                            : "space-y-2 rounded-xl border bg-muted/30 p-3 text-sm"
+                        }
+                      >
+                        <div className="flex flex-wrap gap-x-5 gap-y-1 font-medium">
+                          <span>
+                            范围 {scopeLabels[header.scope]}
+                            {vm.scope !== header.scope &&
+                              " → " + scopeLabels[vm.scope]}
+                          </span>
+                          <span>
+                            状态 {stateLabels[header.state]}
+                            {vm.state !== header.state &&
+                              " → " + stateLabels[vm.state]}
+                          </span>
+                        </div>
+                        <p className="text-xs leading-5">
+                          {scopeDescriptions[vm.scope]}
+                        </p>
+                      </div>
+                    )}
                     <label className="flex items-start gap-2 text-sm">
                       <input
                         type="checkbox"
                         checked={vm.confirmed}
+                        disabled={!vm.canConfirm}
+                        aria-describedby="artifact-review"
                         onChange={(event) =>
                           vm.setConfirmed(event.target.checked)
                         }
@@ -211,7 +256,7 @@ export function ArtifactEditor({
                       <span>确认本次内容、状态与可见范围的修改</span>
                     </label>
                     <Button
-                      disabled={vm.saving || !vm.confirmed || !vm.reason.trim()}
+                      disabled={busy || !vm.confirmed || !vm.canConfirm}
                       onClick={() => {
                         void vm.save()
                       }}

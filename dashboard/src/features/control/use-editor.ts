@@ -1,5 +1,5 @@
-import { versionChoice } from "./version-choice.ts"
-import { useCallback, useEffect, useRef, useState } from "react"
+import { parsePayload, versionChoice } from "./version-choice.ts"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   updateSchema,
   selectAttribution,
@@ -32,6 +32,16 @@ export function useEditor(
   const [reloading, setReloading] = useState(false)
   const acting = useRef(false)
   const gate = useRef({ generation: 0 })
+  const parsed = useMemo(() => parsePayload(payload), [payload])
+  const canConfirm =
+    !!detail && !!parsed.value && !!reason.trim() && reason.trim().length <= 300
+  function edit<T>(current: T, set: (value: T) => void) {
+    return (next: T) => {
+      if (acting.current || current === next) return
+      setConfirmed(false)
+      set(next)
+    }
+  }
   const dirty =
     !!detail &&
     (payload !== loaded?.original ||
@@ -95,17 +105,24 @@ export function useEditor(
     setLoadCount((count) => count + 1)
   }
   const save = async () => {
-    if (acting.current || !detail || !id || !confirmed || !reason.trim()) return
+    if (
+      acting.current ||
+      !detail ||
+      !id ||
+      !confirmed ||
+      !canConfirm ||
+      !parsed.value
+    )
+      return
     acting.current = true
     setSaving(true)
     setError("")
     setNotice("")
     try {
-      const value: unknown = JSON.parse(payload)
       const command = updateSchema.parse({
         id,
         expectedRevision: detail.artifact.header.revision,
-        payload: value,
+        payload: parsed.value,
         scope,
         state,
         reason,
@@ -139,15 +156,19 @@ export function useEditor(
     attribution: detail ? selectAttribution(detail) : null,
     detail,
     payload,
-    setPayload,
+    setPayload: edit(payload, setPayload),
     scope,
-    setScope,
+    setScope: edit(scope, setScope),
     state,
-    setState,
+    setState: edit(state, setState),
     reason,
-    setReason,
+    setReason: edit(reason, setReason),
     confirmed,
-    setConfirmed,
+    setConfirmed: (checked: boolean) => {
+      if (!acting.current) setConfirmed(checked && canConfirm)
+    },
+    canConfirm,
+    payloadError: detail ? parsed.error : "",
     error,
     notice: dirty ? "" : notice,
     saving,

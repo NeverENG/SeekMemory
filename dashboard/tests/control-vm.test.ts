@@ -509,8 +509,10 @@ void test("修订冲突和重读失败保留原草稿，写入成功后回读失
   await act(async () => {
     h.vm.setPayload(original)
     h.vm.setReason("test")
-    h.vm.setConfirmed(true)
     h.vm.setScope("shared")
+  })
+  await act(async () => {
+    h.vm.setConfirmed(true)
   })
   await act(async () => h.vm.save())
   assert.match(h.vm.error, /版本冲突/)
@@ -610,9 +612,12 @@ void test("载入历史草稿不写入，保留修订基准、范围和原因，
     h.vm.setScope("shared")
     h.vm.setState("forgotten")
     h.vm.setReason("review")
-    h.vm.setConfirmed(true)
-    h.vm.setPayload("{")
+    h.vm.setPayload('{"text":"new draft"}')
   })
+  await act(async () => {
+    h.vm.setConfirmed(true)
+  })
+  assert.equal(h.vm.confirmed, true)
   await act(async () => {
     h.vm.loadVersion(0)
   })
@@ -627,4 +632,86 @@ void test("载入历史草稿不写入，保留修订基准、范围和原因，
   await act(async () => h.vm.save())
   assert.equal(writes, 1)
   assert.equal(h.vm.fromRevision, null)
+})
+
+void test("修订确认绑定当前内容、范围、状态和原因，字段改回也要重新确认", async (t) => {
+  let writes = 0
+  const client = clientWith({
+    async detail() {
+      return {
+        artifact: {
+          header: {
+            id: "a",
+            family: "memory",
+            revision: 7,
+            state: "active",
+            scope: "private",
+          },
+          payload: { text: "test" },
+        },
+        versions: [],
+        sources: [],
+        ledger: [],
+      }
+    },
+    async update(command) {
+      writes++
+      assert.equal(command.expectedRevision, 7)
+      assert.equal(command.scope, "shared")
+      assert.equal(command.confirmed, true)
+    },
+  })
+  const h = await mountHook(client, (source) =>
+    useEditor(source, "a", async () => {})
+  )
+  t.after(() => h.close())
+  await act(async () => {
+    h.vm.setReason("test")
+  })
+  const original = h.vm.payload
+  for (const change of [
+    () => h.vm.setScope("shared"),
+    () => h.vm.setState("forgotten"),
+    () => h.vm.setReason("other"),
+    () => h.vm.setPayload("{}"),
+    () => h.vm.setPayload(original),
+  ]) {
+    await act(async () => {
+      h.vm.setConfirmed(true)
+    })
+    assert.equal(h.vm.confirmed, true)
+    await act(async () => {
+      change()
+    })
+    assert.equal(h.vm.confirmed, false)
+    await act(async () => h.vm.save())
+  }
+  for (const text of [
+    '{"hidden-sentinel":',
+    "null",
+    "[]",
+    "42",
+    '{"n":1e999}',
+  ]) {
+    await act(async () => {
+      h.vm.setPayload(text)
+    })
+    assert.match(h.vm.payloadError, /JSON/)
+    assert.doesNotMatch(h.vm.payloadError, /hidden-sentinel/)
+    await act(async () => {
+      h.vm.setConfirmed(true)
+    })
+    assert.equal(h.vm.confirmed, false)
+    await act(async () => h.vm.save())
+  }
+  assert.equal(writes, 0)
+  await act(async () => {
+    h.vm.setPayload(original)
+  })
+  assert.equal(h.vm.payloadError, "")
+  await act(async () => {
+    h.vm.setConfirmed(true)
+  })
+  await act(async () => h.vm.save())
+  assert.equal(writes, 1)
 })
