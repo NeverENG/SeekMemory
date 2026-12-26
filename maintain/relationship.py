@@ -5,6 +5,8 @@ from __future__ import annotations
 import datetime
 import json
 from dataclasses import asdict
+from collections.abc import Mapping
+from typing import Any
 
 from .plans import RevisionPlan, RevisionWrite
 from .ports import ArtifactCache, ArtifactStore, SourceStore
@@ -40,7 +42,8 @@ def _scope_of(session_id: str) -> ConversationScope:
     return ConversationScope.UNKNOWN
 
 
-def _event_from_row(row, sources: SourceStore) -> VerifiedRelationshipEvent | None:
+def verified_event_from_row(row: Any, sources: SourceStore, *,
+                            evidence: Mapping[str, Any] | None = None) -> VerifiedRelationshipEvent | None:
     """Recheck immutable identity, session and timezone before replaying a verdict."""
     if (row.subject_id in _RESERVED_SUBJECTS or not row.event_id or not row.source_ids
         or any(not isinstance(source_id, str) or not source_id for source_id in row.source_ids)
@@ -56,7 +59,7 @@ def _event_from_row(row, sources: SourceStore) -> VerifiedRelationshipEvent | No
         return None
     if scope is ConversationScope.UNKNOWN or when.tzinfo is None or when.utcoffset() is None:
         return None
-    loaded = sources.sources_by_ids(list(row.source_ids))
+    loaded = evidence if evidence is not None else sources.sources_by_ids(list(row.source_ids))
     primary = loaded.get(row.primary_source_id)
     if (primary is None or primary.id != row.primary_source_id or primary.role != "user"
         or primary.speaker_id != row.subject_id or primary.at != row.event_at
@@ -102,7 +105,7 @@ def consolidate_relationships(
                      if row.status == "verified")
         validated = tuple(
             (row, event) for row in rows if row.subject_id == subject
-            if (event := _event_from_row(row, sources)) is not None and event.event_at <= as_of
+            if (event := verified_event_from_row(row, sources)) is not None and event.event_at <= as_of
         )
         if not validated:
             continue

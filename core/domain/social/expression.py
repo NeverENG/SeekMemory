@@ -1,6 +1,6 @@
-"""Offline expression preview. No reply, disclosure or authorization decisions.
+"""Bounded expression decision. No reply, disclosure or authorization decisions.
 
-离线预览表达风格，不决定是否回复、披露或授权。
+判断有界表达风格，不决定是否回复、披露或授权。
 """
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ def _reliable(snapshot: RelationshipSnapshot, as_of: datetime) -> bool:
         for value in (snapshot.trust, snapshot.warmth):
             if type(value) not in (int, float) or not -1 <= value <= 1:
                 return False
-        # Offline comparison settings only. These do not govern live interactions.
+        # Conservative evidence minimum. It cannot determine whether a reply is sent.
         return (type(snapshot.evidence_count) is int and snapshot.evidence_count >= 2
                 and min(snapshot.confidence, snapshot.stability, snapshot.familiarity) >= 0.5)
     except (ValueError, TypeError, OverflowError):

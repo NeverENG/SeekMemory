@@ -72,6 +72,7 @@ except ImportError:
 
 
 from .diagnostics import diagnostic, span
+from .profile_correction import apply_correction, parse_correction
 from .ingest_state import ExtractionTask, PreparedExtraction
 from .ingest_selection import ReadyTopic, ResolvedBatch, group_batches, budget_reached
 
@@ -129,6 +130,26 @@ class IngestService:
         self._cache_repairs = cache_repairs or CacheRepairs(artifacts, cache)
         self._impression_writer = MaintenanceWriter(artifacts, cache, defer_cache_errors=True,
                                                     cache_repairs=self._cache_repairs)
+
+    def correct_profile(self, text: str, *, session: str, speaker: str, source_id: str,
+                        private: bool) -> str:
+        """Handle explicit private corrections after immutable user capture only."""
+        if private is not True or not source_id or not self.artifacts or not self.cache or not self.sources:
+            return ""
+        request = parse_correction(text)
+        if request is None:
+            return "unconfirmed" if text.strip(" 。！!") in ("你记错了", "你记反了") else ""
+        try:
+            entity = apply_correction(request, artifacts=self.artifacts, cache=self.cache,
+                                      sources=self.sources, source_id=source_id, session=session,
+                                      speaker=speaker, owner_id=self.owner_id())
+        except Exception:  # A failed or contested write cannot be acknowledged.
+            return "unconfirmed"
+        if not entity:
+            return "unconfirmed"
+        self._cache_repairs.mark(entity, self)
+        self._cache_repairs.repair(entity)
+        return "restored" if request.undo else "corrected"
 
     def usage_snapshot(self) -> dict[str, int]:
         """Read cumulative content-free model usage counters / 读取不含正文的累计模型用量。"""

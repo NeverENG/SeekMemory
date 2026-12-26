@@ -21,7 +21,7 @@ Start and stop share a lifecycle lock. Partial initialization releases resources
 - AstrBotActionPort provides both ActionPort and MessageSender: execute accepts ActionRequest and returns ActionResult; the existing send method delegates to execute and returns a boolean.
 - ProviderChatModel wraps a host extraction/persona provider as ChatModel.
 - SeekMemoryContextAdapter connects Runtime's MemoryContextPort to the existing RecallService.
-- RelationshipReader returns one validated, content-free V2 snapshot per subject from Cache. AstrBot does not gate replies or inject a style directive from relationship state; the independent configured Runtime gate remains separate.
+- RelationshipReader returns one validated, content-free V2 snapshot per subject from Cache. AstrBot does not gate replies on relationship state. The configured Runtime gate remains independent.
 
 Action request text is transient execution input, never an ActionRecord audit field. Unsupported actions return unsupported_action; empty text, missing sessions, unavailable hosts, rejected sends, and execution errors have fixed reason codes. Host exception messages are not returned; cancellation propagates so runtime can recover. The adapter reports execution results without owning retries, audit deduplication, or terminal-state decisions.
 
@@ -78,7 +78,13 @@ Legacy or unsupported runtime services retain capture/recall. Once a runtime wri
 
 Each DSH host context registers once. Unload removes hooks, aborts bridge requests, and clears context caches; late responses cannot inject. Node integration tests exercise the real `scripts/serve.py` memory service and its AgentRuntime ingress.
 
-Relationship mode defaults to observe: `off` skips relationship maintenance, while `observe` and the legacy config value `enforce` currently consolidate verified events only, without changing reply availability or style. Relationship Artifacts remain excluded from Recall and the management catalog. Expression tuning requires separate review and explicit enablement.
+## Single-turn style requests in AstrBot private chat
+
+The default `observe` and legacy `enforce` modes govern observation and consolidation without automatically changing tone. The `off` mode disables both maintenance and style requests. Relationship Artifacts stay outside Recall and the management catalog.
+
+In an AstrBot private conversation with recall permission, send a standalone request such as “请根据我们的熟悉程度调整这次聊天的语气” or “按我们的关系和我聊聊”. Only a full-message match allows the ordinary `inject_memory` hook to request a fixed warm, relaxed or reserved directive from [RelationshipExpressionService](../../../../services/relationship_expression.py). It applies to this turn only and cannot override persona, facts, privacy or permissions. Ordinary chat, refusals, mixed factual questions and distress messages do not trigger it.
+
+The final memory block must include a trusted active persona without a fixed-tone restriction. The service reads the speaker’s active V2 relationship, checks up to 128 sources for the same private session, replays verified events under the stored policy to match the snapshot, then recomputes decay at the current clock. Insufficient evidence, mixed sessions, read failures, degraded recall and tight budgets preserve the original request. The directive contains no scores, identifiers, messages or relationship evidence. It stays outside recall records, writes no state and has no effect on reply eligibility. Fake-host tests verify model inputs only, not how the generated reply sounds.
 
 ## Explicit interfaces and host bindings
 

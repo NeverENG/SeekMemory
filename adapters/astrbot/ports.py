@@ -8,6 +8,8 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
+    from ...app.budget import ContextBudget
+    from ...services.relationship_expression import RelationshipExpressionService
     from ...app.ports import ArtifactCache
     from ...app.runtime.actions import ActionExecutor
     from ...app.runtime.tools import ToolPolicy
@@ -52,6 +54,8 @@ class HookHost(Protocol):
     services: ServiceCollection | None
     store: Store | None
     cache: ArtifactCache | None
+    budget: ContextBudget
+    relationship_expression: RelationshipExpressionService | None
     buffer: AstrBotBuffer | None
     journal: Journal | None
     trace: Trace | None

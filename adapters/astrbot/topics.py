@@ -5,23 +5,65 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from .time import utc8_timestamp
+
 try:
+    from ...app.runtime.policy.followup import followup_delay, requested_followup
     from ...app.runtime.topics import TopicCandidate
 except ImportError:  # Top-level adapter imports / 顶层适配器导入。
+    from app.runtime.policy.followup import followup_delay, requested_followup
     from app.runtime.topics import TopicCandidate
 
 
 class AstrBotTopicSource:
     """Read existing pending evidence without consuming queue state / 读取既有待处理证据，不消费队列状态。"""
 
-    def __init__(self, buffer) -> None:
+    def __init__(self, buffer, *, sources=None, may_remember: Callable[[str, str], bool] | None = None,
+                 idle_seconds: float = 1800) -> None:
         self.buffer = buffer
+        self.sources = sources
+        self.may_remember = may_remember
+        self.idle_seconds = idle_seconds
+
+    def _requested(self, session_id: str, now: float) -> list[TopicCandidate] | None:
+        """An empty list vetoes fallback. Only ordinary input can use pending topics."""
+        latest = self.sources.latest_user_source(session_id)
+        if not latest:
+            return []
+        key = latest["id"]
+        source = self.sources.sources_by_ids([key]).get(key)
+        if (source is None or source.session_id != session_id or source.role != "user"
+                or not source.speaker_id or self.may_remember is None
+                or not self.may_remember(session_id, source.speaker_id)):
+            return []
+        delay = followup_delay(source.text, idle_seconds=self.idle_seconds)
+        if delay is None:
+            return []
+        request = requested_followup(source.text)
+        if request is None:
+            return None
+        if session_id.split(":")[1:] != ["FriendMessage", source.speaker_id] or session_id.startswith(":"):
+            return []
+        at = utc8_timestamp(source.at)
+        if not at or not 0 <= now - at - delay <= 86400:
+            return []
+        return [TopicCandidate(
+            text=request.message, kind="requested_followup", memory_ids=(key,),
+            reason="explicit_private_request",
+        )]
 
     def candidates(
         self, session_id: str, *, now: float, limit: int = 1
     ) -> list[TopicCandidate]:
         """Read bounded candidates for one session using existing validity rules / 按既有有效规则限量读取一个会话的候选。"""
-        if limit <= 0 or self.buffer is None:
+        if limit <= 0:
+            return []
+        if self.sources is not None:
+            requested = self._requested(session_id, now)
+            if requested is not None:
+                return requested
+        if self.buffer is None:
             return []
         try:
             groups = [
@@ -41,6 +83,10 @@ class AstrBotTopicSource:
             if not users:
                 continue
             last = users[-1]
+            # A superseded request must never reappear as free-form conversation.
+            if (requested_followup(last.text) is not None
+                    or followup_delay(last.text, idle_seconds=0) is None):
+                continue
             memory_ids = tuple(
                 str(getattr(row, "source_id", "") or "")
                 for row in rows

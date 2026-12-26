@@ -41,6 +41,7 @@ from ...app.runtime import (
 from ...app.runtime.tracing import RunTracer
 from ...core.domain.operations.capacity import CapacityGovernor, CapacityThresholds, load_thresholds
 from ...core.domain.memory.graph import Graph
+from ...services.relationship_expression import RelationshipExpressionService
 from ...services import (
     AccessPolicy,
     AccessService,
@@ -105,6 +106,7 @@ class AstrBotPlugin(star.Star):
         self.jobs: Jobs | None = None
         self.capacity: CapacityGovernor | None = None
         self.relationship_reader: RelationshipReader | None = None
+        self.relationship_expression: RelationshipExpressionService | None = None
         self._last_runtime_prune_at = 0.0
         self._self_id = ""
         self._started = False
@@ -141,6 +143,7 @@ class AstrBotPlugin(star.Star):
         self.checkpoint = None
         self.dream = None
         self.relationship_reader = None
+        self.relationship_expression = None
         self.data_path = (
             Path(str(self._c("db_path", ""))).expanduser()
             if self._c("db_path", "")
@@ -235,6 +238,9 @@ class AstrBotPlugin(star.Star):
         )
         self.relationship_reader = RelationshipReader(self.cache)
         if self.store is not None:
+            self.relationship_expression = RelationshipExpressionService(
+                self.store.artifacts, self.store.sources, self.store.relationship_events,
+            )
             try:
                 self.store.runtime_episodes.prune(
                     retention_days=int(self._c("runtime_episode_retention_days", 30)),
@@ -309,7 +315,16 @@ class AstrBotPlugin(star.Star):
             proactive_policy=DefaultProactivePolicy(
                 enabled=ProactiveSettings.read(self.settings.get).enabled
             ),
-            topic_source=AstrBotTopicSource(self.buffer),
+            topic_source=AstrBotTopicSource(
+                self.buffer, sources=self.store.sources if self.store is not None else None,
+                may_remember=lambda session, speaker: (
+                    self.settings.get("proactive_enabled") is True
+                    and self.settings.get("runtime_gate_enabled") is True
+                    and self.services is not None
+                    and self.services.access_service.may_remember(session, speaker)
+                ),
+                idle_seconds=ProactiveSettings.read(self.settings.get).idle_seconds,
+            ),
         )
         background = BackgroundService(
             jobs=self.jobs,
@@ -514,7 +529,7 @@ class AstrBotPlugin(star.Star):
             "services", "store", "cache", "tree", "graph", "hybrid_retriever",
             "buffer", "checkpoint", "cache_repairs", "dream", "jobs", "web", "actions",
             "episode_recorder", "action_ledger", "action_executor",
-            "tool_policy", "capacity", "relationship_reader", "run_traces", "run_tracer", "trace",
+            "tool_policy", "capacity", "relationship_reader", "relationship_expression", "run_traces", "run_tracer", "trace",
         ):
             setattr(self, name, None)
         self.hooks.reset()
