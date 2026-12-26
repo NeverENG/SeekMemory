@@ -2,8 +2,7 @@
 /** Read-only Gateway checks. Print only fixed messages, validated counts and dates. */
 import { homedir } from 'node:os';
 import path from 'node:path';
-import { normalize } from '../src/config.js';
-import { KernelClient } from '../src/kernel-client.js';
+import { snapshot } from '../src/diagnostics.js';
 
 const usage = '用法  node scripts/doctor.mjs [--runtime 文件路径 | --data-dir 内核目录]';
 const help = {
@@ -24,27 +23,18 @@ function fail(reason) {
 const count = value => Number.isSafeInteger(value) && value >= 0;
 const amount = value => count(value) ? String(value) : '未知';
 
-function activity(data) {
-  if (data?.gateway?.ready !== true || !Array.isArray(data?.platforms)) {
-    return fail(data?.gateway?.ready === false ? 'http_503' : 'bad_json');
-  }
-  const queue = data.gateway.queue;
-  console.log('Gateway 请求队列  ' + amount(queue?.depth) + '/' + amount(queue?.max));
-  const row = data.platforms.find(item => item?.platform === 'dsh');
-  if (!row) {
+function activity(row) {
+  console.log('Gateway 请求队列  ' + amount(row.depth) + '/' + amount(row.max));
+  if (row.state === 'idle') {
     console.log('本次启动后暂无 DSH 活动。请在 DSH 发一条消息后重试，仍为空请核对插件加载和 runtimePath。');
     return 0;
   }
-  if (!['ok', 'error'].includes(row.health) || !count(row.requests) || !count(row.errors)
-      || !Number.isFinite(row.last_seen_at) || row.last_seen_at < 0 || row.last_seen_at > 8.64e12) {
-    return fail('bad_json');
-  }
   console.log('DSH 最近业务请求  ' + new Date(row.last_seen_at * 1000).toISOString()
-    + '  HTTP ' + amount(row.last_status) + (row.health === 'ok' ? ' 成功' : ' 失败'));
+    + '  HTTP ' + amount(row.last_status) + (row.state === 'ok' ? ' 成功' : ' 失败'));
   const labels = { requests: '请求', errors: '请求失败', captures: '捕获', recalls: '召回',
     deliveries: '交付', host_errors: '宿主错误', extractions: '抽取提交' };
   console.log('本次启动后  ' + Object.entries(labels).map(([key, label]) => label + ' ' + amount(row[key])).join('  '));
-  if (row.health === 'error') {
+  if (row.state === 'error') {
     console.error(row.last_status === 403 ? '请核对 DSH 的 subjectKey 与内核 owner_umo。'
       : '请核对 DSH 插件配置和 Gateway 服务状态，在 DSH 重试后再检查。');
     return 1;
@@ -62,31 +52,25 @@ async function main(args) {
     return 2;
   }
   const file = args[0] === '--runtime' ? args[1] : path.join(args[1] || path.join(homedir(), '.seekmemory', 'kernel'), 'runtime.json');
-  const client = new KernelClient(normalize({ runtimePath: path.resolve(file) }));
-  const health = await client.health();
-  if (!health.ok) return fail(health.reason);
-  if (health.data?.ok !== true || health.data.ready === false) return fail('http_503');
+  const status = await snapshot(path.resolve(file));
+  if (!('pending' in status)) return fail(status.state);
   console.log('本机 Gateway 可达，契约匹配。');
-  const status = await client.status();
-  if (!status.ok) return fail(status.reason);
-  if (!status.data || typeof status.data !== 'object' || Array.isArray(status.data)) return fail('bad_json');
-  const pending = status.data.progress?.pending;
+  const { pending } = status;
   console.log('鉴权通过。内核待抽取消息  ' + amount(pending));
   if (count(pending) && pending > 0) {
     console.log('若长期积压，请核对宿主抽取配置 extractEnabled、llmProvider 和 llmModel。');
   }
-  if (status.data.ledger_valid === false) {
+  if (status.ledgerInvalid) {
     console.error('账本校验未通过，请保留备份并检查内核数据。');
   }
-  const platforms = await client.platforms();
-  if (platforms.reason === 'http_404') {
+  if (status.state === 'legacy') {
     console.log('此版 Gateway 暂无 /platforms。可继续使用基础功能，升级后再查看 DSH 活动。');
-  } else if (!platforms.ok) {
-    return fail(platforms.reason);
-  } else if (activity(platforms.data) !== 0) {
+  } else if (!['ok', 'error', 'idle'].includes(status.state)) {
+    return fail(status.state);
+  } else if (activity(status) !== 0) {
     return 1;
   }
-  return status.data.ledger_valid === false ? 1 : 0;
+  return status.ledgerInvalid ? 1 : 0;
 }
 
 process.exitCode = await main(process.argv.slice(2)).catch(() => fail('exception'));

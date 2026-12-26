@@ -291,7 +291,7 @@ macOS 双击 `start-gateway.command`，回车只启动网关。首次接入个�
 python scripts/start_gateway.py --connect-dsh desktop
 ```
 
-接入需要 Node.js 22.16+。网关启动后重新打开宿主。前台运行时保留窗口，按 Ctrl+C 停止。选 1 查看实时连接，选 6 恢复配置并关闭自启。记忆保存在 `~/.seekmemory/kernel/memory.db`。同一配置的会话共用一个主体，仅供单用户使用。详见 [DSH 接入与恢复](adapters/dsh/README.md)。
+接入需要 Node.js 22.16+。网关启动后重新打开宿主。前台运行时保留窗口，按 Ctrl+C 停止。选 7 打开浏览器图形面板，选 1 查看终端状态，选 6 恢复配置并关闭自启。记忆保存在 `~/.seekmemory/kernel/memory.db`。同一配置的会话共用一个主体，仅供单用户使用。详见 [DSH 接入与恢复](adapters/dsh/README.md)。
 
 ### 安装 AstrBot 插件
 

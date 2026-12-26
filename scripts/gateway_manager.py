@@ -42,12 +42,13 @@ def menu() -> list[str]:
     names = profiles()
     print("SeekMemory  ·  单用户网关")
     print("发现 DSH    " + ("、".join(names) or "暂无配置"))
-    print("回车  前台启动         1  实时连接状态")
+    print("回车  前台启动         1  终端状态")
     print("2     接入并前台启动   3  接入并启用自启")
     print("4     仅启用自启       5  关闭自启")
     print("6     卸载接入并关闭自启，保留记忆库")
+    print("7     打开图形面板（只读）")
     choice = input("选择操作 > ").strip()
-    simple = {"": [], "1": ["--watch"], "4": ["--enable-autostart"], "5": ["--disable-autostart"]}
+    simple = {"": [], "7": ["--panel"], "1": ["--watch"], "4": ["--enable-autostart"], "5": ["--disable-autostart"]}
     if choice in simple:
         return simple[choice]
     if choice not in ("2", "3", "6"):
@@ -165,3 +166,28 @@ def status(folder: Path, watch: bool) -> int:
             return result.returncode
         print("\n每 3 秒刷新    Ctrl+C 退出", flush=True)
         time.sleep(3)
+
+
+def panel(folder: Path) -> int:
+    """Start a separate local viewer without taking the gateway lock."""
+    import webbrowser
+
+    try:
+        child = subprocess.Popen(["node", str(DSH / "tools/panel.mjs"), str(folder / "runtime.json")],
+                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    except FileNotFoundError:
+        raise SystemExit("图形面板需要 Node.js 22.16+。") from None
+    with child:
+        try:
+            url = child.stdout.readline().strip()
+            if not re.fullmatch(r"http://127[.]0[.]0[.]1:[0-9]+/[a-f0-9]{48}/", url):
+                raise SystemExit("无法打开图形面板。请检查 Node.js 版本。")
+            print("图形面板已启动，按 Ctrl+C 关闭面板，网关将继续运行。", flush=True)
+            if not webbrowser.open(url):
+                print("请在本机浏览器打开", url, flush=True)
+            return child.wait()
+        except KeyboardInterrupt:
+            return 0
+        finally:
+            if child.poll() is None:
+                child.terminate()

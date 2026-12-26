@@ -26,9 +26,12 @@ macOS 双击仓库根目录的 `start-gateway.command` 打开菜单。命令行�
 | 自动选择唯一的 DSH 配置并启用自启 | `python scripts/start_gateway.py --connect-dsh --enable-autostart` |
 | 只安装并启动网关服务 | `python scripts/start_gateway.py --enable-autostart` |
 | 查看自启、已发现的配置、鉴权、队列和本次启动以来的 DSH 活动 | `python scripts/start_gateway.py --status` |
+| 在本机浏览器查看连接、积压和 DSH 业务统计 | `python scripts/start_gateway.py --panel` |
 | 每 3 秒刷新终端面板，按 Ctrl+C 退出查看 | `python scripts/start_gateway.py --watch` |
 | 停止服务并关闭自启 | `python scripts/start_gateway.py --disable-autostart` |
 | 退出宿主后恢复指定配置，移除链接并关闭网关自启 | `python scripts/start_gateway.py --uninstall desktop` |
+
+图形面板在可见时每 3 秒更新，按 Ctrl+C 停止面板进程，网关继续运行。面板只显示诊断状态和统计，不打开记忆库。
 
 有多个配置时请在 `--connect-dsh` 或 `--uninstall` 后写明名称。已接入源码表示发现插件链接，实际活动以业务请求计数为准。卸载保留数据库和备份，关闭自启会影响共用此服务的其他配置。前台网关需单独按 Ctrl+C 停止。
 

@@ -55,14 +55,17 @@ def main() -> int:
     parser.add_argument("--connect-dsh", nargs="?", const="", metavar="PROFILE", help="接入指定或唯一的 DSH 配置")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--status", action="store_true", help="查看连接状态和适配器")
+    modes.add_argument("--panel", action="store_true", help="打开本机只读图形面板")
     modes.add_argument("--watch", action="store_true", help="持续刷新连接状态")
     modes.add_argument("--enable-autostart", action="store_true", help="安装并启动当前用户的网关服务")
     modes.add_argument("--disable-autostart", action="store_true", help="停止并移除当前用户的网关服务")
     modes.add_argument("--uninstall", nargs="?", const="", metavar="PROFILE", help="恢复 DSH 配置并关闭自启，保留记忆")
     args = parser.parse_args(manager.menu() if sys.argv[1:] == ["--menu"] else None)
     folder = args.data_dir.expanduser().resolve()
-    if args.connect_dsh is not None and (args.status or args.watch or args.disable_autostart or args.uninstall is not None):
+    if args.connect_dsh is not None and (args.panel or args.status or args.watch or args.disable_autostart or args.uninstall is not None):
         parser.error("接入只能与前台启动或启用自启一起使用。")
+    if args.panel:
+        return manager.panel(folder)
     if args.status or args.watch:
         try:
             return manager.status(folder, args.watch)

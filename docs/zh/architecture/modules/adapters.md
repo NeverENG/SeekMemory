@@ -51,6 +51,8 @@ AstrBot 最低声明版本 v4.24.1 的标准非流式流水线在 `ResultDecorat
 
 启动器在 macOS 用 LaunchAgent、在 Linux 用 systemd 用户服务运行同一前台入口。它只枚举 DSH 配置，多个配置必须指定目标。`--status` 和 `--watch` 复用 DSH doctor 区分源码链接与宿主实际活动。`--uninstall` 仅在源码链接和备份重建的配置完全匹配时恢复，保留数据库。
 
+`--panel` 在本机随机端口提供只读浏览器面板，与命令行共享 DSH 诊断探测。浏览器只接收经过校验的汇总值和固定状态。面板不打开记忆库，关闭面板不影响网关。
+
 Runtime 的 `accept_user` 仅对有稳定事件编号、明确标记为 private 且主体、说话人均与单用户网关所有者相同的新私聊保留说话人编号。群聊与未确认身份沿用原先的空编号。既有 Source 不回填，重放不改写原始证据。抽取描述的对象可能不同于说话人，召回仍须经过披露规则。
 
 `adapters/loopback/runtime.py` 组装现有 Store、Buffer、RecallService 和 StatusService；`adapters/loopback/server.py` 负责本机 HTTP、令牌验证、请求映射及资源关闭。`scripts/serve.py` 只负责解析命令行并保留原来的启动方式（`python scripts/serve.py --data-dir <dir>`）。这属于宿主传输与组合根，不属于 core 规则或 services 用例；不依赖 AstrBot SDK。真实入口另在 `adapters/loopback/runtime_ingress.py` 组合进程内 AgentRuntime：用户消息经 HostGateway 生成 RuntimeInput，Source 仍由现有 `/capture` 的 Buffer 路径唯一保存，助手消息沿用同一捕获与 reply_to 关联。
