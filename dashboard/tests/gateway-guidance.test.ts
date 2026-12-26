@@ -60,7 +60,10 @@ void test("disconnect and ledger failures override pending guidance", () => {
   assert.match(gatewayGuidance(pending, false).detail, /宿主抽取设置/)
   const ledger = { ...pending, ledgerInvalid: true }
   assert.match(gatewayGuidance(ledger, false).title, /账本/)
-  assert.match(gatewayGuidance(ledger, true).title, /连接中断/)
+  const unavailable = gatewayGuidance(ledger, true)
+  assert.match(unavailable.title, /暂时无法读取网关状态/)
+  assert.match(unavailable.detail, /保留当前页面/)
+  assert.doesNotMatch(unavailable.detail, /刷新|断开连接/)
   assert.equal(gatewayGuidance(null, false).problem, false)
 })
 

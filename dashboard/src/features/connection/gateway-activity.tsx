@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { GatewayCommand } from "./gateway-command"
 import { Activity, ArrowUpRight, ChevronDown } from "lucide-react"
 import { Button, DetailDrawer } from "@/ui"
@@ -19,6 +19,8 @@ export function GatewayStatus({
   read: () => Promise<GatewayActivity>
 }) {
   const [data, setData] = useState<GatewayActivity | null>(null)
+  const recovery = useRef<HTMLDetailsElement>(null)
+  const retry = useRef<HTMLButtonElement>(null)
   const [error, setError] = useState(false)
   const [open, setOpen] = useState(false)
   const [observation, setObservation] = useState<ActivityWindow | null>(null)
@@ -39,6 +41,8 @@ export function GatewayStatus({
         if (active) {
           if (open)
             setObservation((previous) => observeActivity(previous, next))
+          if (open && recovery.current?.contains(document.activeElement))
+            retry.current?.focus()
           setData(next)
           setError(false)
         }
@@ -133,6 +137,22 @@ export function GatewayStatus({
               </Button>
             </div>
           )}
+          {error && (
+            <details
+              ref={recovery}
+              className="mb-4 rounded-xl border p-4 text-sm"
+            >
+              <summary className="cursor-pointer font-medium">
+                多次失败后如何重新打开
+              </summary>
+              <p className="mt-3 leading-6">
+                在启动菜单选择
+                7，或运行下方命令。新页面不会带入未保存的内容，请先保留需要的输入。此操作不修改
+                DSH 配置。
+              </p>
+              <GatewayCommand mode="panel" />
+            </details>
+          )}
           {!row &&
             !problem &&
             (data?.dshSetup === "single" || data?.dshSetup === "multiple") && (
@@ -162,6 +182,7 @@ export function GatewayStatus({
             <Button
               size="sm"
               variant="outline"
+              ref={retry}
               aria-disabled={checking}
               onClick={() => {
                 if (!checking) setAttempt((v) => v + 1)

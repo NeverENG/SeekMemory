@@ -95,10 +95,10 @@ function setupAdvice(setup: GatewayActivity["dshSetup"]) {
 export function gatewayGuidance(data: GatewayActivity | null, error: boolean) {
   if (error)
     return {
-      label: "连接中断",
-      title: "管理界面与网关的连接中断",
+      label: "状态读取失败",
+      title: "暂时无法读取网关状态",
       detail:
-        "请确认网关仍在运行。如果网关已重启，请从启动菜单选 7 重新打开管理界面。",
+        "请保留当前页面，等待自动重试或点击「重新检查」。若多次失败，请确认网关仍在运行。",
       problem: true,
     }
   if (!data)
