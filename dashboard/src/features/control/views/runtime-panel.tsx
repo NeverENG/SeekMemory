@@ -1,5 +1,6 @@
-import { Badge, Button, JsonView } from "@/ui"
+import { Badge, Button } from "@/ui"
 import type { ManagementClient, RuntimeStatus } from "../model"
+import { RecallPreferences } from "./recall-preferences"
 import { CompanionPanel } from "./companion-panel"
 import { PersonaEvidence } from "./persona-evidence"
 
@@ -30,6 +31,7 @@ export function RuntimePanel({
       <div className="workspace-intro">
         <h1 className="text-2xl font-semibold">运行检测与任务</h1>
       </div>
+      {status?.ready && <RecallPreferences status={status} />}
       {status?.companion && <CompanionPanel data={status.companion} />}
       {status?.ready &&
         !status.companion &&
@@ -264,8 +266,8 @@ export function RuntimePanel({
               ))}
             </ul>
           </section>
-          <div className="grid gap-6 lg:grid-cols-2">
-            <section className="space-y-3">
+          {!!status?.pending.length && (
+            <section className="surface-panel space-y-3 p-6">
               <h2 className="font-semibold">会话汇总</h2>
               <ul className="space-y-2 text-sm">
                 {status?.pending.map((item) => (
@@ -276,15 +278,7 @@ export function RuntimePanel({
                 ))}
               </ul>
             </section>
-            <section className="space-y-3">
-              <h2 className="font-semibold">当前配置</h2>
-              <p className="text-xs text-muted-foreground">
-                配置编辑使用 AstrBot
-                插件配置页。此处展示实际配置，不代表所有历史配置项均已接入执行路径。
-              </p>
-              <JsonView value={status?.config ?? {}} />
-            </section>
-          </div>
+          )}
         </>
       )}
     </section>

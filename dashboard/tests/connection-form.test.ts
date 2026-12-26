@@ -10,7 +10,7 @@ import type {
   RuntimeStatus,
 } from "../src/features/control/model.ts"
 
-void test("connection form labels credentials, blocks duplicate submission while loading, and can retry after an error", async () => {
+void test("console connection handles retries and displays only host-supported recall settings", async () => {
   const dom = new Window({ url: "http://127.0.0.1:8766/" })
   const before = Object.getOwnPropertyDescriptors(globalThis)
   const globals = {
@@ -126,6 +126,7 @@ void test("connection form labels credentials, blocks duplicate submission while
           status: {
             ...status,
             persona: null,
+            config: {},
             capabilities: { maintenanceTasks: false },
           },
           busy: false,
@@ -138,6 +139,66 @@ void test("connection form labels credentials, blocks duplicate submission while
     assert.ok(!node.textContent?.includes("AstrBot"))
     for (const button of node.querySelectorAll("button"))
       assert.equal(button.disabled, true)
+    assert.match(node.textContent ?? "", /未提供召回设置/)
+    assert.equal(
+      node.querySelector('a[href="#/store"]')?.textContent,
+      "选择初始人格"
+    )
+    const renderHost = async (current: RuntimeStatus) => {
+      await act(async () =>
+        root.render(
+          createElement(runtime.RuntimePanel, {
+            status: current,
+            busy: false,
+            client: mockClient,
+            onAction: () =>
+              assert.fail("reading settings should never trigger maintenance"),
+          })
+        )
+      )
+      const panel = node.querySelector('[aria-label="回答时怎样使用记忆"]')
+      assert.ok(panel)
+      return panel
+    }
+    const host = {
+      ...status,
+      persona: null,
+      config: { owner_umo: "PRIVATE_SENTINEL", recall_k: 8, budget_chars: 900 },
+      budget: {
+        injection_chars: 600,
+        system_chars: 1600,
+        group_context_messages: 20,
+        history_messages: 24,
+        source_recall_enabled: true,
+        source_recall_hours: 12,
+        source_recall_max_candidates: 80,
+        estimate_tokens: 1375,
+      },
+    }
+    const summary = await renderHost(host)
+    assert.match(summary.textContent ?? "", /8 条/)
+    assert.match(summary.textContent ?? "", /600 字符/)
+    assert.match(summary.textContent ?? "", /900 字符/)
+    assert.match(summary.textContent ?? "", /12 小时/)
+    assert.match(summary.textContent ?? "", /80 条/)
+    assert.ok(!node.textContent?.includes("PRIVATE_SENTINEL"))
+    const advanced = summary.querySelector("button")
+    assert.ok(advanced)
+    await act(async () => advanced.click())
+    assert.match(summary.textContent ?? "", /PRIVATE_SENTINEL/)
+    await act(async () => advanced.click())
+    const off = await renderHost({
+      ...host,
+      budget: { ...host.budget, source_recall_enabled: false },
+    })
+    assert.doesNotMatch(off.textContent ?? "", /12 小时|80 条/)
+    const missing = await renderHost({
+      ...host,
+      config: { recall_k: -1, budget_chars: 900 },
+      budget: null,
+    })
+    assert.doesNotMatch(missing.textContent ?? "", /-1 条|600 字符/)
+    assert.match(missing.textContent ?? "", /未提供/)
   } finally {
     await act(async () => root.unmount())
     await vite.close()

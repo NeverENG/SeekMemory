@@ -38,6 +38,8 @@ Enter the query, full session UMO, and actual speaker ID to preview the assemble
 
 ## Status and maintenance tasks
 
+The runtime page shows the configured recall count, the runtime character budget and the scope of recent source retrieval. It shows a differing configured budget separately. Requests, relevance and privacy rules can further limit what is used. After adjusting the character budget or source retrieval in AstrBot, reload the plugin and verify the reported values. The collapsed read-only configuration can contain session identifiers. The standalone console does not supply recall preferences. Its link opens the persona store or studio.
+
 - The status page shows engine state, ledger verification, provider configuration, pending sessions/topics, capacity, Dream, and checkpoint data. The provider check sends no model request and does not guarantee network access, quota, or a successful generation.
 - **Extract now** processes queued topics and may call the configured extraction model. Check written, skipped, warning, and remaining pending counts, not only task completion.
 - **Weekly maintenance** runs self-impression aggregation, decay, merging, and persona handling. A bootstrapped persona may receive one bounded synthesis call when its interval is due; failures keep the current persona.
