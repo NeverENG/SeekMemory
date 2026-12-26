@@ -1,37 +1,66 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import {
   selectDisclosure,
   type Diagnostic,
   type ManagementClient,
-} from "./model"
+} from "./model.ts"
+
+const empty = { query: "", umo: "", speaker: "" }
 
 export function useDiagnostics(client: ManagementClient) {
-  const [query, setQuery] = useState("")
-  const [umo, setUmo] = useState("")
-  const [speaker, setSpeaker] = useState("")
+  const [fields, setFields] = useState(empty)
   const [result, setResult] = useState<Diagnostic | null>(null)
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
+  const active = useRef<symbol | null>(null)
+  const { query, umo, speaker } = fields
+  const valid = Boolean(query.trim() && umo.trim() && speaker.trim())
+
+  function edit(change: Partial<typeof fields>) {
+    // Invalidate the request even if the user later restores the original text.
+    active.current = null
+    setBusy(false)
+    setResult(null)
+    setError("")
+    setFields((previous) => ({ ...previous, ...change }))
+  }
+
   const diagnose = async () => {
+    if (!valid || active.current) return
+    const request = Symbol()
+    active.current = request
     setBusy(true)
     setError("")
     setResult(null)
     try {
-      setResult(await client.diagnose({ query, umo, speaker }))
+      const preview = await client.diagnose({
+        query,
+        umo,
+        speaker,
+      })
+      if (active.current === request) setResult(preview)
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "诊断失败")
+      if (active.current === request)
+        setError(failure instanceof Error ? failure.message : "诊断失败")
     } finally {
-      setBusy(false)
+      if (active.current === request) {
+        active.current = null
+        setBusy(false)
+      }
     }
   }
   return {
     disclosure: result ? selectDisclosure(result) : [],
-    query,
-    setQuery,
-    umo,
-    setUmo,
-    speaker,
-    setSpeaker,
+    ...fields,
+    setQuery: (query: string) => edit({ query }),
+    setUmo: (umo: string) => edit({ umo }),
+    setSpeaker: (speaker: string) => edit({ speaker }),
+    clear: () => edit(empty),
+    fillDsh: () => {
+      if (!umo && !speaker)
+        edit({ umo: "loopback:default", speaker: "loopback:default" })
+    },
+    valid,
     result,
     error,
     busy,

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { Activity, ChevronDown } from "lucide-react"
+import { Activity, ArrowUpRight, ChevronDown } from "lucide-react"
 import { Button, DetailDrawer } from "@/ui"
 import { gatewayGuidance, type GatewayActivity } from "./model"
 
@@ -123,6 +123,13 @@ export function GatewayStatus({
               <p className="mt-4 text-xs text-muted-foreground">
                 请求统计从本次启动起累计，召回包含未命中请求。
               </p>
+              <a
+                className="console-link mt-4"
+                href="#/system?section=diagnose"
+                onClick={() => setOpen(false)}
+              >
+                打开只读召回诊断 <ArrowUpRight size={15} aria-hidden="true" />
+              </a>
             </>
           )}
         </section>

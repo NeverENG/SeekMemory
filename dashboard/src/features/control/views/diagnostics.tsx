@@ -1,3 +1,4 @@
+import { useRef } from "react"
 import { Badge, Button, Input, JsonView, Textarea } from "@/ui"
 import type { ManagementClient } from "../model"
 import { useDiagnostics } from "../use-diagnostics"
@@ -10,7 +11,12 @@ const disclosureLabels: Record<string, string> = {
 }
 
 export function Diagnostics({ client }: { client: ManagementClient }) {
+  const message = useRef<HTMLTextAreaElement>(null)
+  const session = useRef<HTMLInputElement>(null)
   const {
+    clear,
+    fillDsh,
+    valid,
     query,
     setQuery,
     umo,
@@ -31,20 +37,53 @@ export function Diagnostics({ client }: { client: ManagementClient }) {
           只读预演，不调用模型或修改记忆。
         </p>
       </div>
-      <div className="surface-panel space-y-4 p-6">
+      <form
+        className="surface-panel space-y-4 p-4 sm:p-6"
+        autoComplete="off"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void diagnose()
+        }}
+      >
+        <div className="rounded-xl bg-muted/40 p-4 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-semibold">单用户 DSH 填写说明</h2>
+            {!umo && !speaker && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  fillDsh()
+                  message.current?.focus()
+                }}
+              >
+                填入 DSH 默认编号
+              </Button>
+            )}
+          </div>
+          <p className="mt-2 text-xs leading-5 text-muted-foreground">
+            固定主体模式下，两项编号都填写实际的 subjectKey。默认编号{" "}
+            <code>loopback:default</code>{" "}
+            按非私聊预演，宿主的私聊标记、条数和字数限制可能改变结果。
+          </p>
+        </div>
         <label htmlFor="diagnostic-umo" className="block space-y-2 text-sm">
           <span>会话 UMO</span>
           <Input
+            ref={session}
+            required
             id="diagnostic-umo"
             value={umo}
             maxLength={500}
             onChange={(event) => setUmo(event.target.value)}
-            placeholder="napcat:FriendMessage:123456"
+            placeholder="完整会话标识"
           />
         </label>
         <label htmlFor="diagnostic-speaker" className="block space-y-2 text-sm">
           <span>说话人 ID</span>
           <Input
+            required
             id="diagnostic-speaker"
             value={speaker}
             maxLength={200}
@@ -55,6 +94,8 @@ export function Diagnostics({ client }: { client: ManagementClient }) {
         <label htmlFor="diagnostic-query" className="block space-y-2 text-sm">
           <span>查询消息</span>
           <Textarea
+            ref={message}
+            required
             id="diagnostic-query"
             value={query}
             maxLength={4000}
@@ -62,15 +103,23 @@ export function Diagnostics({ client }: { client: ManagementClient }) {
             onChange={(event) => setQuery(event.target.value)}
           />
         </label>
-        <Button
-          disabled={busy || !query.trim() || !umo.trim() || !speaker.trim()}
-          onClick={() => {
-            void diagnose()
-          }}
-        >
-          {busy ? "诊断中…" : "运行只读诊断"}
-        </Button>
-      </div>
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" disabled={busy || !valid}>
+            {busy ? "诊断中…" : "运行只读诊断"}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!umo && !query && !speaker}
+            onClick={() => {
+              clear()
+              session.current?.focus()
+            }}
+          >
+            清空
+          </Button>
+        </div>
+      </form>
       {error && (
         <p role="alert" className="text-destructive">
           {error}
@@ -103,7 +152,7 @@ export function Diagnostics({ client }: { client: ManagementClient }) {
             ))}
           </div>
           <h2 className="text-lg font-semibold">预计注入内容</h2>
-          <p className="rounded-xl border bg-primary/5 p-6 text-sm leading-7 whitespace-pre-wrap">
+          <p className="rounded-xl border bg-primary/5 p-6 text-sm leading-7 wrap-anywhere whitespace-pre-wrap">
             {result.block || "本次不会注入记忆"}
           </p>
           <section className="surface-panel space-y-3 p-5">

@@ -3,8 +3,10 @@ import { test } from "node:test"
 import { Window } from "happy-dom"
 import { act, createElement, useEffect } from "react"
 import { createRoot } from "react-dom/client"
+import { useDiagnostics } from "../src/features/control/use-diagnostics.ts"
 import { useControl } from "../src/features/control/use-control.ts"
 import type {
+  Diagnostic,
   ManagementClient,
   RuntimeStatus,
 } from "../src/features/control/model.ts"
@@ -101,7 +103,12 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
-async function mountControl(client: ManagementClient) {
+const mountControl = (client: ManagementClient) => mountHook(client, useControl)
+
+async function mountHook<T>(
+  client: ManagementClient,
+  useModel: (client: ManagementClient) => T
+) {
   const dom = new Window()
   const globals = {
     window: dom,
@@ -115,9 +122,9 @@ async function mountControl(client: ManagementClient) {
       writable: true,
       value,
     })
-  let current: ReturnType<typeof useControl> | undefined
+  let current: T | undefined
   function Probe({ source }: { source: ManagementClient }) {
-    const vm = useControl(source)
+    const vm = useModel(source)
     useEffect(() => {
       current = vm
     }, [vm])
@@ -244,4 +251,117 @@ void test("replacing the injected client invalidates the previous client's reads
     old.resolve(records)
   })
   assert.deepEqual(h.vm.source, { status: "ready", records: [] })
+})
+
+void test("diagnostic edits invalidate replies even after returning to the same speaker", async (t) => {
+  const old = deferred<Diagnostic>()
+  const latest = deferred<Diagnostic>()
+  let calls = 0
+  const h = await mountHook(
+    clientWith({
+      diagnose: () => (++calls === 1 ? old.promise : latest.promise),
+    }),
+    useDiagnostics
+  )
+  t.after(() => h.close())
+  await act(async () => {
+    h.vm.setUmo("room")
+    h.vm.setSpeaker("a")
+    h.vm.setQuery("sample")
+  })
+  await act(async () => {
+    void h.vm.diagnose()
+    void h.vm.diagnose()
+  })
+  assert.equal(calls, 1)
+  await act(async () => h.vm.setSpeaker("b"))
+  await act(async () => h.vm.setSpeaker("a"))
+  assert.equal(h.vm.busy, false)
+  assert.equal(calls, 1)
+  await act(async () => {
+    void h.vm.diagnose()
+  })
+  const preview = {
+    block: "latest",
+    info: { disclosure: { item: "hint" } },
+    visible: [],
+    excluded: [],
+  }
+  await act(async () => latest.resolve(preview))
+  await act(async () => old.resolve({ ...preview, block: "stale" }))
+  assert.equal(h.vm.result?.block, "latest")
+  assert.equal(h.vm.disclosure.length, 1)
+  await act(async () => h.vm.setQuery("changed"))
+  assert.equal(h.vm.result, null)
+  assert.deepEqual(h.vm.disclosure, [])
+  await act(async () => h.vm.clear())
+  assert.deepEqual([h.vm.query, h.vm.umo, h.vm.speaker], ["", "", ""])
+  assert.equal(calls, 2)
+})
+
+void test("a stale diagnostic failure cannot stop a newer request", async (t) => {
+  const first = deferred<void>()
+  const second = deferred<void>()
+  let calls = 0
+  const h = await mountHook(
+    clientWith({
+      async diagnose() {
+        const n = ++calls
+        await (n === 1 ? first : second).promise
+        throw new Error("failure " + n)
+      },
+    }),
+    useDiagnostics
+  )
+  t.after(() => h.close())
+  await act(async () => {
+    h.vm.setUmo("room")
+    h.vm.setSpeaker("a")
+    h.vm.setQuery("sample")
+  })
+  await act(async () => {
+    void h.vm.diagnose()
+  })
+  await act(async () => h.vm.setUmo("elsewhere"))
+  await act(async () => {
+    void h.vm.diagnose()
+  })
+  await act(async () => first.resolve())
+  assert.equal(h.vm.error, "")
+  assert.equal(h.vm.busy, true)
+  await act(async () => second.resolve())
+  assert.equal(h.vm.error, "failure 2")
+  await act(async () => h.vm.setQuery("retry"))
+  assert.equal(h.vm.error, "")
+})
+
+void test("DSH defaults require an explicit action and never overwrite manual IDs", async (t) => {
+  let calls = 0
+  const h = await mountHook(
+    clientWith({
+      async diagnose(input) {
+        calls++
+        assert.deepEqual(input, {
+          query: " sample ",
+          umo: "loopback:default",
+          speaker: "loopback:default",
+        })
+        return { block: "", info: {}, visible: [], excluded: [] }
+      },
+    }),
+    useDiagnostics
+  )
+  t.after(() => h.close())
+  await act(async () => h.vm.setSpeaker("custom"))
+  await act(async () => h.vm.fillDsh())
+  assert.equal(h.vm.speaker, "custom")
+  assert.equal(h.vm.umo, "")
+  await act(async () => h.vm.clear())
+  await act(async () => h.vm.fillDsh())
+  await act(async () => h.vm.setQuery("  "))
+  await act(async () => h.vm.diagnose())
+  assert.equal(calls, 0)
+  await act(async () => h.vm.setQuery(" sample "))
+  await act(async () => h.vm.diagnose())
+  assert.equal(calls, 1)
 })
