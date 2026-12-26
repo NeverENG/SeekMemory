@@ -36,6 +36,47 @@ class LiveRuntimeIngressTest(unittest.TestCase):
     def _source(self, service: MemoryService, source_id: str) -> dict:
         return asdict(service.store.sources.sources_by_ids([source_id])[source_id])
 
+    def test_only_explicit_private_owner_events_keep_the_speaker(self) -> None:
+        for i, (private, scene, speaker, expected) in enumerate((
+            (True, "private", "owner", "owner"),
+            (True, "private", "someone-else", ""),
+            (False, "group", "owner", ""),
+            (True, "group", "owner", ""),
+            (False, "private", "owner", ""),
+        )):
+            request = self._user()
+            request["event_id"] = f"msg-{i}"
+            request["input"].update(private=private, scene=scene, speaker_id=speaker, event_id=f"msg-{i}")
+            status, result = self.live.runtime_event(request)
+            self.assertEqual(status, 200)
+            self.assertEqual(self._source(self.live, result["source_id"])["speaker_id"], expected)
+            self.assertEqual(self.live.buffer.items[-1].speaker_id, expected)
+
+    def test_private_event_without_stable_id_keeps_legacy_identity(self) -> None:
+        request = self._user()
+        request.pop("event_id")
+        request["input"].pop("event_id")
+        request["input"].update(private=True, scene="private")
+        _, legacy = self.legacy.capture({
+            "subject_key": "owner", "role": "user", "text": "hello?", "at": "2026-11-05T00:00:00.000Z",
+        })
+        status, replay = self.live.runtime_event(request)
+        self.assertEqual(status, 200)
+        self.assertEqual(replay["source_id"], legacy["source_id"])
+
+    def test_private_replay_preserves_existing_anonymous_source(self) -> None:
+        request = self._user()
+        request["input"].update(private=True, scene="private")
+        _, original = self.live.capture({
+            "subject_key": "owner", "role": "user", "text": "hello?", "msg_id": "u1",
+            "at": "2026-11-05T00:00:00.000Z",
+        })
+        status, replay = self.live.runtime_event(request)
+        self.assertEqual(status, 200)
+        self.assertEqual(replay["source_id"], original["source_id"])
+        self.assertEqual(self._source(self.live, original["source_id"])["speaker_id"], "")
+        self.assertEqual(len(self.live.buffer.items), 1)
+
     def test_user_and_assistant_evidence_matches_legacy_capture(self) -> None:
         user = self._user()
         legacy_status, old = self.legacy.capture({

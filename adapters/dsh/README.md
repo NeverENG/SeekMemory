@@ -15,7 +15,24 @@ python scripts/start_gateway.py --connect-dsh desktop
 - 工具在 `$DSH_HOME/profiles`（默认 `~/.dsh/profiles`）查找已有配置，将原始清单和已有补丁备份到 `seekmemory-backups`，链接当前源码，并写入发现文件的绝对路径。请保留源码目录。自定义补丁或冲突安装需手动合并。
 - 所有会话共用 `loopback:default`，请勿用于多人宿主。工具不配置模型或自动开启抽取。保留网关窗口，重启宿主，发一条消息，再在仓库根目录运行 `node adapters/dsh/scripts/doctor.mjs` 检查连接及活动。
 - 以后运行 `python scripts/start_gateway.py` 即可。默认数据目录为 `~/.seekmemory/kernel`。若首次指定 `--data-dir`，之后启动也要使用同一目录。请勿分享含令牌的 `runtime.json`。
-- 恢复时先退出宿主，核对安装后是否有其他修改。从打印的备份目录恢复 `package.json` 和原有 `cordis.patch.yml`，原先没有补丁时移除工具生成的补丁。仅移除配置下的 `node_modules/dsh-seekmemory` 链接，保留源码和记忆库。
+- 自动卸载遇到手工修改会停止。需要手动恢复时先退出宿主，核对安装后是否有其他修改。从打印的备份目录恢复 `package.json` 和原有 `cordis.patch.yml`，原先没有补丁时移除工具生成的补丁。仅移除配置下的 `node_modules/dsh-seekmemory` 链接，保留源码和记忆库。
+
+### 用户自启与连接面板
+
+macOS 双击仓库根目录的 `start-gateway.command` 打开菜单。命令行也可以在仓库根目录运行以下操作。首次启用前先停止前台网关。
+
+| 操作 | 命令 |
+| --- | --- |
+| 自动选择唯一的 DSH 配置并启用自启 | `python scripts/start_gateway.py --connect-dsh --enable-autostart` |
+| 只安装并启动网关服务 | `python scripts/start_gateway.py --enable-autostart` |
+| 查看自启、已发现的配置、鉴权、队列和本次启动以来的 DSH 活动 | `python scripts/start_gateway.py --status` |
+| 每 3 秒刷新终端面板，按 Ctrl+C 退出查看 | `python scripts/start_gateway.py --watch` |
+| 停止服务并关闭自启 | `python scripts/start_gateway.py --disable-autostart` |
+| 退出宿主后恢复指定配置，移除链接并关闭网关自启 | `python scripts/start_gateway.py --uninstall desktop` |
+
+有多个配置时请在 `--connect-dsh` 或 `--uninstall` 后写明名称。已接入源码表示发现插件链接，实际活动以业务请求计数为准。卸载保留数据库和备份，关闭自启会影响共用此服务的其他配置。前台网关需单独按 Ctrl+C 停止。
+
+macOS 使用当前用户的 LaunchAgent，Linux 使用 systemd 用户服务。默认在用户登录后启动，Linux 已启用 linger 时可随用户管理器在开机时启动。工具不会更改 linger。请保持解释器、源码路径和数据目录不变，移动前先关闭自启。服务只运行 Python 网关，DSH 宿主和模型由用户单独启动与配置。
 
 ## 归属（ownership）
 

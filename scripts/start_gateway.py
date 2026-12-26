@@ -9,7 +9,6 @@ import json
 import os
 from pathlib import Path
 import socket
-import subprocess
 import sys
 from typing import BinaryIO
 
@@ -18,6 +17,7 @@ if sys.version_info < (3, 10):
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from scripts import gateway_manager as manager  # noqa: E402
 from adapters.loopback.server import serve  # noqa: E402
 
 
@@ -52,9 +52,32 @@ def main() -> int:
     """Launch with a stable data directory and optional DSH setup / 启动网关并可选接入 DSH。"""
     parser = argparse.ArgumentParser(description="SeekMemory 本机单用户网关")
     parser.add_argument("--data-dir", type=Path, default=Path.home() / ".seekmemory" / "kernel")
-    parser.add_argument("--connect-dsh", metavar="PROFILE", help="为指定的单用户 DSH 配置安装并连接适配器")
-    args = parser.parse_args()
+    parser.add_argument("--connect-dsh", nargs="?", const="", metavar="PROFILE", help="接入指定或唯一的 DSH 配置")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--status", action="store_true", help="查看连接状态和适配器")
+    modes.add_argument("--watch", action="store_true", help="持续刷新连接状态")
+    modes.add_argument("--enable-autostart", action="store_true", help="安装并启动当前用户的网关服务")
+    modes.add_argument("--disable-autostart", action="store_true", help="停止并移除当前用户的网关服务")
+    modes.add_argument("--uninstall", nargs="?", const="", metavar="PROFILE", help="恢复 DSH 配置并关闭自启，保留记忆")
+    args = parser.parse_args(manager.menu() if sys.argv[1:] == ["--menu"] else None)
     folder = args.data_dir.expanduser().resolve()
+    if args.connect_dsh is not None and (args.status or args.watch or args.disable_autostart or args.uninstall is not None):
+        parser.error("接入只能与前台启动或启用自启一起使用。")
+    if args.status or args.watch:
+        try:
+            return manager.status(folder, args.watch)
+        except KeyboardInterrupt:
+            return 0
+    if args.disable_autostart:
+        manager.service(folder, False)
+        return 0
+    if args.uninstall is not None:
+        name = manager.select_profile(args.uninstall)
+        manager.adapter(folder, name, "check")
+        if sys.platform in ("linux", "darwin"):
+            manager.service(folder, False)
+        manager.adapter(folder, name, "uninstall")
+        return 0
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (folder / ".gateway.lock").open("a+b") as handle:
         try:
@@ -64,13 +87,11 @@ def main() -> int:
         runtime = folder / "runtime.json"
         _check_existing(runtime)
         if args.connect_dsh is not None:
-            tool = ROOT / "adapters/dsh/tools/connect-local.mjs"
-            try:
-                result = subprocess.run(["node", str(tool), args.connect_dsh, str(runtime)])
-            except FileNotFoundError:
-                parser.error("连接 DSH 需要 Node.js 22.16+。仅启动网关时可省略 --connect-dsh。")
-            if result.returncode:
-                return 1
+            manager.adapter(folder, manager.select_profile(args.connect_dsh))
+        if args.enable_autostart:
+            handle.close()
+            manager.service(folder, True)
+            return 0
         print(f"本地记忆库  {folder / 'memory.db'}", flush=True)
         print("请保留此窗口。按 Ctrl+C 停止网关，已保存的记忆会保留。", flush=True)
         serve(folder, quiet=True)

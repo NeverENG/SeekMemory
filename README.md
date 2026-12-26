@@ -285,13 +285,13 @@ python scripts/try_memory.py --interactive
 
 ### 启动持久网关并接入 DeepSeek Harness
 
-macOS 双击 `start-gateway.command`，回车只启动网关。首次接入个人 DSH 时，先启动一次宿主创建配置，退出宿主后在提示处输入配置名（如 `desktop`）。也可以在仓库根目录运行以下命令。
+macOS 双击 `start-gateway.command`，回车只启动网关。首次接入个人 DSH 时，先启动一次宿主创建配置，退出宿主后选 2 接入并前台启动，或选 3 接入并启用用户自启。仅有一个 DSH 配置时自动选中，多个配置时按提示选择。也可以在仓库根目录运行以下命令。
 
 ```bash
 python scripts/start_gateway.py --connect-dsh desktop
 ```
 
-接入需要 Node.js 22.16+。网关启动后重新打开宿主，保留网关窗口。以后运行 `python scripts/start_gateway.py` 即可。按 Ctrl+C 停止，记忆保存在 `~/.seekmemory/kernel/memory.db`。同一配置的会话共用一个主体，仅供单用户使用。详见 [DSH 接入与恢复](adapters/dsh/README.md)。
+接入需要 Node.js 22.16+。网关启动后重新打开宿主。前台运行时保留窗口，按 Ctrl+C 停止。选 1 查看实时连接，选 6 恢复配置并关闭自启。记忆保存在 `~/.seekmemory/kernel/memory.db`。同一配置的会话共用一个主体，仅供单用户使用。详见 [DSH 接入与恢复](adapters/dsh/README.md)。
 
 ### 安装 AstrBot 插件
 
