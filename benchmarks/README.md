@@ -336,3 +336,16 @@ python -m benchmarks.conversation > conversation-after.json
 ```
 
 对比每组的 `corpus_sha256` 和逐例 `rows`。纠错 24 例经过消息钩子、SQLite 和重新加载后的查询，含撤销及拒写。关系表达 16 例检查是否应提供语气指令。主动关心 16 例检查运行时派发、时机和抑制。旧版没有相应能力也可能通过负例。三组均使用合成输入，无真实模型、平台送达或真人体验评分。分层测试自动运行当前版本的 56 例。
+
+### 扩展对话与召回对照
+
+在包含旧版测试夹具的完整源码目录上运行。每条命令启动独立进程。
+
+```sh
+for suite in natural_expression multi_followup open_correction recall_audit recall_transfer; do
+  python -m benchmarks.$suite --repo "$BASE" > "$suite-before.json"
+  python -m benchmarks.$suite > "$suite-after.json"
+done
+```
+
+新增 90 例。自然语气 24 例检查日常社交消息和不应触发的场景。多事项 18 例复用 AstrBot 测试宿主、临时 SQLite 和虚拟时钟，逐次校验发送时间、收件会话、主题、次数和模型调用。开放式纠错 30 例检查更正、撤销、越权和误写。召回扩展 18 例覆盖相邻属性、不同时间、证据冲突和错主体。原审计 24 例已用于定位问题，现作为固定回归。所有结果均为离线规则与集成检查，不能估算线上准确率。

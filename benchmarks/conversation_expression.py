@@ -75,7 +75,7 @@ def _prepare(db, cache, case: Case, now: datetime) -> None:
         raise RuntimeError("missing relationship projection")
 
 
-async def evaluate(now: datetime) -> list[dict]:
+async def evaluate(now: datetime, cases: tuple[Case, ...] = CASES) -> list[dict]:
     """Collect directives. Older builds had no online service, so report this explicitly."""
     from core.graph import Graph
     from recall.pipeline import query_block
@@ -86,7 +86,7 @@ async def evaluate(now: datetime) -> list[dict]:
     if supported:
         from services.relationship_expression import RelationshipExpressionService
     rows = []
-    for case in CASES:
+    for case in cases:
         db = open_store(":memory:")
         try:
             cache = Cache(db.artifacts)
