@@ -53,26 +53,30 @@ class ConsoleRuntime:
 
     def status(self) -> dict:
         """Report actual console capabilities; no provider or scheduler is started."""
-        return {
-            "ready": True,
-            "checks": [
-                {"name": "engine", "ok": True, "detail": "独立控制台已连接"},
-                {"name": "ledger", "ok": self.status_service.ledger_valid(),
-                 "detail": "账本哈希链"},
-            ],
-            "activeTask": None,
-            "pending": [],
-            "pendingTopics": [],
-            "extractionPolicy": {"backlogThreshold": 30, "topicTtlSeconds": 86400,
-                                 "maxTopicsPerBatch": 6},
-            "capacity": None,
-            "persona": self.status_service.persona(),
-            "checkpointPending": None,
-            "schedulerCount": 0,
-            "config": {},
-            "capabilities": {"maintenanceTasks": False},
-        }
+        return console_status(self.status_service)
 
     def close(self) -> None:
         """Release the database connection owned by this process."""
         self.store.close()
+
+
+def console_status(status_service: StatusService) -> dict:
+    return {
+        "ready": True,
+        "checks": [
+            {"name": "engine", "ok": True, "detail": "独立控制台已连接"},
+            {"name": "ledger", "ok": status_service.ledger_valid(),
+             "detail": "账本哈希链"},
+        ],
+        "activeTask": None,
+        "pending": [],
+        "pendingTopics": [],
+        "extractionPolicy": {"backlogThreshold": 30, "topicTtlSeconds": 86400,
+                             "maxTopicsPerBatch": 6},
+        "capacity": None,
+        "persona": status_service.persona(),
+        "checkpointPending": None,
+        "schedulerCount": 0,
+        "config": {},
+        "capabilities": {"maintenanceTasks": False},
+    }

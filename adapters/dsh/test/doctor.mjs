@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer, get } from 'node:http';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -116,32 +116,12 @@ test('legacy 204 with a JSON body is treated as an empty plan and the next call 
   assert.equal((await client.health()).ok, true);
 });
 
-test('browser panel exposes only aggregate diagnostics and rejects foreign or write requests', async t => {
-  const { createPanel } = await import('../tools/panel.mjs');
+test('diagnostic snapshots return only validated states and aggregates', async t => {
+  const { snapshot } = await import('../src/diagnostics.js');
   for (const [options, expected] of [[{}, 'ok'], [{ rows: [] }, 'idle'], [{ status: 401 }, 'http_401'],
-    [{ platformStatus: 404 }, 'legacy'],
-    [{ rows: [{ ...row, health: 'error', last_status: 403 }] }, 'error']]) {
+    [{ platformStatus: 404 }, 'legacy'], [{ rows: [{ ...row, health: 'error', last_status: 403 }] }, 'error']]) {
     const ctx = await fixture(t, options);
-    const panel = await createPanel(ctx.file);
-    t.after(() => { panel.server.closeAllConnections(); panel.server.close(); });
-    const home = await fetch(panel.url);
-    assert.equal(home.status, 200);
-    assert.match(home.headers.get('content-security-policy'), /frame-ancestors 'none'/);
-    assert.equal(home.headers.get('cache-control'), 'no-store');
-    assert.ok(!(await home.text()).includes(token));
-    const url = panel.url + 'snapshot';
-    assert.equal((await fetch(url, { method: 'POST' })).status, 405);
-    assert.equal((await fetch(url, { headers: { Origin: 'https://example.org' } })).status, 403);
-    const rejected = await new Promise((resolve, reject) => {
-      get(url, { headers: { Host: 'example.org' } }, res => {
-        res.resume();
-        resolve(res.statusCode);
-      }).on('error', reject);
-    });
-    assert.equal(rejected, 403);
-    assert.equal((await fetch(new URL('/snapshot', url))).status, 404);
-    assert.equal(ctx.calls.length, 0);
-    const data = await (await fetch(url)).json();
+    const data = await snapshot(ctx.file);
     assert.equal(data.state, expected);
     assert.ok(!JSON.stringify(data).includes(token));
     if (expected === 'ok') {

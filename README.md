@@ -285,13 +285,15 @@ python scripts/try_memory.py --interactive
 
 ### 启动持久网关并接入 DeepSeek Harness
 
-macOS 双击 `start-gateway.command`，回车只启动网关。首次接入个人 DSH 时，先启动一次宿主创建配置，退出宿主后选 2 接入并前台启动，或选 3 接入并启用用户自启。仅有一个 DSH 配置时自动选中，多个配置时按提示选择。也可以在仓库根目录运行以下命令。
+macOS 双击 `start-gateway.command` 并按回车，或在仓库根目录执行以下命令。首次接入个人 DSH 前，先打开一次宿主创建配置，然后退出宿主。
 
 ```bash
-python scripts/start_gateway.py --connect-dsh desktop
+python scripts/start_gateway.py --launch
 ```
 
-接入需要 Node.js 22.16+。网关启动后重新打开宿主。前台运行时保留窗口，按 Ctrl+C 停止。选 7 打开浏览器图形面板，选 1 查看终端状态，选 6 恢复配置并关闭自启。记忆保存在 `~/.seekmemory/kernel/memory.db`。同一配置的会话共用一个主体，仅供单用户使用。详见 [DSH 接入与恢复](adapters/dsh/README.md)。
+启动器会在缺少页面时用 pnpm 构建 Dashboard，备份并接入唯一的 DSH 配置，启动网关并在本机浏览器自动登录管理界面。需要 Python 3.10+，DSH 接入需要 Node.js 22.16+。多个配置请用 `--launch --connect-dsh desktop` 指定名称，无配置也可以使用 Dashboard。重新打开宿主后，在 Dashboard 顶部点“网关在线”查看实际活动。
+
+选 0 仅启动网关，选 7 打开管理界面且不修改 DSH。前台运行时保留窗口，按 Ctrl+C 停止。选 1 查看终端状态，选 6 恢复配置并关闭自启。记忆保存在 `~/.seekmemory/kernel/memory.db`。同一配置的会话共用一个主体，仅供单用户使用。详见 [DSH 接入与恢复](adapters/dsh/README.md)。
 
 ### 安装 AstrBot 插件
 

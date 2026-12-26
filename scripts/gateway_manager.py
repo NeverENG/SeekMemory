@@ -42,13 +42,14 @@ def menu() -> list[str]:
     names = profiles()
     print("SeekMemory  ·  单用户网关")
     print("发现 DSH    " + ("、".join(names) or "暂无配置"))
-    print("回车  前台启动         1  终端状态")
+    print("回车  一键启动并打开 Dashboard（仅有一个 DSH 配置时将备份并接入，请先退出宿主）")
+    print("0     仅启动网关       1  终端状态")
     print("2     接入并前台启动   3  接入并启用自启")
     print("4     仅启用自启       5  关闭自启")
     print("6     卸载接入并关闭自启，保留记忆库")
-    print("7     打开图形面板（只读）")
+    print("7     打开 Dashboard 管理界面（不修改 DSH）")
     choice = input("选择操作 > ").strip()
-    simple = {"": [], "7": ["--panel"], "1": ["--watch"], "4": ["--enable-autostart"], "5": ["--disable-autostart"]}
+    simple = {"": ["--launch"], "0": [], "7": ["--panel"], "1": ["--watch"], "4": ["--enable-autostart"], "5": ["--disable-autostart"]}
     if choice in simple:
         return simple[choice]
     if choice not in ("2", "3", "6"):
@@ -168,26 +169,15 @@ def status(folder: Path, watch: bool) -> int:
         time.sleep(3)
 
 
-def panel(folder: Path) -> int:
-    """Start a separate local viewer without taking the gateway lock."""
-    import webbrowser
-
+def ensure_dashboard() -> None:
+    """Build the bundled SPA on first use, before touching any profile or database."""
+    if (ROOT / "pages/memory/index.html").is_file():
+        return
+    folder = ROOT / "dashboard"
+    print("首次启动需要构建 Dashboard，请稍候…", flush=True)
     try:
-        child = subprocess.Popen(["node", str(DSH / "tools/panel.mjs"), str(folder / "runtime.json")],
-                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-    except FileNotFoundError:
-        raise SystemExit("图形面板需要 Node.js 22.16+。") from None
-    with child:
-        try:
-            url = child.stdout.readline().strip()
-            if not re.fullmatch(r"http://127[.]0[.]0[.]1:[0-9]+/[a-f0-9]{48}/", url):
-                raise SystemExit("无法打开图形面板。请检查 Node.js 版本。")
-            print("图形面板已启动，按 Ctrl+C 关闭面板，网关将继续运行。", flush=True)
-            if not webbrowser.open(url):
-                print("请在本机浏览器打开", url, flush=True)
-            return child.wait()
-        except KeyboardInterrupt:
-            return 0
-        finally:
-            if child.poll() is None:
-                child.terminate()
+        if not (folder / "node_modules/.bin/vite").exists():
+            subprocess.run(["pnpm", "install", "--frozen-lockfile"], check=True, cwd=folder)
+        subprocess.run(["pnpm", "build"], check=True, cwd=folder)
+    except (FileNotFoundError, subprocess.CalledProcessError):
+        raise SystemExit("构建失败。请安装 Node.js 和 pnpm，在 dashboard 目录运行 pnpm install --frozen-lockfile 与 pnpm build。") from None

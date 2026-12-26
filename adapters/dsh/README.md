@@ -26,12 +26,15 @@ macOS 双击仓库根目录的 `start-gateway.command` 打开菜单。命令行�
 | 自动选择唯一的 DSH 配置并启用自启 | `python scripts/start_gateway.py --connect-dsh --enable-autostart` |
 | 只安装并启动网关服务 | `python scripts/start_gateway.py --enable-autostart` |
 | 查看自启、已发现的配置、鉴权、队列和本次启动以来的 DSH 活动 | `python scripts/start_gateway.py --status` |
-| 在本机浏览器查看连接、积压和 DSH 业务统计 | `python scripts/start_gateway.py --panel` |
+| 构建缺失页面、接入唯一 DSH 并打开 Dashboard | `python scripts/start_gateway.py --launch` |
+| 打开 Dashboard 管理界面，保持现有 DSH 配置 | `python scripts/start_gateway.py --panel` |
 | 每 3 秒刷新终端面板，按 Ctrl+C 退出查看 | `python scripts/start_gateway.py --watch` |
 | 停止服务并关闭自启 | `python scripts/start_gateway.py --disable-autostart` |
 | 退出宿主后恢复指定配置，移除链接并关闭网关自启 | `python scripts/start_gateway.py --uninstall desktop` |
 
-图形面板在可见时每 3 秒更新，按 Ctrl+C 停止面板进程，网关继续运行。面板只显示诊断状态和统计，不打开记忆库。
+首次缺少页面时需要 Node.js 和 pnpm，源代码更新后可用 `pnpm --dir dashboard build` 重新构建。只有一个 DSH 配置时，`--launch` 尝试自动接入。没有配置、存在多个配置或自定义补丁冲突时，仍可打开 Dashboard。多个配置可用 `--launch --connect-dsh web` 显式选择。接入后请重启宿主。
+
+菜单 7 和 `--panel` 现在打开具有管理权限的原 Dashboard。顶部的网关状态按钮可展开诊断详情，每 3 秒刷新。关闭标签页不停止网关。登录票据一次有效，45 秒后过期。刷新页面或断开后，重新选择菜单 7 即可打开同一实例。请勿分享打开链接、`.dashboard.json` 或 `runtime.json`。仅查看终端状态请用 `--status`。
 
 有多个配置时请在 `--connect-dsh` 或 `--uninstall` 后写明名称。已接入源码表示发现插件链接，实际活动以业务请求计数为准。卸载保留数据库和备份，关闭自启会影响共用此服务的其他配置。前台网关需单独按 Ctrl+C 停止。
 

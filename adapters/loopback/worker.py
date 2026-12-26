@@ -27,6 +27,7 @@ class WorkItem:
     query: dict[str, str] = field(default_factory=dict)
     done: threading.Event = field(default_factory=threading.Event)
     result: tuple[int, dict] | None = None
+    local_call: Callable[[MemoryService], tuple[int, dict]] | None = None
 
 
 class ServiceWorker:
@@ -102,6 +103,8 @@ class ServiceWorker:
             self._status = dict(payload)
 
     def _dispatch(self, service: MemoryService, item: WorkItem) -> tuple[int, dict]:
+        if item.local_call is not None:
+            return item.local_call(service)
         handler = getattr(service, item.route)
         # POST routes carry a body; GET routes always receive their query mapping.
         return handler(item.body) if item.body is not None else handler(item.query)

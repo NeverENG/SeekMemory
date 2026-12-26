@@ -7,6 +7,7 @@ connection keeps its single-thread ownership and probes never wait for a slow jo
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 import hmac
 import json
 import os
@@ -17,7 +18,7 @@ import tempfile
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, ContextManager
 
 from .bounded_io import DeadlineReader, IngressError
 from .contract import (CAPABILITIES, CONTRACT_MAX, CONTRACT_MIN, CONTRACT_VERSION,
@@ -40,8 +41,8 @@ _REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 
 def make_handler(worker: ServiceWorker, token: str, *, health: dict[str, Any],
-                 metrics: GatewayMetrics, quiet: bool = False):
-    activity = PlatformActivity()
+                 metrics: GatewayMetrics, quiet: bool = False, activity: PlatformActivity | None = None):
+    activity = activity or PlatformActivity()
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.0"
@@ -296,7 +297,8 @@ def _install_sigterm() -> None:
 
 
 def serve(data_dir: Path, *, port: int = 0, token: str = "",
-          config: dict[str, Any] | None = None, quiet: bool = False) -> None:
+          config: dict[str, Any] | None = None, quiet: bool = False,
+          companion: Callable[[ServiceWorker, PlatformActivity], ContextManager] | None = None) -> None:
     """Bind loopback, publish discovery metadata and remove it again on exit."""
     settings = dict(config or {})
     metrics = GatewayMetrics()
@@ -318,7 +320,8 @@ def serve(data_dir: Path, *, port: int = 0, token: str = "",
     published: dict[str, Any] | None = None
     try:
         credential = token or secrets.token_urlsafe(24)
-        handler = make_handler(worker, credential, health=health, metrics=metrics,
+        activity = PlatformActivity()
+        handler = make_handler(worker, credential, health=health, metrics=metrics, activity=activity,
                                quiet=quiet)
         server = ThreadingHTTPServer(("127.0.0.1", port), handler)
         runtime = {"port": server.server_address[1], "token": credential,
@@ -329,7 +332,8 @@ def serve(data_dir: Path, *, port: int = 0, token: str = "",
         print(f"runtime file: {data_dir / 'runtime.json'}", flush=True)
         _install_sigterm()
         try:
-            server.serve_forever()
+            with companion(worker, activity) if companion else nullcontext():
+                server.serve_forever()
         except KeyboardInterrupt:
             pass
     finally:

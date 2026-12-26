@@ -1,0 +1,73 @@
+"""Exercise the real console and gateway against one temporary owner."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from http.client import HTTPConnection
+
+from scripts.gateway_dashboard import launch_url
+
+
+class DashboardGatewayTest(unittest.TestCase):
+    def test_shared_worker_and_one_use_login(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            child = subprocess.Popen([sys.executable, "-IBS", "scripts/start_gateway.py", "--data-dir", d], env={**os.environ, "DSH_HOME": d},
+                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            try:
+                for _ in range(200):
+                    if (root / ".dashboard.json").exists():
+                        break
+                    if child.poll() is not None:
+                        self.fail(child.stdout.read().decode())
+                    time.sleep(.05)
+                meta = json.loads((root / ".dashboard.json").read_text())
+                gw = json.loads((root / "runtime.json").read_text())
+                base, ticket = launch_url(root).split("#launch=")
+                if os.name == "posix":
+                    self.assertEqual((root / ".dashboard.json").stat().st_mode & 0o077, 0)
+
+                def call(path, token="", body=None, endpoint=meta, origin=base.rstrip("/"), code=200):
+                    conn = HTTPConnection("127.0.0.1", endpoint["port"], timeout=5)
+                    try:
+                        conn.request("GET" if body is None else "POST", path,
+                                     None if body is None else json.dumps(body), {
+                                         "Authorization": "Bearer " + token, "Origin": origin,
+                                         "X-SeekMemory-Platform": "dsh", "Content-Type": "application/json"})
+                        response = conn.getresponse()
+                        self.assertEqual(response.status, code, path)
+                        return json.loads(response.read())
+                    finally:
+                        conn.close()
+
+                call("/api/manage/status", gw["token"], code=401)
+                call("/api/launch", ticket, {}, origin="http://example.org", code=403)
+                call("/api/launch", "invalid", {}, code=401)
+                from unittest.mock import patch
+                with patch("scripts.gateway_dashboard.time.time", return_value=time.time() - 60):
+                    expired = launch_url(root).split("#launch=")[1]
+                call("/api/launch", expired, {}, code=401)
+                token = call("/api/launch", ticket, {})["token"]
+                call("/api/launch", ticket, {}, code=401)
+                self.assertNotEqual(token, gw["token"])
+                call("/api/activity", code=401)
+                self.assertTrue(call("/api/manage/status", token)["ready"])
+                call("/persona", gw["token"], {"text": "demo"}, gw)
+                persona = call("/api/manage/status", token)["persona"]
+                self.assertEqual(persona["text"], "demo")
+                call("/capture", gw["token"], {"text": "synthetic"}, gw)
+                activity = call("/api/activity", token)
+                self.assertEqual(activity["pending"], 1)
+                self.assertEqual(activity["dsh"]["captures"], 1)
+                self.assertNotIn("synthetic", str(activity))
+            finally:
+                child.terminate()
+                output, _ = child.communicate(timeout=10)
+            self.assertNotIn(token.encode(), output)
+            if os.name == "posix":
+                self.assertFalse((root / ".dashboard.json").exists())
+                self.assertFalse((root / "runtime.json").exists())
