@@ -1,5 +1,5 @@
 import { ResourceState } from "./page-parts"
-import { useCallback, useState } from "react"
+import { useCallback, useRef, useState } from "react"
 import { Button } from "@/ui"
 import type { ManagementClient } from "@/features/control/model"
 import { ArtifactEditor } from "@/features/control/views/artifact-editor"
@@ -10,14 +10,21 @@ import { MemoryMap } from "@/features/memory-graph/views/memory-map"
 import { ImpressionsPage } from "@/features/impressions/views/impressions-page"
 import { DreamPage } from "@/features/dream/views/dream-page"
 import { StorePage } from "@/features/persona-store/views/store-page"
-import { useRoute } from "./routing"
+import { RouteGuard, useRoute, type Guard } from "./routing"
 import { useResource } from "./use-resource"
 import { Sidebar } from "./sidebar"
 import "./console.css"
 import "./console-effects.css"
 
 export function ConsoleWorkspace({ client }: { client: ManagementClient }) {
-  const route = useRoute()
+  const guard = useRef<Guard | null>(null)
+  const register = useCallback((block: Guard) => {
+    guard.current = block
+    return () => {
+      if (guard.current === block) guard.current = null
+    }
+  }, [])
+  const route = useRoute(guard)
   const [collapsed, setCollapsed] = useState(false)
   const readDetail = useCallback((id: string) => client.detail(id), [client])
   const read = useCallback(() => client.status(), [client])
@@ -53,14 +60,16 @@ export function ConsoleWorkspace({ client }: { client: ManagementClient }) {
         break
       }
       content = (
-        <PersonaPage
-          client={client}
-          status={status.data}
-          revision={route.revision}
-          onInspect={setEditor}
-          studio={route.page === "studio"}
-          onSaved={status.reload}
-        />
+        <RouteGuard.Provider value={register}>
+          <PersonaPage
+            client={client}
+            status={status.data}
+            revision={route.revision}
+            onInspect={setEditor}
+            studio={route.page === "studio"}
+            onSaved={status.reload}
+          />
+        </RouteGuard.Provider>
       )
       break
     case "memory":

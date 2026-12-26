@@ -9,7 +9,11 @@ import { parseRoute, seedSchema } from "../src/features/shell/model.ts"
 import { filterGraph, layoutGraph } from "../src/features/memory-graph/model.ts"
 import { loadGraph } from "../src/dev/load-fixtures.ts"
 import { useResource } from "../src/features/shell/use-resource.ts"
-import { useRoute } from "../src/features/shell/routing.ts"
+import {
+  useRoute,
+  type Guard,
+  type RouteChange,
+} from "../src/features/shell/routing.ts"
 
 void test("hash links validate pages and preserve encoded node identities", () => {
   assert.deepEqual(parseRoute("#/memory?node=a%2Fb%20c"), {
@@ -94,9 +98,10 @@ void test("stale async results, unmount and hash back/forward do not leak old pa
   const fast = () => Promise.resolve("fresh")
   let vm: ReturnType<typeof useResource<string>> | undefined
   let route: ReturnType<typeof useRoute> | undefined
+  const guard: { current: Guard | null } = { current: null }
   function Probe({ read }: { read: () => Promise<string> }) {
     const state = useResource(read),
-      page = useRoute()
+      page = useRoute(guard)
     useEffect(() => {
       vm = state
       route = page
@@ -124,6 +129,29 @@ void test("stale async results, unmount and hash back/forward do not leak old pa
       assert.equal(route?.node, parseRoute(hash).node)
     }
     await act(async () => root.render(createElement(Probe, { read: slow })))
+    const pending: RouteChange[] = []
+    guard.current = (change) => {
+      if (change) pending.push(change)
+    }
+    const navigate = async (hash: string) => {
+      await act(async () => {
+        dom.location.hash = hash
+        dom.dispatchEvent(new dom.HashChangeEvent("hashchange"))
+      })
+    }
+    await navigate("#/home")
+    assert.equal(route?.page, "memory")
+    await act(async () => pending.at(-1)?.stay())
+    assert.equal(dom.location.hash, "#/memory?node=load-2")
+    await navigate("#/studio")
+    const stale = pending.at(-1)
+    await navigate("#/persona?revision=7")
+    assert.equal(stale?.leave(), false)
+    assert.equal(route?.page, "memory")
+    await act(async () => {
+      assert.equal(pending.at(-1)?.leave(), true)
+    })
+    assert.equal(route?.revision, 7)
     await act(async () => root.unmount())
     await act(async () => finish("after-unmount"))
   } finally {

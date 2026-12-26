@@ -1,6 +1,15 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react"
+import {
+  useCallback,
+  useContext,
+  useLayoutEffect,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react"
 import { Button, DetailDrawer, Input } from "@/ui"
 import type { ManagementClient } from "@/features/control/model"
+import { RouteGuard, type RouteChange } from "@/features/shell/routing"
 import { useResource } from "@/features/shell/use-resource"
 import { ResourceState } from "@/features/shell/page-parts"
 import {
@@ -45,7 +54,9 @@ export function PersonaEditor({
   const current = replacement ?? vm.data
   const draft = changes ?? current?.settings
   const [styleName, setStyleName] = useState("")
-  const [confirm, setConfirm] = useState<"close" | "reload" | null>(null)
+  const [confirm, setConfirm] = useState<
+    "close" | "reload" | RouteChange | null
+  >(null)
   const [reloading, setReloading] = useState(false)
   const keep = useRef<HTMLButtonElement>(null)
   const previousFocus = useRef<HTMLElement | null>(null)
@@ -66,10 +77,37 @@ export function PersonaEditor({
     if (confirm) keep.current?.focus()
     else previousFocus.current?.focus()
   }, [confirm])
+  const guard = useContext(RouteGuard)
+  useLayoutEffect(() => {
+    if (!guard || !(dirty || busy || reloading)) return
+    return guard((change) => {
+      if (!change) {
+        setConfirm((value) => (typeof value === "object" ? null : value))
+        return
+      }
+      if (acting.current) {
+        change.stay()
+        return
+      }
+      if (!confirm && document.activeElement instanceof HTMLElement)
+        previousFocus.current = document.activeElement
+      setConfirm(change)
+    })
+  }, [guard, dirty, busy, reloading, confirm])
+  const stay = () => {
+    if (acting.current) return
+    if (confirm && typeof confirm === "object") confirm.stay()
+    setConfirm(null)
+  }
+  const discard = () => {
+    if (acting.current) return
+    if (confirm && typeof confirm === "object" && !confirm.leave()) return
+    onClose()
+  }
   const requestClose = () => {
     if (acting.current) return
     if (confirm) {
-      setConfirm(null)
+      stay()
       return
     }
     if (!dirty) {
@@ -177,7 +215,7 @@ export function PersonaEditor({
               type="button"
               variant="outline"
               disabled={reloading}
-              onClick={() => setConfirm(null)}
+              onClick={stay}
             >
               保留草稿
             </Button>
@@ -191,8 +229,8 @@ export function PersonaEditor({
                 {reloading ? "正在重新加载…" : "放弃并重新加载"}
               </Button>
             ) : (
-              <Button type="button" variant="destructive" onClick={onClose}>
-                放弃并关闭
+              <Button type="button" variant="destructive" onClick={discard}>
+                {confirm === "close" ? "放弃并关闭" : "放弃并离开"}
               </Button>
             )}
           </div>
