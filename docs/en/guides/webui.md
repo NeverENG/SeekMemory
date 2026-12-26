@@ -97,7 +97,7 @@ Open read-only recall diagnostics from the gateway drawer. In fixed single-user 
 
 Enter the query, full session UMO, and actual speaker ID to preview the assembled block, candidates, and disclosure decisions. Diagnostics use the real recall path but do not call a model, write memory, or consume designated one-time delivery state. They preview memory context, not the full model answer; random exploration may change candidates between runs.
 
-Enter the full ID from memory details in the ID lookup and press Enter. The case-sensitive lookup runs locally on this result. Eligibility includes visibility and designated delivery conditions. Exclusions have no per-item reason. An unlisted ID does not prove absence, and a missing disclosure record does not imply silence. Expand the raw data section to inspect decision metrics and full candidate lists.
+In memory details, select “复制记忆 ID” on the content tab. If clipboard access fails, copy manually from the read-only field. Paste the full ID into the diagnostic lookup and press Enter. The case-sensitive lookup runs locally on this result. Eligibility includes visibility and designated delivery conditions. Exclusions have no per-item reason. An unlisted ID does not prove absence, and a missing disclosure record does not imply silence. Expand the raw data section to inspect decision metrics and full candidate lists.
 
 ## Status and maintenance tasks
 

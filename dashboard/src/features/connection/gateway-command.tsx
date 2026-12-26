@@ -1,6 +1,6 @@
 import { useId, useState } from "react"
-import { Copy } from "lucide-react"
-import { Button, Input } from "@/ui"
+import { CopyButton } from "@/ui/copy-button"
+import { Input } from "@/ui"
 import { gatewayCommand, type GatewayMode } from "./model"
 
 export function GatewayCommand({ mode }: { mode: GatewayMode }) {
@@ -76,19 +76,6 @@ export function GatewayCommand({ mode }: { mode: GatewayMode }) {
 }
 
 function CopyCommand({ command, label }: { command: string; label: string }) {
-  const [copy, setCopy] = useState<"idle" | "pending" | "done" | "failed">(
-    "idle"
-  )
-  const copyCommand = async () => {
-    if (copy === "pending") return
-    setCopy("pending")
-    try {
-      await navigator.clipboard.writeText(command)
-      setCopy("done")
-    } catch {
-      setCopy("failed")
-    }
-  }
   return (
     <>
       <code className="block rounded-lg bg-muted p-3 text-xs wrap-anywhere select-all">
@@ -99,20 +86,12 @@ function CopyCommand({ command, label }: { command: string; label: string }) {
           </span>
         ))}
       </code>
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        aria-disabled={copy === "pending"}
-        onClick={() => void copyCommand()}
-      >
-        <Copy aria-hidden="true" />
-        {label}
-      </Button>
-      <p role="status" className="mt-2 text-xs leading-5 text-muted-foreground">
-        {copy === "done" && "已复制，请核对参数后运行。"}
-        {copy === "failed" && "无法自动复制，请手动选择上方命令并复制。"}
-      </p>
+      <CopyButton
+        text={command}
+        label={label}
+        success="已复制，请核对参数后运行。"
+        failure="无法自动复制，请手动选择上方命令并复制。"
+      />
     </>
   )
 }
