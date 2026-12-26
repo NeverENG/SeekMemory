@@ -216,3 +216,38 @@ void test("召回只统计本轮成功请求，独立回退时所有增量重新
   const idle = observeActivity(null, { ...snapshot, dsh: null })
   assert.equal(observeActivity(idle, sample(1, 0, 0))?.newRecalls, 1)
 })
+
+void test("本轮 HTTP 失败和宿主上报分开计数，后续成功不掩盖轮询间的失败", () => {
+  const sample = (errors: number, hostErrors?: number) => ({
+    ...snapshot,
+    dsh: {
+      ...row,
+      requests: 40,
+      errors,
+      ...(hostErrors === undefined ? {} : { host_errors: hostErrors }),
+    },
+  })
+  const initial = observeActivity(null, sample(8, 5))
+  assert.equal(initial?.newErrors, 0)
+  assert.equal(initial?.newHostErrors, 0)
+  const recovered = observeActivity(initial, sample(9, 5))
+  assert.equal(recovered?.newErrors, 1)
+  assert.equal(recovered?.newHostErrors, 0)
+  const report = observeActivity(recovered, sample(9, 7))
+  assert.equal(report?.newHostErrors, 2)
+  assert.equal(report?.newErrors, 1)
+  assert.deepEqual(observeActivity(report, sample(9, 7)), report)
+  for (const rollback of [sample(8, 7), sample(9, 6)]) {
+    assert.deepEqual(
+      observeActivity(report, rollback),
+      observeActivity(null, rollback)
+    )
+  }
+  const idle = observeActivity(null, { ...snapshot, dsh: null })
+  assert.equal(observeActivity(idle, sample(0, 1))?.newHostErrors, 1)
+  const missing = observeActivity(report, sample(10))
+  assert.equal(missing?.newErrors, 2)
+  assert.equal(missing?.newHostErrors, null)
+  assert.equal(observeActivity(missing, sample(11, 8))?.newHostErrors, null)
+  assert.equal(observeActivity(null, sample(11))?.newHostErrors, null)
+})

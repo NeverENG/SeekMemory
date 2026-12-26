@@ -100,6 +100,25 @@ export function GatewayStatus({
             <p className="mt-2 text-sm leading-6 text-muted-foreground">
               {detail}
             </p>
+            {observation &&
+              (observation.newErrors > 0 ||
+                (observation.newHostErrors ?? 0) > 0) && (
+                <div className="mt-3 space-y-1 border-t pt-3 text-sm leading-6 tabular-nums">
+                  <p className="font-semibold text-destructive">
+                    本轮检测到异常
+                  </p>
+                  <p>DSH HTTP 失败 {observation.newErrors} 次</p>
+                  <p>
+                    宿主上报错误{" "}
+                    {observation.newHostErrors === null
+                      ? "次数未知"
+                      : observation.newHostErrors + " 次"}
+                  </p>
+                  <p className="text-xs leading-5 text-muted-foreground">
+                    后续请求成功也会保留本轮记录。请核对宿主日志，再重新计数验证。
+                  </p>
+                </div>
+              )}
             {!problem && data && (
               <div className="mt-3 space-y-1 border-t pt-3 text-sm font-medium wrap-anywhere tabular-nums">
                 {observation ? (
@@ -118,7 +137,7 @@ export function GatewayStatus({
               </div>
             )}
           </div>
-          {data && !problem && (
+          {data && !data.ledgerInvalid && (
             <div className="mb-4 flex flex-wrap items-center gap-3">
               <p className="min-w-32 flex-1 text-xs leading-5 text-muted-foreground">
                 召回请求包含未命中和重试，不能证明记忆已注入回复。只读诊断不计入。

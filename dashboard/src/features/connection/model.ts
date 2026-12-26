@@ -30,6 +30,10 @@ export type GatewayActivity = z.infer<typeof activity>
 
 export type ActivityWindow = {
   requests: number
+  errors: number
+  hostErrors: number | null
+  newErrors: number
+  newHostErrors: number | null
   captures: number
   recalls: number
   newRecalls: number
@@ -48,18 +52,37 @@ export function observeActivity(
   if (data.ledgerInvalid) return null
   const {
     requests = 0,
+    errors = 0,
     captures = 0,
     recalls = 0,
     extractions = 0,
   } = data.dsh ?? {}
+  // An idle gateway has no reports. Older active gateways may omit this field.
+  const hostErrors = data.dsh ? (data.dsh.host_errors ?? null) : 0
   const reset =
     !previous ||
+    errors < previous.errors ||
+    (hostErrors !== null &&
+      previous.hostErrors !== null &&
+      hostErrors < previous.hostErrors) ||
     captures < previous.captures ||
     recalls < previous.recalls ||
     requests < previous.requests ||
     extractions < previous.extractions
+  // A partial observation cannot establish the total for this window.
+  let newHostErrors: number | null = null
+  if (hostErrors !== null) {
+    if (reset) newHostErrors = 0
+    else if (previous.hostErrors !== null && previous.newHostErrors !== null)
+      newHostErrors =
+        previous.newHostErrors + (hostErrors - previous.hostErrors)
+  }
   return {
     requests,
+    errors,
+    hostErrors,
+    newErrors: reset ? 0 : previous.newErrors + (errors - previous.errors),
+    newHostErrors,
     captures,
     extractions,
     recalls,
