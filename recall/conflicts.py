@@ -16,15 +16,18 @@ if TYPE_CHECKING:
     from ..core.domain.memory.source import Source
 
 _MAX_SOURCES = 64
-_REVISION = r"更正|纠正|修正|说错了|记错了|改成|改为"
+_REVISION = r"更正|纠正|修正|说错了|记错了|打错了|写错了|口误|改成|改为"
 _CHANGE = {
+    "birthday": re.compile(_REVISION),
+    "recipient": re.compile(_REVISION + r"|换成"),
+    "schedule": re.compile(_REVISION + r"|改到|改在|推迟到|提前到"),
     "name": re.compile(_REVISION + r"|改名|改叫"),
     "occupation": re.compile(
         _REVISION + r"|转行|改行|转职|转岗|换岗|改做|转做|换了?(?:一?份|一?个)?(?:工作(?!服)|岗位)"
     ),
     "origin": re.compile(_REVISION + r"|改籍"),
 }
-_UNCERTAIN = re.compile(r"[?？]|假如|如果|可能|并非|不是|不要|没有|据说|不叫|假设|打算|计划|准备|考虑|想要|尚未|并未|没(?:有)?(?:改|转|换)")
+_UNCERTAIN = re.compile(r"[?？]|假如|如果|可能|并非|不是|不要|没有|据说|不叫|假设|打算|计划|准备|考虑|想要|尚未|并未|没(?:有)?(?:改|转|换|打错|写错|说错|口误)")
 
 
 @dataclass(frozen=True, repr=False)
@@ -42,10 +45,15 @@ def _instant(value: str) -> datetime:
 def _corrects(source: Source, field: str, value: str) -> bool:
     # A newer timestamp or an extraction label alone cannot establish a correction.
     for sentence in re.split(r"[。！!；;\n]", source.text):
-        marker = _CHANGE[field].search(sentence)
+        marker = _CHANGE[field.partition(":")[0]].search(sentence)
         if marker is None or _UNCERTAIN.search(sentence):
             continue
-        if (fact_values(sentence[marker.start():]).get(field) == value
+        # A change of date or recipient must belong to this very assertion.
+        # Keep the subject before an inline verb (e.g. 团建改到周五).
+        start = marker.start()
+        if field == "recipient" or field.startswith("schedule:"):
+            start = max(sentence.rfind(sep, 0, start) for sep in " ，,\t") + 1
+        if (fact_values(sentence[start:]).get(field) == value
                 or fact_values(sentence).get(field) == value and marker.start() < sentence.rfind(value)):
             return True
     return False

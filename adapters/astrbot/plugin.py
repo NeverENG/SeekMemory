@@ -317,6 +317,7 @@ class AstrBotPlugin(star.Star):
             ),
             topic_source=AstrBotTopicSource(
                 self.buffer, sources=self.store.sources if self.store is not None else None,
+                state_for=state_store.get,
                 may_remember=lambda session, speaker: (
                     self.settings.get("proactive_enabled") is True
                     and self.settings.get("runtime_gate_enabled") is True

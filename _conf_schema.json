@@ -218,7 +218,7 @@
     "default": 5000
   },
   "relationship_mode": {
-    "description": "Relationship V2: off skips maintenance; observe and legacy enforce both record snapshots without changing replies or tone.",
+    "description": "Relationship V2: off disables maintenance and tone hints. Observe and legacy enforce record snapshots and allow evidence-based private chat tone hints without changing reply eligibility.",
     "type": "string",
     "default": "observe"
   },

@@ -119,13 +119,38 @@ class RelationshipHostTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("evidence-", prompt)
         self.assertNotIn("温和", str(self.trace))
         self.assertEqual(list(self.db.ledger.entries()), ledger)
-        for text in ("你好", "别按我们的关系调整语气", ASK + "，我叫什么？", "我很难受，" + ASK):
+        for text in ("你好，我叫谁？", "别按我们的关系调整语气", ASK + "，我叫什么？", "我很难受，" + ASK):
             self.assertNotIn("【本轮语气】", await self.ask(text))
         self.assertNotIn("【本轮语气】", await self.ask(private=False))
         self.config["relationship_mode"] = "enforce"
-        self.assertNotIn("【本轮语气】", await self.ask("你好"))
+        self.assertIn("【本轮语气】", await self.ask("你好"))
         self.config["relationship_mode"] = "off"
         self.assertNotIn("【本轮语气】", await self.ask())
+
+    async def test_social_turns_are_scoped_to_one_reply(self):
+        self.seed()
+        ledger = list(self.db.ledger.entries())
+        for text in ("最近怎么样？", "我回来了！", "晚安", "陪我聊两句吧"):
+            with self.subTest(text=text):
+                prompt = await self.ask(text)
+                self.assertEqual(prompt.count("【本轮语气】"), 1)
+                self.assertNotIn("RAW_PRIVATE", prompt)
+                self.assertNotIn("【本轮语气】", self.recorded[-1].text)
+        self.assertEqual(list(self.db.ledger.entries()), ledger)
+        self.assertNotIn("温和", str(self.trace))
+        self.assertNotIn("【本轮语气】", await self.ask("下班的路上我碰到了谁？"))
+        self.assertNotIn("【本轮语气】", await self.ask("你好", private=False))
+        self.config["relationship_mode"] = "off"
+        self.assertNotIn("【本轮语气】", await self.ask("你好"))
+
+    async def test_no_social_directive_for_mixed_turns_or_tight_system_budget(self):
+        self.seed()
+        for text in ("早安，请问今天几号？", "晚安，我有点难过", "谢谢你，别换语气", "“我回来了”是什么意思"):
+            self.assertNotIn("【本轮语气】", await self.ask(text))
+        prompt = await self.ask("你好呀")
+        self.assertIn("【本轮语气】", prompt)
+        self.host.budget = Budget(system_chars=len(prompt) - 1)
+        self.assertEqual(await self.ask("你好呀"), prompt.split("【本轮语气】")[0])
 
     async def test_tight_budget_and_unavailable_evidence_leave_recall_untouched(self):
         self.seed()
@@ -139,8 +164,10 @@ class RelationshipHostTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_cross_session_evidence_never_modulates_the_private_turn(self):
         self.seed(other_session=True)
+        self.assertNotIn("【本轮语气】", await self.ask("我回来了"))
         self.assertNotIn("【本轮语气】", await self.ask())
 
     async def test_fixed_persona_blocks_modulation(self):
         self.seed(fixed=True)
+        self.assertNotIn("【本轮语气】", await self.ask("早安"))
         self.assertNotIn("【本轮语气】", await self.ask())

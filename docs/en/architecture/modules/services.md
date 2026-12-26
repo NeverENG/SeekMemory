@@ -33,6 +33,8 @@ TreeService is implemented entirely in `services/tree_service.py`. It uses `Tree
 
 After capturing a private message and checking write permission, AstrBot calls `IngestService.correct_profile` for explicit corrections or undo requests involving a name, occupation or hometown. A unique active private fact must have no derived parents and all evidence must come from the speaker in this session. The service checks the original message and expected revision before committing, then refreshes the cache. Undo appends a revision restoring the previous fact. Sources, history and ledger entries remain intact. Missing evidence, conflicts and failed writes yield an unconfirmed result. Recall never triggers a revision.
 
+For preferences, relationships and life events, `personal_statement.py` requires both old and new values with a matching action or named person. Examples include “我喜欢喝的不是咖啡，是红茶”, “小林不是我的同事，是我的同学” and `把“我搬到了南京”改成“我搬到了杭州”`. Supported actions include hobbies, food, moving, graduating, starting work and travel. Casual statements, speculation and changes across categories do not trigger a revision. Correcting a personal relationship does not affect the bot’s relationship scores. To undo, use “撤销上次偏好更正” or replace 偏好 with 关系 or 事件. With multiple facts in a category, the service checks the last source of at most 64 candidates for a unique latest correction.
+
 ## Scheduling and admin work
 
 BackgroundService starts and stops nightly/idle/Dream/weekly/checkpoint/runtime-worker cadence. WebUI Jobs serializes manual and scheduled maintenance into one active task. On plugin shutdown, background and management tasks stop before the database closes. Services do not register host events; adapters route events into them.

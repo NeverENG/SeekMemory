@@ -118,3 +118,102 @@ class FollowupTest(unittest.IsolatedAsyncioTestCase):
         await self.accept("2小时后提醒我去取快递，后面还有别的要求")
         await self.tick(7200)
         self.assertEqual(self.sent, [])
+
+    async def test_restart_ordinary_turn_and_out_of_order_deadlines(self):
+        await self.accept("3小时后提醒我交作业")
+        self.now += 10
+        await self.accept("30分钟后提醒我喝水")
+        self.now += 10
+        await self.accept("今天作业还没有完成，换个话题聊吧")
+        await self.plugin.stop()
+        await self.plugin.start()
+        self.plugin.actions.message_factory = str
+        await self.tick(1790)
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn("喝水", self.sent[0][1])
+        await self.tick(9000)
+        await self.tick(4000)
+        self.assertEqual(len(self.sent), 2)
+        self.assertIn("交作业", self.sent[1][1])
+
+    async def test_selective_cancel_completion_and_same_topic_reschedule(self):
+        for text in ("30分钟后提醒我面试", "30分钟后提醒我喝水", "1小时后提醒我交作业",
+                     "取消面试提醒", "我喝完水了", "3小时后提醒我交作业"):
+            await self.accept(text)
+            self.now += 10
+        await self.tick(4000)
+        self.assertEqual(self.sent, [])
+        await self.tick(6800)
+        await self.tick(4000)
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn("交作业", self.sent[0][1])
+
+    async def test_cancel_all_does_not_revive_pending_items(self):
+        for text in ("1小时后提醒我喝水", "2小时后提醒我面试", "取消全部提醒"):
+            await self.accept(text)
+            self.now += 10
+        await self.tick(8000)
+        await self.tick(4000)
+        self.assertEqual(self.sent, [])
+
+    async def test_expired_head_does_not_discard_later_item(self):
+        await self.accept("30分钟后提醒我面试")
+        self.now += 10
+        await self.accept("2天后提醒我喝水")
+        await self.tick(90000)
+        await self.tick(82800)
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn("喝水", self.sent[0][1])
+
+    async def test_legacy_single_deadline_survives_restart_without_queue_field(self):
+        await self.accept("30分钟后提醒我喝水")
+        repo = self.plugin.store.runtime_state
+        payload = repo.get(self.session)
+        self.assertNotIn("喝水", str(payload.pop("followup_due")))
+        repo.put(self.session, payload)
+        await self.plugin.stop()
+        await self.plugin.start()
+        self.plugin.actions.message_factory = str
+        await self.tick(1800)
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn("喝水", self.sent[0][1])
+
+    async def test_exhausted_delivery_attempts_do_not_block_other_topics(self):
+        await self.accept("30分钟后提醒我面试")
+        self.now += 10
+        await self.accept("4小时后提醒我喝水")
+        failed = AsyncMock(return_value=False)
+        with patch.object(self.plugin.actions.context, "send_message", failed):
+            await self.tick(1800)
+            await self.tick(3600)
+            await self.tick(3600)
+            await self.tick(3600)
+        self.assertEqual(failed.await_count, 3)
+        await self.tick(1800)
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn("喝水", self.sent[0][1])
+
+    async def test_cancel_while_disabled_and_preserve_other_item(self):
+        await self.accept("1小时后提醒我面试")
+        self.now += 10
+        await self.accept("3小时后提醒我答辩")
+        self.now += 10
+        self.plugin.cfg["proactive_enabled"] = False
+        await self.accept("取消面试提醒，答辩照旧")
+        self.plugin.cfg["proactive_enabled"] = True
+        await self.tick(3600)
+        self.assertEqual(self.sent, [])
+        await self.tick(7200)
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn("答辩", self.sent[0][1])
+
+    async def test_negative_cancellation_and_completion_questions_keep_both_items(self):
+        for text in ("1小时后提醒我面试", "3小时后提醒我考试", "不要取消面试提醒", "别取消考试提醒",
+                     "面试结束了吗", "没有取消提醒", "考试没有取消", "我没考完"):
+            await self.accept(text)
+            self.now += 10
+        await self.tick(3600)
+        await self.tick(7200)
+        self.assertEqual(len(self.sent), 2)
+        self.assertIn("面试", self.sent[0][1])
+        self.assertIn("考试", self.sent[1][1])

@@ -51,7 +51,7 @@ The dependency direction is enforced by code boundaries: core does not depend on
 - runtime_state is mutable scheduling state; runtime_episodes is append-only runtime audit metadata. Neither is a Source or Artifact.
 - The lifecycle Journal, capacity Trace, and Agent Run Trace serve different diagnostic needs. Run Trace is bounded and field-whitelisted; it is not the business ledger.
 - Memory and diagnostic persistence failures should not block ordinary chat. Incomplete input must not be silently marked as successfully extracted.
-- Relationship candidates are separate from ordinary memories. Only attributable, independently verified Source events enter weekly V2 multidimensional replay. The snapshot is a versioned derived Artifact with Source evidence; it does not change Source capture, Recall, disclosure, authorization, or reply tone. AstrBot no longer runs a relationship interaction gate; the independent Runtime gate remains configurable.
+- Relationship candidates are separate from ordinary memories. Only attributable, independently verified Source events enter weekly V2 multidimensional replay. The snapshot is a versioned derived Artifact with Source evidence; it does not change Source capture, Recall, disclosure or authorization. Single-turn tone suggestions in AstrBot private chats require additional checks on social context, persona and evidence from the same conversation. AstrBot no longer runs a relationship interaction gate; the independent Runtime gate remains configurable.
 
 ## Current implementation boundaries
 

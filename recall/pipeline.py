@@ -120,7 +120,14 @@ def query_block(
         and deliverable(art, text, private) and accepts(art)
     ]
     pool = filter_valid(pool)
+    # Relative schedules describe the event. Filter recording dates against
+    # the period from which that relative expression was spoken.
     window = query_window(text)
+    for field in fields:
+        if field.startswith("schedule:下周"):
+            window = query_window("本周")
+        elif field.startswith(("schedule:明天", "schedule:明晚", "schedule:昨天")):
+            window = query_window("今天")
     if window is not None:
         pool = [
             art for art in pool

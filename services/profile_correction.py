@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 import re
 
+from .personal_statement import CATEGORIES, replacement, statement
 from .ports import ArtifactCache, ArtifactStore, SourceStore
 try:
     from ..core.domain.memory.artifact import Artifact, revise
@@ -25,11 +26,11 @@ class Correction:
     undo: bool = False
 
 
-_FIELDS = {"姓名": "name", "名字": "name", "职业": "occupation", "籍贯": "origin"}
+_FIELDS = {**CATEGORIES, "姓名": "name", "名字": "name", "职业": "occupation", "籍贯": "origin"}
 _FACT = {"name": "用户叫{}", "occupation": "用户的职业是{}", "origin": "用户的籍贯是{}"}
 _VALUE = r"[\u4e00-\u9fffA-Za-z·]{1,16}"
 _PREFIX = re.compile(r"^(?:你记错了|你记反了|更正(?:一下)?|纠正(?:一下)?)[，,:：。 ]*")
-_UNDO = re.compile(r"撤销上次(?:的)?(姓名|名字|职业|籍贯)更正")
+_UNDO = re.compile(r"撤销上次(?:的)?(姓名|名字|职业|籍贯|偏好|关系|事件)更正")
 _PAIR = re.compile(rf"我不叫({_VALUE})[，,]我叫({_VALUE})")
 _REPLACE = re.compile(rf"把我的(姓名|名字|职业|籍贯)从({_VALUE})改(?:为|成)({_VALUE})")
 _BLOCK = re.compile(
@@ -48,6 +49,9 @@ def parse_correction(text: str) -> Correction | None:
     if _BLOCK.search(line) or re.search(r"外卖|出租车|代驾|网约车|服务员|\b[A-Za-z]+\s+[A-Za-z]+", line):
         return None
     body, explicit = _PREFIX.subn("", line)
+    if pair := replacement(body):
+        old, new = pair
+        return Correction(new.category, new.text, old.text)
     if match := _PAIR.fullmatch(body):
         return Correction("name", match[2], match[1]) if _allowed("name", match[2]) else None
     if match := _REPLACE.fullmatch(body):
@@ -63,11 +67,14 @@ def parse_correction(text: str) -> Correction | None:
 
 
 def _allowed(field: str, value: str) -> bool:
-    return fact_values(_FACT[field].format(value)) == {field: value}
+    return field in _FACT and fact_values(_FACT[field].format(value)) == {field: value}
 
 
 def _single_value(art: Artifact, field: str) -> str:
     body = str(art.payload.get("text") or "").strip().rstrip("。")
+    if field in CATEGORIES.values():
+        parsed = statement(body, stored=True)
+        return parsed.text if parsed and parsed.category == field else ""
     if not re.fullmatch(r"[\u4e00-\u9fffA-Za-z·：: ]{2,40}", body):
         return ""
     values = fact_values(body)
@@ -78,10 +85,14 @@ def _stamp(at: str) -> datetime:
     return datetime.fromisoformat(at.replace("Z", "+00:00")).astimezone(timezone.utc)
 
 
+def _render(request: Correction) -> str:
+    return _FACT.get(request.field, "{}").format(request.value)
+
+
 def _restore(artifacts: ArtifactStore, current: Artifact, last_text: str, field: str) -> dict | None:
     previous = parse_correction(last_text)
     if (previous is None or previous.undo or previous.field != field
-            or current.payload.get("text") != _FACT[field].format(previous.value)):
+            or current.payload.get("text") != _render(previous)):
         return None
     # A later reinforcement may advance the version without changing the fact.
     history = artifacts.history(current.header.id)
@@ -97,12 +108,34 @@ def _restore(artifacts: ArtifactStore, current: Artifact, last_text: str, field:
     else:
         return None
     old = next((row["payload"] for row in history if row["revision"] == target), None)
-    if not old or not _single_value(replace(current, payload=old), field):
+    value = _single_value(replace(current, payload=old), field) if old else ""
+    if not value or (previous.previous and value != previous.previous):
         return None
     restored = {**current.payload, "text": old["text"]}
     if "tags" in old:
         restored["tags"] = old["tags"]
     return restored
+
+
+def _last_correction(matches: list[tuple[Artifact, str]], sources: SourceStore,
+                     session: str, speaker: str, field: str) -> list[tuple[Artifact, str]]:
+    """Multiple preferences can coexist. Only a unique latest correction can be undone."""
+    if len(matches) > 64:
+        return []
+    ids = [art.header.lineage.sources[-1] for art, _ in matches if art.header.lineage.sources]
+    rows = sources.sources_by_ids(ids)
+    times = {}
+    for key, row in rows.items():
+        if row.role != "user" or row.speaker_id != speaker or row.session_id != session:
+            continue
+        parsed = parse_correction(row.text)
+        if parsed and parsed.field == field:
+            times[key] = _stamp(row.at)
+    if not times:
+        return []
+    latest = max(times.values())
+    return [(art, old) for art, old in matches if art.header.lineage.sources
+            and times.get(art.header.lineage.sources[-1]) == latest]
 
 
 def apply_correction(request: Correction, *, artifacts: ArtifactStore, cache: ArtifactCache,
@@ -122,8 +155,12 @@ def apply_correction(request: Correction, *, artifacts: ArtifactStore, cache: Ar
                     or h.lineage.derived_from or not valid_at(art) or art.payload.get("level") != "fact"):
                 continue
             old = _single_value(art, request.field)
+            if old and request.field in CATEGORIES.values() and old == request.value:
+                return ""
             if old and (not request.previous or old == request.previous):
                 matches.append((art, old))
+    if request.undo and request.field in CATEGORIES.values() and len(matches) > 1:
+        matches = _last_correction(matches, sources, session, speaker, request.field)
     if len(matches) != 1:
         return ""
     art, old = matches[0]
@@ -142,9 +179,11 @@ def apply_correction(request: Correction, *, artifacts: ArtifactStore, cache: Ar
         if payload is None:
             return ""
     else:
-        payload = {**art.payload, "text": _FACT[request.field].format(request.value)}
+        payload = {**art.payload, "text": _render(request)}
         if "tags" in payload:
-            payload["tags"] = [t for t in payload["tags"] if old not in str(t)]
+            parsed = statement(old, stored=True) if request.field in CATEGORIES.values() else None
+            obsolete = parsed.value if parsed else old
+            payload["tags"] = [t for t in payload["tags"] if obsolete not in str(t)]
     lineage = replace(h.lineage, sources=(*ids, source_id))
     replacement = revise(art, payload=payload, lineage=lineage)
     artifacts.commit(replacement, expected_revision=h.revision, op="revise",

@@ -20,6 +20,8 @@ Persona selection is independent of impression ranking. Only explicit requests f
 
 For Chinese questions about names, forms of address, occupations and origins, `profile.py` requires affirmative body evidence. First-person preference questions check the subject and, where explicit, cues for the activity or object. Ordinary factual Source supplements need lexical overlap. Conversation recaps and profile requests can use recent evidence subject to their existing scope and attribute checks.
 
+For explicit questions about document names, birthdays, recipients and schedules, `attributes.py` parses complete assertions. Schedules are separated by topic. An explicit next-week schedule must match a claim recorded this week. Only a supported rescheduling, recipient change or explicit correction can resolve conflicting values. Relative dates cover limited Chinese phrasing.
+
 When active values disagree, `conflicts.py` reads up to 64 linked Sources in one batch and favors the speaker’s own evidence in the current conversation. Conflicting local claims require a strictly later explicit correction supporting the new value. Ties between values, missing evidence and unresolved conflicts withhold contested rows. This also covers additional rows discovered by Source fallback. Queries never rewrite history. The heuristics do not cover every alias, concurrent job or complex sentence.
 
 Source fallback recency compares absolute instants for offset-aware timestamps; naive timestamps retain local wall-time comparison in the runtime's timezone. Original Sources are not rewritten.

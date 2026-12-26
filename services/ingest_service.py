@@ -138,7 +138,9 @@ class IngestService:
             return ""
         request = parse_correction(text)
         if request is None:
-            return "unconfirmed" if text.strip(" 。！!") in ("你记错了", "你记反了") else ""
+            attempted = text.strip().startswith(("你记错了", "你记反了", "更正：", "更正一下，我"))
+            quoted = text.strip().startswith("把“") and ("”改成“" in text or "”改为“" in text)
+            return "unconfirmed" if attempted or quoted else ""
         try:
             entity = apply_correction(request, artifacts=self.artifacts, cache=self.cache,
                                       sources=self.sources, source_id=source_id, session=session,

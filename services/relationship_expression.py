@@ -1,6 +1,6 @@
-"""Single-turn expression on explicit request. No reply gate, scores or evidence in output.
+"""Single-turn expression for social turns and explicit requests. No reply gate, scores or evidence in output.
 
-用户明确请求时只调整本轮语气，输出不含回复权限、分数或证据。
+日常社交或用户明确请求时只调整本轮语气，输出不含回复权限、分数或证据。
 """
 from __future__ import annotations
 
@@ -32,6 +32,18 @@ _REQUEST = re.compile(
     r"(?:调整(?:一下)?(?:这次|本轮|这轮)?(?:聊天|说话|回复)?的?语气|(?:和|跟)我(?:聊天|聊聊|说话))"
     r"(?:吧|吗|好吗)?[。！!？?]*"
 )
+# Recognize whole social turns only. A greeting before a task, disclosure
+# request or distress message must not change the response to that request.
+_GREETING = r"(?:你好|嗨|哈[喽啰]|早(?:安|上好)?|中午好|下午好|晚上好|好久不见)"
+_CHECK_IN = r"(?:(?:你)?(?:最近|今天)(?:过得)?(?:怎么样|好吗|还好吗|如何)|你好吗)"
+_SOCIAL = re.compile(
+    rf"(?:{_GREETING}[啊呀哇]?(?:[，,！! ]+{_CHECK_IN})?|{_CHECK_IN}|"
+    r"我(?:又)?(?:回来|来找你|到家|下班)[了啦]|"
+    r"(?:我们|咱们|陪我|和我|跟我)?(?:随便|随意)?(?:聊聊|聊会儿?天?|聊两句|闲聊一会儿?)|"
+    r"谢谢(?:你(?:一直)?(?:陪着我|陪我聊天|听我说)?)?|辛苦(?:你)?了|"
+    r"(?:(?:我)?先睡了[，, ]+)?晚安|再见|拜拜|明天见|回头聊)"
+    r"(?:啊|呀|啦|吧|好吗|可以吗)?[。！!？?～~]*"
+)
 _STYLE = {
     Expression.WARM: "温和地回应，别强加亲密感",
     Expression.RELAXED: "表达可以轻松自然，不必套近乎",
@@ -42,7 +54,7 @@ _FIXED = re.compile(r"固定语气|不(?:得|要|可)?(?:改变|调整|切换)�
 
 @dataclass(frozen=True)
 class RelationshipExpressionService:
-    """Read the verified V2 projection only for a narrowly scoped private request."""
+    """Read the verified V2 projection only for eligible private turns."""
 
     artifacts: ArtifactStore
     sources: SourceStore
@@ -52,7 +64,10 @@ class RelationshipExpressionService:
                   final_ids: tuple[str, ...], as_of: datetime) -> str:
         """Return a fixed instruction or nothing. Do not expose storage failures."""
         if (private is not True or not speaker_id or not session_id or not final_ids
-                or len(text) > 80 or not _REQUEST.fullmatch(text.strip())):
+                or len(text) > 80):
+            return ""
+        turn = text.strip()
+        if not (_REQUEST.fullmatch(turn) or _SOCIAL.fullmatch(turn)):
             return ""
         try:
             personas = [art for key in final_ids if (art := self.artifacts.get(key))

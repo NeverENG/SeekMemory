@@ -9,9 +9,11 @@ from collections.abc import Callable
 from .time import utc8_timestamp
 
 try:
+    from ...app.runtime.followups import first
     from ...app.runtime.policy.followup import followup_delay, requested_followup
     from ...app.runtime.topics import TopicCandidate
 except ImportError:  # Top-level adapter imports / 顶层适配器导入。
+    from app.runtime.followups import first
     from app.runtime.policy.followup import followup_delay, requested_followup
     from app.runtime.topics import TopicCandidate
 
@@ -20,7 +22,8 @@ class AstrBotTopicSource:
     """Read existing pending evidence without consuming queue state / 读取既有待处理证据，不消费队列状态。"""
 
     def __init__(self, buffer, *, sources=None, may_remember: Callable[[str, str], bool] | None = None,
-                 idle_seconds: float = 1800) -> None:
+                 idle_seconds: float = 1800, state_for: Callable | None = None) -> None:
+        self.state_for = state_for
         self.buffer = buffer
         self.sources = sources
         self.may_remember = may_remember
@@ -28,10 +31,16 @@ class AstrBotTopicSource:
 
     def _requested(self, session_id: str, now: float) -> list[TopicCandidate] | None:
         """An empty list vetoes fallback. Only ordinary input can use pending topics."""
-        latest = self.sources.latest_user_source(session_id)
-        if not latest:
+        state = self.state_for(session_id) if self.state_for else None
+        queued = first(state) if state else ""
+        key = queued
+        if not key:
+            latest = self.sources.latest_user_source(session_id)
+            if not latest:
+                return []
+            key = latest["id"]
+        elif not 0 <= now - state.followup_due[key] <= 86400:
             return []
-        key = latest["id"]
         source = self.sources.sources_by_ids([key]).get(key)
         if (source is None or source.session_id != session_id or source.role != "user"
                 or not source.speaker_id or self.may_remember is None
@@ -42,7 +51,7 @@ class AstrBotTopicSource:
             return []
         request = requested_followup(source.text)
         if request is None:
-            return None
+            return [] if queued else None
         if session_id.split(":")[1:] != ["FriendMessage", source.speaker_id] or session_id.startswith(":"):
             return []
         at = utc8_timestamp(source.at)
