@@ -2,7 +2,10 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { newPackId } from "../src/features/persona-store/pack-id.ts"
 import { seedSchema } from "../src/features/shell/model.ts"
-import { recentGraph } from "../src/features/memory-graph/model.ts"
+import {
+  displayGraph,
+  recentGraph,
+} from "../src/features/memory-graph/model.ts"
 import {
   focusOrbit,
   layoutSphere,
@@ -48,5 +51,41 @@ void test("display limits remain capped at 120 and focus brings any selected nod
     assert.ok(Math.abs(projected.x) < 1e-10)
     assert.ok(Math.abs(projected.y) < 1e-10)
     assert.ok(projected.z > 0.99)
+  }
+})
+
+void test("display preserves server rank across display limits without dangling edges", () => {
+  const graph = loadGraph()
+  const before = JSON.stringify(graph)
+  for (const limit of [40, 80, 120]) {
+    const result = displayGraph(graph, limit)
+    assert.deepEqual(result.nodes, graph.nodes.slice(0, limit))
+    assert.ok(result.edges.length <= 2 * limit)
+    const ids = new Set(result.nodes.map((n) => n.id))
+    assert.ok(result.edges.every((e) => ids.has(e.source) && ids.has(e.target)))
+  }
+  assert.equal(JSON.stringify(graph), before)
+})
+
+void test("explicit graph selection includes loaded targets while preserving the display cap and valid edges", () => {
+  const graph = { ...loadGraph(), nodes: loadGraph().nodes.slice(0, 120) }
+  for (const limit of [40, 80, 120]) {
+    for (const position of [79, 80, 119]) {
+      const target = graph.nodes[position]
+      assert.ok(target)
+      const result = displayGraph(graph, limit, target.id)
+      assert.equal(result.nodes.length, limit)
+      assert.ok(result.nodes.some((node) => node.id === target.id))
+      const ids = new Set(result.nodes.map((node) => node.id))
+      assert.ok(
+        result.edges.every(
+          (edge) => ids.has(edge.source) && ids.has(edge.target)
+        )
+      )
+    }
+    assert.deepEqual(
+      displayGraph(graph, limit, "missing"),
+      displayGraph(graph, limit)
+    )
   }
 })

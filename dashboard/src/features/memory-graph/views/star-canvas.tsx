@@ -5,6 +5,7 @@ import type { GraphSnapshot } from "@/features/shell/model"
 import { kindColors, kindLabels } from "../model"
 import { hitStar } from "../draw-scene"
 import type { ManagementClient } from "@/features/control/model"
+import { StarNodeBrowser } from "./star-node-browser"
 import { MemoryCallout } from "./memory-callout"
 import { useStarScene } from "./use-star-scene"
 export function StarCanvas({
@@ -71,97 +72,88 @@ export function StarCanvas({
   }
   return (
     <div className="star-canvas">
-      <canvas
-        ref={canvas}
-        tabIndex={0}
-        role="img"
-        aria-label="立体记忆球。拖动旋转，滚轮或双指缩放；悬停查看摘要，点击展开详细信息。方向键旋转，加减键缩放，Escape 取消选择。"
-        style={{
-          width: "100%",
-          height: "100%",
-          touchAction: "none",
-          cursor: hovered ? "pointer" : "grab",
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "+" || e.key === "=") zoom(1.15)
-          else if (e.key === "-") zoom(1 / 1.15)
-          else if (e.key === "Escape") {
-            hover("")
-            onSelect("")
-          } else if (
-            ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)
-          ) {
-            e.preventDefault()
-            rotate(
-              (Number(e.key === "ArrowRight") - Number(e.key === "ArrowLeft")) *
-                0.12,
-              (Number(e.key === "ArrowDown") - Number(e.key === "ArrowUp")) *
-                0.12
-            )
-          }
-        }}
-        onPointerDown={(e) => {
-          const rect = e.currentTarget.getBoundingClientRect(),
-            x = e.clientX - rect.left,
-            y = e.clientY - rect.top
-          pointers.current.set(e.pointerId, { x, y })
-          setDragging(true)
-          drag.current = {
-            id: hitStar(screen.current, x, y, hoveredId.current),
-            distance: pointers.current.size > 1 ? 100 : 0,
-          }
-          e.currentTarget.setPointerCapture(e.pointerId)
-        }}
-        onPointerMove={(e) => {
-          const rect = e.currentTarget.getBoundingClientRect(),
-            x = e.clientX - rect.left,
-            y = e.clientY - rect.top
-          const previous = pointers.current.get(e.pointerId)
-          if (!previous) {
-            if (!selected)
-              hover(hitStar(screen.current, x, y, hoveredId.current))
-            return
-          }
-          const other = [...pointers.current.entries()].find(
-            ([id]) => id !== e.pointerId
-          )?.[1]
-          if (other) {
-            drag.current.distance = 100
-            const distance = Math.hypot(
-              previous.x - other.x,
-              previous.y - other.y
-            )
-            if (distance > 0)
-              zoom(Math.hypot(x - other.x, y - other.y) / distance)
-          } else {
-            const dx = x - previous.x,
-              dy = y - previous.y
-            drag.current.distance += Math.hypot(dx, dy)
-            if (drag.current.distance > 4) {
-              hover("")
-              rotate(dx * 0.006, dy * 0.006)
+      <StarNodeBrowser
+        graph={graph}
+        selected={selected}
+        hovered={visibleHovered}
+        onHover={hover}
+        onSelect={onSelect}
+        focusNode={focusNode}
+        rotate={rotate}
+        zoom={zoom}
+      >
+        <canvas
+          ref={canvas}
+          aria-hidden="true"
+          style={{
+            width: "100%",
+            height: "100%",
+            touchAction: "none",
+            cursor: hovered ? "pointer" : "grab",
+          }}
+          onPointerDown={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect(),
+              x = e.clientX - rect.left,
+              y = e.clientY - rect.top
+            pointers.current.set(e.pointerId, { x, y })
+            setDragging(true)
+            drag.current = {
+              id: hitStar(screen.current, x, y, hoveredId.current),
+              distance: pointers.current.size > 1 ? 100 : 0,
             }
-          }
-          pointers.current.set(e.pointerId, { x, y })
-        }}
-        onPointerUp={(e) => {
-          if (drag.current.distance < 5 && pointers.current.size === 1) {
-            const id = drag.current.id
-            onSelect(id === selected ? "" : id)
-            if (e.pointerType !== "mouse") hover("")
-          }
-          release(e.pointerId)
-          if (e.currentTarget.hasPointerCapture(e.pointerId))
-            e.currentTarget.releasePointerCapture(e.pointerId)
-        }}
-        onPointerCancel={(e) => {
-          drag.current.distance = 100
-          release(e.pointerId)
-          hover("")
-        }}
-        onLostPointerCapture={(e) => release(e.pointerId)}
-        onPointerLeave={() => hover("")}
-      />
+            e.currentTarget.setPointerCapture(e.pointerId)
+          }}
+          onPointerMove={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect(),
+              x = e.clientX - rect.left,
+              y = e.clientY - rect.top
+            const previous = pointers.current.get(e.pointerId)
+            if (!previous) {
+              if (!selected)
+                hover(hitStar(screen.current, x, y, hoveredId.current))
+              return
+            }
+            const other = [...pointers.current.entries()].find(
+              ([id]) => id !== e.pointerId
+            )?.[1]
+            if (other) {
+              drag.current.distance = 100
+              const distance = Math.hypot(
+                previous.x - other.x,
+                previous.y - other.y
+              )
+              if (distance > 0)
+                zoom(Math.hypot(x - other.x, y - other.y) / distance)
+            } else {
+              const dx = x - previous.x,
+                dy = y - previous.y
+              drag.current.distance += Math.hypot(dx, dy)
+              if (drag.current.distance > 4) {
+                hover("")
+                rotate(dx * 0.006, dy * 0.006)
+              }
+            }
+            pointers.current.set(e.pointerId, { x, y })
+          }}
+          onPointerUp={(e) => {
+            if (drag.current.distance < 5 && pointers.current.size === 1) {
+              const id = drag.current.id
+              onSelect(id === selected ? "" : id)
+              if (e.pointerType !== "mouse") hover("")
+            }
+            release(e.pointerId)
+            if (e.currentTarget.hasPointerCapture(e.pointerId))
+              e.currentTarget.releasePointerCapture(e.pointerId)
+          }}
+          onPointerCancel={(e) => {
+            drag.current.distance = 100
+            release(e.pointerId)
+            hover("")
+          }}
+          onLostPointerCapture={(e) => release(e.pointerId)}
+          onPointerLeave={() => hover("")}
+        />
+      </StarNodeBrowser>
       {active && (
         <div
           key={active.id}
