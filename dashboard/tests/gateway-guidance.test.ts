@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import {
+  activity,
   gatewayGuidance,
   type GatewayActivity,
 } from "../src/features/connection/model.ts"
@@ -59,4 +60,29 @@ void test("disconnect and ledger failures override pending guidance", () => {
   assert.match(gatewayGuidance(ledger, false).title, /账本/)
   assert.match(gatewayGuidance(ledger, true).title, /连接中断/)
   assert.equal(gatewayGuidance(null, false).problem, false)
+})
+
+void test("idle DSH setup hints never override activity or ledger errors", () => {
+  const idle = { ...snapshot, dsh: null }
+  for (const [setup, hint] of [
+    ["none", /当前环境未发现/],
+    ["single", /1 个配置/],
+    ["multiple", /多个配置/],
+    ["linked", /源码链接/],
+    ["unknown", /无法确认/],
+    ["future", /发一条消息/],
+  ] as const) {
+    const data = activity.parse({ ...idle, dshSetup: setup })
+    const guidance = gatewayGuidance(data, false)
+    assert.match(guidance.detail, hint)
+    assert.match(guidance.title, /尚未验证/)
+    assert.match(
+      gatewayGuidance({ ...data, ledgerInvalid: true }, false).title,
+      /账本/
+    )
+    assert.match(
+      gatewayGuidance({ ...data, dsh: row }, false).title,
+      /请求成功/
+    )
+  }
 })

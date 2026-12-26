@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import plistlib
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -14,6 +15,7 @@ from typing import BinaryIO
 ROOT = Path(__file__).resolve().parents[1]
 LABEL = "org.seekmemory.gateway"
 DSH = ROOT / "adapters/dsh"
+PROFILE_NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]*")
 
 
 def profile_root() -> Path:
@@ -24,8 +26,49 @@ def profiles() -> list[str]:
     base = profile_root()
     if not base.is_dir():
         return []
-    return sorted(p.name for p in base.iterdir() if re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]*", p.name)
+    return sorted(p.name for p in base.iterdir() if PROFILE_NAME.fullmatch(p.name)
                   and not p.is_symlink() and (p / "package.json").is_file())
+
+
+def dsh_setup() -> str:
+    """Bound idle Dashboard discovery; never read manifests or expose profile names."""
+    try:
+        try:
+            entries = os.scandir(profile_root())
+        except FileNotFoundError:
+            return "none"
+        candidate = None
+        with entries:
+            for index, entry in enumerate(entries):
+                if index >= 64:
+                    return "unknown"
+                if not PROFILE_NAME.fullmatch(entry.name) or not entry.is_dir(follow_symlinks=False):
+                    continue
+                folder = Path(entry.path)
+                try:
+                    manifest = (folder / "package.json").lstat()
+                except FileNotFoundError:
+                    continue
+                if not stat.S_ISREG(manifest.st_mode):
+                    return "unknown"
+                if candidate is not None:
+                    return "multiple"
+                candidate = folder
+        if candidate is None:
+            return "none"
+        modules = candidate / "node_modules"
+        link = modules / "dsh-seekmemory"
+        try:
+            if not stat.S_ISDIR(modules.lstat().st_mode):
+                return "unknown"
+            installed = link.lstat()
+        except FileNotFoundError:
+            return "single"
+        if stat.S_ISLNK(installed.st_mode) and link.readlink() == DSH and DSH.is_dir():
+            return "linked"
+    except (OSError, ValueError):
+        pass
+    return "unknown"
 
 
 def select_profile(name: str) -> str:

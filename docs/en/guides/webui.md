@@ -6,6 +6,14 @@ Install the SeekMemory Release plugin and reload it in AstrBot. Open the managem
 
 The AstrBot entry requires the host's authenticated administrator context; the standalone entry uses a separate administrator token. The interface can read the complete memory catalog and original evidence, so use it only in a trusted admin session.
 
+## Verify DSH on first launch
+
+Open the gateway details when the top bar reads “网关在线 · 待验证”. Discovery reflects the gateway process environment and omits profile names and paths. If no profile appears, start DeepSeek Harness once, check `DSH_HOME` and select “重新检查”.
+
+To connect a new profile, quit the host and run `python scripts/start_gateway.py --launch --connect-dsh` from the repository root. Append the profile name if several exist. Include the original `--data-dir` option for a custom directory. The launcher backs up and modifies the selected profile. Check any existing custom installation first.
+
+A source link alone cannot confirm activity. Restart the corresponding host, send a message and check that the capture count increases. Once a request arrives, gateway details show actual activity and stop scanning profiles.
+
 ## Reopen the local gateway
 
 After refreshing, disconnecting or letting a launch link expire, choose option 7 in the launcher menu. Alternatively, expand the terminal instructions on the recovery page, copy `python scripts/start_gateway.py --panel` and run it from the repository root. Include your original `--data-dir` argument for a custom directory. This keeps the DSH configuration and requires no administrator token.

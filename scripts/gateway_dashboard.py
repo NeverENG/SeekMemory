@@ -11,6 +11,7 @@ import time
 import webbrowser
 
 from scripts.console_http import console
+from scripts.gateway_manager import dsh_setup
 from _seekmemory_standalone.adapters.console.runtime import console_status
 from _seekmemory_standalone.webui.console_api import ConsoleApi
 from adapters.loopback.server import _publish_runtime, _remove_published
@@ -48,11 +49,14 @@ class SharedConsole:
 
     def snapshot(self) -> dict:
         status = self.worker.status_snapshot() or {}
+        row = next((r for r in self.activity.snapshot() if r["platform"] == "dsh"), None)
+        invalid = status.get("ledger_valid") is False
         return {
             "pending": status.get("progress", {}).get("pending"),
             "depth": self.worker.depth(), "max": self.worker.max_queue,
-            "ledgerInvalid": status.get("ledger_valid") is False,
-            "dsh": next((r for r in self.activity.snapshot() if r["platform"] == "dsh"), None),
+            "ledgerInvalid": invalid,
+            "dsh": row,
+            **({"dshSetup": dsh_setup()} if row is None and not invalid else {}),
         }
 
 

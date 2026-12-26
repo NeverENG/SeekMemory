@@ -6,6 +6,10 @@ export const activity = z.object({
   depth: count,
   max: count,
   ledgerInvalid: z.boolean(),
+  dshSetup: z
+    .enum(["none", "single", "multiple", "linked", "unknown"])
+    .optional()
+    .catch(undefined),
   dsh: z
     .object({
       requests: count,
@@ -22,6 +26,23 @@ export const activity = z.object({
 })
 
 export type GatewayActivity = z.infer<typeof activity>
+
+function setupAdvice(setup: GatewayActivity["dshSetup"]) {
+  switch (setup) {
+    case "none":
+      return "网关当前环境未发现 DSH 配置。请先启动一次 DeepSeek Harness，再点击「重新检查」。若已有配置，请核对网关使用的 DSH_HOME。"
+    case "single":
+      return "发现 1 个配置，未找到适配器链接。请先退出 DeepSeek Harness，按下方说明接入，再重启宿主发一条消息。若接入失败，请查看启动器提示。"
+    case "multiple":
+      return "发现多个配置。请确认正在使用的配置，在宿主中发一条消息。若需要接入，请先退出宿主，再用启动器明确指定配置名称。"
+    case "linked":
+      return "发现当前适配器的源码链接。请重启对应的 DeepSeek Harness 并发一条消息，等待下方捕获次数增加。若仍无活动，请核对运行目录与适配器加载状态。"
+    case "unknown":
+      return "无法确认本机安装状态。请检查 DSH_HOME、配置目录权限和已有适配器，避免覆盖自定义安装。可在宿主中发一条消息验证连接。"
+    default:
+      return "本次启动后暂无 DSH 活动。请在 DeepSeek Harness 中发一条消息。若仍无活动，请确认宿主已加载适配器。首次接入时请退出宿主，用启动器接入后再打开宿主。"
+  }
+}
 
 /** Gateway reachability, latest DSH request and global backlog are separate signals. */
 export function gatewayGuidance(data: GatewayActivity | null, error: boolean) {
@@ -51,10 +72,9 @@ export function gatewayGuidance(data: GatewayActivity | null, error: boolean) {
   const row = data.dsh
   if (!row)
     return {
-      label,
+      label: "网关在线 · 待验证",
       title: "网关在线，尚未验证 DSH 接入",
-      detail:
-        "本次启动后暂无 DSH 活动。请在 DeepSeek Harness 中发一条消息。若仍无活动，请确认宿主已加载适配器。首次接入时请退出宿主，用启动器接入后再打开宿主。",
+      detail: setupAdvice(data.dshSetup),
       problem: false,
     }
   if (row.health === "error") {

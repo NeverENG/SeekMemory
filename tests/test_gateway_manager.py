@@ -58,6 +58,37 @@ class GatewayManagement(unittest.TestCase):
         self.assertEqual(manager.menu(), ["--connect-dsh", "web", "--enable-autostart"])
         prompt.assert_called_once()
 
+    def test_setup_hint_is_bounded_and_does_not_read_profile_contents(self):
+        self.assertEqual(manager.dsh_setup(), "none")
+        home = manager.profile_root() / "private-example"
+        home.mkdir(parents=True)
+        (home / "package.json").write_text("not JSON")
+        self.assertEqual(manager.dsh_setup(), "single")
+        link = home / "node_modules/dsh-seekmemory"
+        link.parent.mkdir()
+        link.mkdir()
+        self.assertEqual(manager.dsh_setup(), "unknown")
+        link.rmdir()
+        if os.name == "posix":
+            link.symlink_to(self.home / "missing")
+            self.assertEqual(manager.dsh_setup(), "unknown")
+            link.unlink()
+            link.symlink_to(manager.DSH)
+            self.assertEqual(manager.dsh_setup(), "linked")
+        other = home.with_name("other")
+        other.mkdir()
+        (other / "package.json").touch()
+        self.assertEqual(manager.dsh_setup(), "multiple")
+        with patch("scripts.gateway_manager.os.scandir", side_effect=PermissionError):
+            self.assertEqual(manager.dsh_setup(), "unknown")
+
+    def test_dashboard_stops_scanning_large_profile_roots(self):
+        root = manager.profile_root()
+        root.mkdir(parents=True)
+        for index in range(65):
+            (root / str(index)).touch()
+        self.assertEqual(manager.dsh_setup(), "unknown")
+
     def test_discovery_does_not_guess(self):
         for name in ("web", "desktop", ".hidden"):
             folder = self.home / ".dsh/profiles" / name

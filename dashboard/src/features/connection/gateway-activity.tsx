@@ -79,6 +79,33 @@ export function GatewayStatus({
               {detail}
             </p>
           </div>
+          {!row &&
+            !problem &&
+            (data?.dshSetup === "single" || data?.dshSetup === "multiple") && (
+              <details
+                key={data.dshSetup}
+                className="mb-4 rounded-xl border p-4 text-sm"
+              >
+                <summary className="cursor-pointer font-medium">
+                  如何接入 DSH 配置
+                </summary>
+                <p className="mt-3 leading-6">
+                  退出宿主后，在仓库根目录运行。启动器会备份并修改所选配置，链接当前源码。
+                </p>
+                <code className="my-3 block rounded-lg bg-muted p-3 text-xs wrap-anywhere select-all">
+                  python scripts/start_gateway.py{" "}
+                  <span className="whitespace-nowrap">--launch</span>{" "}
+                  <span className="whitespace-nowrap">--connect-dsh</span>
+                  {data.dshSetup === "multiple" && " 配置名"}
+                </code>
+                <p className="text-xs leading-5 text-muted-foreground">
+                  {data.dshSetup === "multiple" &&
+                    "请将“配置名”替换为宿主正在使用的名称。"}
+                  使用自定义数据目录时，请附上原来的{" "}
+                  <code className="whitespace-nowrap">--data-dir</code> 参数。
+                </p>
+              </details>
+            )}
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs text-muted-foreground">
               {row
