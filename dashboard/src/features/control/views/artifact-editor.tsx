@@ -54,6 +54,7 @@ export function ArtifactEditor({
     if (vm.loadCount) payloadField.current?.focus()
   }, [vm.loadCount])
   const header = vm.detail?.artifact.header
+  const plain = vm.body !== null
   const busy = vm.saving || vm.reloading
   return (
     <DetailDrawer
@@ -109,7 +110,7 @@ export function ArtifactEditor({
             </dl>
             <p className="text-xs leading-5 text-muted-foreground">
               说话人不一定是记忆主体。新版抽取优先记录事件时间，旧记忆可能仅有创建时间；此处保留原始时间，不补推缺失信息。
-              修改 JSON 不会自动重算头部的主体 ID 或时间。
+              修改内容不会自动重算主体 ID 或时间。
             </p>
           </section>
         )}
@@ -150,25 +151,53 @@ export function ArtifactEditor({
                         的内容，尚未保存。请核对可见范围与状态。
                       </p>
                     )}
-                    <label
-                      htmlFor="artifact-payload"
-                      className="block space-y-2 text-sm"
-                    >
-                      <span>记忆内容（JSON）</span>
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label
+                          htmlFor="artifact-payload"
+                          className="text-sm font-medium"
+                        >
+                          {plain ? "记忆正文" : "记忆内容（JSON）"}
+                        </label>
+                        {vm.supportsBody && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            disabled={!vm.canToggle}
+                            onClick={vm.toggleMode}
+                          >
+                            {plain ? "高级 JSON" : "返回正文"}
+                          </Button>
+                        )}
+                      </div>
+                      {vm.supportsBody && !vm.canToggle && !vm.payloadError && (
+                        <p
+                          role="status"
+                          className="text-xs leading-5 text-muted-foreground"
+                        >
+                          其他字段也有改动，请在高级模式核对并保存，或还原这些字段后返回正文。
+                        </p>
+                      )}
                       <Textarea
                         ref={payloadField}
                         id="artifact-payload"
-                        aria-label="记忆内容 JSON"
+                        aria-label={plain ? "记忆正文" : "记忆内容 JSON"}
                         aria-invalid={!!vm.payloadError}
                         aria-describedby={
                           vm.payloadError ? "artifact-payload-error" : undefined
                         }
-                        className="font-mono text-xs"
-                        rows={12}
-                        value={vm.payload}
-                        onChange={(event) => vm.setPayload(event.target.value)}
+                        className={
+                          plain ? "text-sm leading-6" : "font-mono text-xs"
+                        }
+                        rows={plain ? 5 : 12}
+                        value={vm.body ?? vm.payload}
+                        onChange={(event) =>
+                          (plain ? vm.setBody : vm.setPayload)(
+                            event.target.value
+                          )
+                        }
                       />
-                    </label>
+                    </div>
                     {vm.payloadError && (
                       <p
                         role="status"

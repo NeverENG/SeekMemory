@@ -1,4 +1,4 @@
-import { parsePayload, versionChoice } from "./version-choice.ts"
+import { comparable, parsePayload, versionChoice } from "./version-choice.ts"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   updateSchema,
@@ -33,8 +33,33 @@ export function useEditor(
   const acting = useRef(false)
   const gate = useRef({ generation: 0 })
   const parsed = useMemo(() => parsePayload(payload), [payload])
+  const [advanced, setAdvanced] = useState(false)
+  const original = detail?.artifact.payload
+  const supportsBody =
+    detail?.artifact.header.family === "memory" &&
+    typeof original?.["text"] === "string"
+  const text = parsed.value?.["text"]
+  const payloadError =
+    parsed.error ||
+    (supportsBody && (typeof text !== "string" || !text.trim())
+      ? "记忆正文（text）必须是非空文本。"
+      : "")
+  const canToggle = useMemo(
+    () =>
+      supportsBody &&
+      typeof text === "string" &&
+      comparable({ ...original, text: null }) ===
+        comparable({ ...parsed.value, text: null }),
+    [original, parsed.value, supportsBody, text]
+  )
+  const body = !advanced && canToggle && typeof text === "string" ? text : null
+  const changePayload = edit(payload, setPayload)
   const canConfirm =
-    !!detail && !!parsed.value && !!reason.trim() && reason.trim().length <= 300
+    !!detail &&
+    !payloadError &&
+    !!parsed.value &&
+    !!reason.trim() &&
+    reason.trim().length <= 300
   function edit<T>(current: T, set: (value: T) => void) {
     return (next: T) => {
       if (acting.current || current === next) return
@@ -60,6 +85,7 @@ export function useEditor(
       setReason("")
       setFromRevision(null)
       const original = JSON.stringify(data.artifact.payload, null, 2)
+      setAdvanced(false)
       setLoaded({ detail: data, original, request })
       setPayload(original)
       setScope(data.artifact.header.scope)
@@ -98,6 +124,7 @@ export function useEditor(
       payload
     )(version)
     if (choice.payload === undefined) return
+    setAdvanced(true)
     setPayload(choice.payload)
     setFromRevision(choice.revision)
     setConfirmed(false)
@@ -156,7 +183,17 @@ export function useEditor(
     attribution: detail ? selectAttribution(detail) : null,
     detail,
     payload,
-    setPayload: edit(payload, setPayload),
+    setPayload: changePayload,
+    body,
+    supportsBody,
+    canToggle,
+    toggleMode: () => {
+      if (canToggle && !acting.current) setAdvanced(!advanced)
+    },
+    setBody: (next: string) => {
+      if (body !== null && next !== body)
+        changePayload(JSON.stringify({ ...parsed.value, text: next }, null, 2))
+    },
     scope,
     setScope: edit(scope, setScope),
     state,
@@ -168,7 +205,7 @@ export function useEditor(
       if (!acting.current) setConfirmed(checked && canConfirm)
     },
     canConfirm,
-    payloadError: detail ? parsed.error : "",
+    payloadError: detail ? payloadError : "",
     error,
     notice: dirty ? "" : notice,
     saving,

@@ -673,7 +673,7 @@ void test("修订确认绑定当前内容、范围、状态和原因，字段改
     () => h.vm.setScope("shared"),
     () => h.vm.setState("forgotten"),
     () => h.vm.setReason("other"),
-    () => h.vm.setPayload("{}"),
+    () => h.vm.setPayload('{"text":"different"}'),
     () => h.vm.setPayload(original),
   ]) {
     await act(async () => {
@@ -714,4 +714,93 @@ void test("修订确认绑定当前内容、范围、状态和原因，字段改
   })
   await act(async () => h.vm.save())
   assert.equal(writes, 1)
+})
+
+void test("普通记忆正文和高级模式共用草稿，不隐藏其他字段的变化", async (t) => {
+  const payload = {
+    text: "original",
+    level: "fact",
+    extra: { a: [1, 2], b: false },
+  }
+  let writes = 0
+  const text = '新正文\n"引用" 🌙'
+  const client = clientWith({
+    async detail() {
+      return {
+        artifact: {
+          header: {
+            id: "a",
+            family: "memory",
+            revision: 7,
+            state: "active",
+            scope: "private",
+          },
+          payload,
+        },
+        versions: [
+          {
+            revision: 2,
+            content: JSON.stringify({ ...payload, text: "earlier" }),
+          },
+        ],
+        sources: [],
+        ledger: [],
+      }
+    },
+    async update(command) {
+      writes++
+      assert.equal(command.expectedRevision, 7)
+      assert.deepEqual(command.payload, { ...payload, text })
+    },
+  })
+  const h = await mountHook(client, (source) =>
+    useEditor(source, "a", async () => {})
+  )
+  t.after(() => h.close())
+  assert.equal(h.vm.body, "original")
+  await act(async () => h.vm.toggleMode())
+  assert.equal(h.vm.body, null)
+  assert.equal(h.vm.dirty, false)
+  await act(async () => h.vm.toggleMode())
+  await act(async () => {
+    h.vm.setReason("reason")
+    h.vm.setBody("  \n")
+  })
+  assert.equal(h.vm.canConfirm, false)
+  assert.match(h.vm.payloadError, /正文/)
+  await act(async () => h.vm.setBody(text))
+  await act(async () => h.vm.setConfirmed(true))
+  await act(async () => h.vm.toggleMode())
+  assert.equal(h.vm.confirmed, true)
+  assert.deepEqual(JSON.parse(h.vm.payload), { ...payload, text })
+  for (const draft of [
+    "{",
+    '{"text":1}',
+    '{"text":"only"}',
+    JSON.stringify({ ...payload, extra: { a: [2, 1], b: false } }),
+  ]) {
+    await act(async () => h.vm.setPayload(draft))
+    assert.equal(h.vm.confirmed, false)
+    assert.equal(h.vm.canToggle, false)
+    await act(async () => h.vm.toggleMode())
+    assert.equal(h.vm.body, null)
+    assert.equal(h.vm.payload, draft)
+  }
+  await act(async () =>
+    h.vm.setPayload(
+      JSON.stringify({ ...payload, extra: { b: false, a: [1, 2] } })
+    )
+  )
+  await act(async () => h.vm.toggleMode())
+  assert.equal(h.vm.body, "original")
+  await act(async () => h.vm.loadVersion(0))
+  assert.equal(h.vm.body, null)
+  assert.equal(h.vm.canToggle, true)
+  await act(async () => h.vm.toggleMode())
+  assert.equal(h.vm.body, "earlier")
+  await act(async () => h.vm.setBody(text))
+  await act(async () => h.vm.setConfirmed(true))
+  await act(async () => h.vm.save())
+  assert.equal(writes, 1)
+  assert.equal(h.vm.body, "original")
 })

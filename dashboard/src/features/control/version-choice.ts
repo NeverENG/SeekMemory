@@ -20,7 +20,7 @@ export function parsePayload(text: unknown) {
   }
 }
 
-function comparable(value: unknown) {
+export function comparable(value: unknown) {
   return JSON.stringify(value, (_key, item: unknown) =>
     item && typeof item === "object" && !Array.isArray(item)
       ? Object.fromEntries(
