@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { GatewayCommand } from "./gateway-command"
 import { Activity, ArrowUpRight, ChevronDown } from "lucide-react"
 import { Button, DetailDrawer } from "@/ui"
 import {
@@ -123,20 +124,10 @@ export function GatewayStatus({
                   如何接入 DSH 配置
                 </summary>
                 <p className="mt-3 leading-6">
-                  退出宿主后，在仓库根目录运行。启动器会备份并修改所选配置，链接当前源码。
+                  先退出 DeepSeek
+                  Harness。启动器会备份并修改所选配置，链接此目录中的适配器。
                 </p>
-                <code className="my-3 block rounded-lg bg-muted p-3 text-xs wrap-anywhere select-all">
-                  python scripts/start_gateway.py{" "}
-                  <span className="whitespace-nowrap">--launch</span>{" "}
-                  <span className="whitespace-nowrap">--connect-dsh</span>
-                  {data.dshSetup === "multiple" && " 配置名"}
-                </code>
-                <p className="text-xs leading-5 text-muted-foreground">
-                  {data.dshSetup === "multiple" &&
-                    "请将“配置名”替换为宿主正在使用的名称。"}
-                  使用自定义数据目录时，请附上原来的{" "}
-                  <code className="whitespace-nowrap">--data-dir</code> 参数。
-                </p>
+                <GatewayCommand mode={data.dshSetup} />
               </details>
             )}
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">

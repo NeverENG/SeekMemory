@@ -73,7 +73,7 @@ function setupAdvice(setup: GatewayActivity["dshSetup"]) {
     case "multiple":
       return "发现多个配置。请确认正在使用的配置，在宿主中发一条消息。若需要接入，请先退出宿主，再用启动器明确指定配置名称。"
     case "linked":
-      return "发现当前适配器的源码链接。请重启对应的 DeepSeek Harness 并发一条消息，等待下方捕获次数增加。若仍无活动，请核对运行目录与适配器加载状态。"
+      return "发现当前网关的适配器链接。请重启对应的 DeepSeek Harness 并发一条消息，等待下方捕获次数增加。若仍无活动，请核对运行目录与适配器加载状态。"
     case "unknown":
       return "无法确认本机安装状态。请检查 DSH_HOME、配置目录权限和已有适配器，避免覆盖自定义安装。可在宿主中发一条消息验证连接。"
     default:
@@ -144,4 +144,16 @@ export function gatewayGuidance(data: GatewayActivity | null, error: boolean) {
       ? "网关仍有待抽取消息。请查看下方的宿主抽取设置说明。"
       : "在宿主中发一条消息，观察本轮捕获请求是否增加。",
   }
+}
+
+export type GatewayMode = "panel" | "single" | "multiple"
+
+export function gatewayCommand(mode: GatewayMode, windows: boolean) {
+  const prefix = windows
+    ? "python scripts/start_gateway.py"
+    : "/bin/sh start-gateway.command"
+  if (mode === "panel") return prefix + " --panel"
+  return (
+    prefix + " --launch --connect-dsh" + (mode === "multiple" ? " 配置名" : "")
+  )
 }

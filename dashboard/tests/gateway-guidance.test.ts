@@ -4,6 +4,7 @@ import {
   activity,
   observeActivity,
   gatewayGuidance,
+  gatewayCommand,
   type GatewayActivity,
 } from "../src/features/connection/model.ts"
 
@@ -69,7 +70,7 @@ void test("idle DSH setup hints never override activity or ledger errors", () =>
     ["none", /当前环境未发现/],
     ["single", /1 个配置/],
     ["multiple", /多个配置/],
-    ["linked", /源码链接/],
+    ["linked", /适配器链接/],
     ["unknown", /无法确认/],
     ["future", /发一条消息/],
   ] as const) {
@@ -152,4 +153,21 @@ void test("DSH commits and global pending counts move independently", () => {
   assert.equal(observeActivity(initial, sample(4, null))?.pendingStart, 4)
   const idle = observeActivity(null, { ...snapshot, dsh: null })
   assert.equal(observeActivity(idle, sample(1, 3))?.newCommits, 1)
+})
+
+void test("恢复命令只打开面板，接入按配置数量提示参数", () => {
+  for (const windows of [false, true]) {
+    const prefix = windows
+      ? "python scripts/start_gateway.py"
+      : "/bin/sh start-gateway.command"
+    assert.equal(gatewayCommand("panel", windows), prefix + " --panel")
+    assert.equal(
+      gatewayCommand("single", windows),
+      prefix + " --launch --connect-dsh"
+    )
+    assert.equal(
+      gatewayCommand("multiple", windows),
+      prefix + " --launch --connect-dsh 配置名"
+    )
+  }
 })

@@ -10,13 +10,13 @@ The AstrBot entry requires the host's authenticated administrator context; the s
 
 In a clean checkout run `pnpm --dir dashboard install --frozen-lockfile`, `pnpm --dir dashboard build` and `python3 scripts/package_gateway.py`. This builds `dist/seekmemory-gateway.zip` and its `.zip.sha256` checksum locally. The AstrBot plugin ZIP retains its separate build process.
 
-Extract the entire folder and read the bundled `README.md`. Run `python3 scripts/start_gateway.py --panel` with Python 3.10 or later. No Git or pnpm installation is needed. DSH integration also needs Node.js 22.16 or later. Both the adapter and autostart reference the extracted path. Uninstall the integration and disable autostart from the original location before moving it.
+Extract the entire folder and read the bundled `README.md`. With Python 3.10 or later, run `/bin/sh start-gateway.command --panel` on macOS or Linux, or `python scripts/start_gateway.py --panel` on Windows from the extracted folder. No Git or pnpm installation is needed. DSH integration also needs Node.js 22.16 or later. Both the adapter and autostart reference the extracted path. Uninstall the integration and disable autostart from the original location before moving it.
 
 ## Verify DSH on first launch
 
 Open the gateway details when the top bar reads “网关在线 · 待验证”. Discovery reflects the gateway process environment and omits profile names and paths. If no profile appears, start DeepSeek Harness once, check `DSH_HOME` and select “重新检查”.
 
-To connect a new profile, quit the host and run `python scripts/start_gateway.py --launch --connect-dsh` from the repository root. Append the profile name if several exist. Include the original `--data-dir` option for a custom directory. The launcher backs up and modifies the selected profile. Check any existing custom installation first.
+To connect a new profile, quit the host and select the gateway operating system under “如何接入 DSH 配置”. Copy the command and run it from the extracted folder or repository root. Replace 配置名 with the active profile name if several exist. Include the original `--data-dir` option for a custom directory. The launcher backs up and modifies the selected profile. Check any existing custom installation first.
 
 A source link alone cannot confirm activity. Restart the corresponding host, send a message and check that the capture count increases. Once a request arrives, gateway details show actual activity and stop scanning profiles.
 

@@ -10,13 +10,13 @@ AstrBot 入口要求宿主提供已登录管理员请求上下文；独立入口
 
 在干净的源码检出中依次执行 `pnpm --dir dashboard install --frozen-lockfile`、`pnpm --dir dashboard build` 和 `python3 scripts/package_gateway.py`。输出为 `dist/seekmemory-gateway.zip` 和同名 `.zip.sha256` 校验文件。此命令只生成本地产物，AstrBot 插件 ZIP 仍由原流程单独构建。
 
-解压整个文件夹后阅读包内的 `README.md`。使用 Python 3.10 或更新版本运行 `python3 scripts/start_gateway.py --panel`，无需 Git 或 pnpm。接入 DSH 还需要 Node.js 22.16 或更新版本。适配器和用户自启会引用解压路径，移动目录前请先在原位置卸载接入并关闭自启。
+解压整个文件夹后阅读包内的 `README.md`。需要 Python 3.10 或更新版本。请在解压目录运行 `/bin/sh start-gateway.command --panel`（macOS、Linux）或 `python scripts/start_gateway.py --panel`（Windows），无需 Git 或 pnpm。接入 DSH 还需要 Node.js 22.16 或更新版本。适配器和用户自启会引用解压路径，移动目录前请先在原位置卸载接入并关闭自启。
 
 ## 首次验证 DSH 接入
 
 顶部显示「网关在线 · 待验证」时，打开网关详情。页面只显示网关当前环境的配置发现结果，不显示配置名称和路径。未发现配置时，先启动一次 DeepSeek Harness，检查 `DSH_HOME` 后点「重新检查」。
 
-如果尚未接入，请退出宿主，在仓库根目录运行 `python scripts/start_gateway.py --launch --connect-dsh`。有多个配置时，在命令末尾指定配置名。自定义数据目录还要附上原来的 `--data-dir` 参数。启动器会备份并修改所选配置。已有自定义安装时请先核对，避免覆盖。
+如果尚未接入，请退出宿主，在「如何接入 DSH 配置」中选择运行网关的系统，复制命令并在解压目录或仓库根目录运行。有多个配置时，替换命令中的「配置名」。自定义数据目录还要附上原来的 `--data-dir` 参数。启动器会备份并修改所选配置。已有自定义安装时请先核对，避免覆盖。
 
 发现源码链接只能说明链接存在。重启对应宿主，发一条消息并观察捕获次数是否增加。收到请求后，网关详情优先展示实际活动，停止扫描配置。
 
