@@ -101,6 +101,7 @@ export function GatewayStatus({
                 {observation ? (
                   <>
                     <p>本轮新增捕获请求 {observation.newCaptures} 次</p>
+                    <p>本轮 DSH 召回请求成功 {observation.newRecalls} 次</p>
                     <p>本轮 DSH 抽取提交 {observation.newCommits} 次</p>
                     <p>
                       全网关待抽取 {pendingCount(observation.pendingStart)} →{" "}
@@ -113,6 +114,25 @@ export function GatewayStatus({
               </div>
             )}
           </div>
+          {data && !problem && (
+            <div className="mb-4 flex flex-wrap items-center gap-3">
+              <p className="min-w-32 flex-1 text-xs leading-5 text-muted-foreground">
+                召回请求包含未命中和重试，不能证明记忆已注入回复。只读诊断不计入。
+              </p>
+              <Button
+                variant="outline"
+                size="sm"
+                aria-disabled={checking || !observation}
+                onClick={() => {
+                  if (checking || !observation) return
+                  setObservation(null)
+                  setAttempt((v) => v + 1)
+                }}
+              >
+                重新计数
+              </Button>
+            </div>
+          )}
           {!row &&
             !problem &&
             (data?.dshSetup === "single" || data?.dshSetup === "multiple") && (
@@ -209,7 +229,7 @@ export function GatewayStatus({
                 </p>
               )}
               <p className="mt-2 text-xs leading-5 text-muted-foreground">
-                表中请求从网关启动起累计，召回包含未命中请求。本轮从打开详情或恢复连接后的首次读取开始。捕获可能包含助手回复和重试，不能据此确认某条消息已写入记忆。
+                表中请求从网关启动起累计。打开详情、重新计数或恢复连接后，从首次读取开始新一轮统计。捕获可能包含助手回复和重试，不能据此确认某条消息已写入记忆。
               </p>
             </>
           )}

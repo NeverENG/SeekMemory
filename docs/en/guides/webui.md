@@ -23,6 +23,8 @@ A source link alone cannot confirm activity. Restart the corresponding host, sen
 
 Background requests also count as activity. The top bar keeps its pending label until the first capture. Open gateway details and wait for the capture counter to appear before sending a message. Manual checks keep the baseline. Closing the drawer, losing the connection or observing a counter rollback resets it. Captures may include other sessions, assistant replies and retries. They cannot confirm storage of a particular message. Host error reports and HTTP failures are counted separately.
 
+To test another turn, select “重新计数” and wait for the new counters before sending a message. This sets a new baseline in the current view and preserves gateway totals. Successful DSH recall and runtime context requests include misses, retries and other sessions. Open the read-only recall diagnostic to preview what a query would inject. This does not count as a DSH request.
+
 ### Check extraction progress
 
 Gateway details show successful DSH extraction submissions during this observation separately from pending messages across the gateway. The arrow compares the starting count with the latest reading. An unknown value prevents comparison. Other hosts may process messages, and a successful submission can write zero memories.
@@ -31,7 +33,7 @@ Automatic extraction defaults to off in the DSH adapter. One-click setup leaves 
 
 ## Reopen the local gateway
 
-After refreshing, disconnecting or letting a launch link expire, choose option 7 in the launcher menu. Alternatively, expand the terminal instructions on the recovery page, copy `python scripts/start_gateway.py --panel` and run it from the repository root. Include your original `--data-dir` argument for a custom directory. This keeps the DSH configuration and requires no administrator token.
+After refreshing, disconnecting or letting a launch link expire, choose option 7 in the launcher menu. Alternatively, expand the terminal instructions on the recovery page, select the gateway operating system, copy the command ending in `--panel` and run it from the extracted folder or repository root. Include your original `--data-dir` argument for a custom directory. This keeps the DSH configuration and requires no administrator token.
 
 Manual connection is for another running local service. Enter its API URL and administrator token. If you entered by mistake or the connection fails, select “返回网关启动指引” to clear the form and return to the gateway instructions. Refreshing the manual form opens the regular standalone entry.
 

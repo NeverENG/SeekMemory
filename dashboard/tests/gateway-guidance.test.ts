@@ -171,3 +171,25 @@ void test("恢复命令只打开面板，接入按配置数量提示参数", () 
     )
   }
 })
+
+void test("召回只统计本轮成功请求，独立回退时所有增量重新开始", () => {
+  const sample = (recalls: number, captures: number, pending: number) => ({
+    ...snapshot,
+    pending,
+    dsh: { ...row, requests: 60, recalls, captures, extractions: captures },
+  })
+  const start = observeActivity(null, sample(20, 5, 4))
+  assert.equal(start?.newRecalls, 0)
+  const captured = observeActivity(start, sample(20, 6, 2))
+  assert.equal(captured?.newRecalls, 0)
+  const next = observeActivity(captured, sample(22, 6, 2))
+  assert.equal(next?.newRecalls, 2)
+  assert.deepEqual(observeActivity(next, sample(22, 6, 2)), next)
+  const rollback = observeActivity(next, sample(21, 6, 1))
+  assert.equal(rollback?.newRecalls, 0)
+  assert.equal(rollback?.newCaptures, 0)
+  assert.equal(rollback?.newCommits, 0)
+  assert.equal(rollback?.pendingStart, 1)
+  const idle = observeActivity(null, { ...snapshot, dsh: null })
+  assert.equal(observeActivity(idle, sample(1, 0, 0))?.newRecalls, 1)
+})

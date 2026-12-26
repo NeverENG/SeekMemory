@@ -285,9 +285,13 @@ python scripts/try_memory.py --interactive
 
 ### 启动持久网关并接入 DeepSeek Harness
 
-macOS 双击 `start-gateway.command` 并按回车，或在仓库根目录执行以下命令。首次接入个人 DSH 前，先打开一次宿主创建配置，然后退出宿主。
+macOS 双击 `start-gateway.command` 并按回车，或在解压目录或仓库根目录运行对应系统的命令。首次接入个人 DSH 前，先打开一次宿主创建配置，然后退出宿主。
 
 ```bash
+# macOS / Linux
+/bin/sh start-gateway.command --launch
+
+# Windows
 python scripts/start_gateway.py --launch
 ```
 

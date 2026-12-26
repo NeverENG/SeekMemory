@@ -31,6 +31,8 @@ export type GatewayActivity = z.infer<typeof activity>
 export type ActivityWindow = {
   requests: number
   captures: number
+  recalls: number
+  newRecalls: number
   extractions: number
   newCaptures: number
   newCommits: number
@@ -44,16 +46,24 @@ export function observeActivity(
   data: GatewayActivity
 ): ActivityWindow | null {
   if (data.ledgerInvalid) return null
-  const { requests = 0, captures = 0, extractions = 0 } = data.dsh ?? {}
+  const {
+    requests = 0,
+    captures = 0,
+    recalls = 0,
+    extractions = 0,
+  } = data.dsh ?? {}
   const reset =
     !previous ||
     captures < previous.captures ||
+    recalls < previous.recalls ||
     requests < previous.requests ||
     extractions < previous.extractions
   return {
     requests,
     captures,
     extractions,
+    recalls,
+    newRecalls: reset ? 0 : previous.newRecalls + (recalls - previous.recalls),
     newCaptures: reset
       ? 0
       : previous.newCaptures + (captures - previous.captures),
