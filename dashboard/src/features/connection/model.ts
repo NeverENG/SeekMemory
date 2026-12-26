@@ -158,12 +158,20 @@ export function gatewayGuidance(data: GatewayActivity | null, error: boolean) {
 
 export type GatewayMode = "panel" | "single" | "multiple"
 
-export function gatewayCommand(mode: GatewayMode, windows: boolean) {
+export function gatewayCommand(
+  mode: GatewayMode | "status",
+  windows: boolean,
+  profile = ""
+) {
   const prefix = windows
     ? "python scripts/start_gateway.py"
     : "/bin/sh start-gateway.command"
   if (mode === "panel") return prefix + " --panel"
-  return (
-    prefix + " --launch --connect-dsh" + (mode === "multiple" ? " 配置名" : "")
-  )
+  if (mode === "status") return prefix + " --status"
+  const connect = prefix + " --launch --connect-dsh"
+  if (mode === "single") return connect
+  // Match PROFILE_NAME in gateway_manager.py. Never fall back to auto-selection.
+  return /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(profile)
+    ? connect + " " + profile
+    : null
 }

@@ -25,7 +25,7 @@ Extract the entire folder and read the bundled `README.md`. With Python 3.10 or 
 
 Open the gateway details when the top bar reads “网关在线 · 待验证”. Discovery reflects the gateway process environment and omits profile names and paths. If no profile appears, start DeepSeek Harness once, check `DSH_HOME` and select “重新检查”.
 
-To connect a new profile, quit the host and select the gateway operating system under “如何接入 DSH 配置”. Copy the command and run it from the extracted folder or repository root. Replace 配置名 with the active profile name if several exist. Include the original `--data-dir` option for a custom directory. The launcher backs up and modifies the selected profile. Check any existing custom installation first.
+To connect a new profile, quit the host and select the gateway operating system under “如何接入 DSH 配置”. Copy the command and run it from the extracted folder or repository root. For multiple profiles, run the status command (`--status`) first. Find the active profile in the terminal’s DSH list. Only for an unconnected entry (未接入), enter its case-sensitive name in the page and copy the generated connection command. The page checks the format locally without sending the name to the gateway. Use the gateway’s `DSH_HOME` for both steps. For each command, include the original `--data-dir` option for a custom directory. The launcher backs up and modifies the selected profile. Check any existing custom installation first.
 
 A source link alone cannot confirm activity. Restart the corresponding host, send a message and check that the capture count increases. Once a request arrives, gateway details show actual activity and stop scanning profiles.
 

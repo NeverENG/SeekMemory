@@ -164,13 +164,33 @@ void test("恢复命令只打开面板，接入按配置数量提示参数", () 
       ? "python scripts/start_gateway.py"
       : "/bin/sh start-gateway.command"
     assert.equal(gatewayCommand("panel", windows), prefix + " --panel")
+    assert.equal(gatewayCommand("status", windows), prefix + " --status")
+    assert.equal(gatewayCommand("multiple", windows), null)
+    for (const name of [
+      "",
+      " ",
+      "web ",
+      "-abc",
+      "_abc",
+      "配置名",
+      "a/b",
+      "a.b",
+      "web&echo",
+      "a;b",
+      "a\nb",
+      "a\n",
+      "a%PATH%",
+      "a$HOME",
+    ]) {
+      assert.equal(gatewayCommand("multiple", windows, name), null)
+    }
     assert.equal(
       gatewayCommand("single", windows),
       prefix + " --launch --connect-dsh"
     )
     assert.equal(
-      gatewayCommand("multiple", windows),
-      prefix + " --launch --connect-dsh 配置名"
+      gatewayCommand("multiple", windows, "2_dev-Test"),
+      prefix + " --launch --connect-dsh 2_dev-Test"
     )
   }
 })

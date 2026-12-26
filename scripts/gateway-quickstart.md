@@ -7,7 +7,7 @@
 若提示 Dashboard 资源不完整，请核对 ZIP 校验和并重新完整解压。无需清空记忆库。
 
 1. macOS 双击 `start-gateway.command`，选 7 打开管理界面。也可在解压目录运行 `/bin/sh start-gateway.command --panel`。此操作保留宿主配置。
-2. 仅供个人使用。需要接入时，先打开一次 DSH 创建配置，随后退出宿主。运行 `/bin/sh start-gateway.command --launch`，只有一个配置时将备份并接入。多个配置时追加 `--connect-dsh 配置名`。重启宿主并发送消息，查看管理页顶部的捕获计数。自动抽取默认关闭。
+2. 仅供个人使用。需要接入时，先打开一次 DSH 创建配置，随后退出宿主。运行 `/bin/sh start-gateway.command --launch`，只有一个配置时将备份并接入。多个配置时先用 `/bin/sh start-gateway.command --status` 核对名称与接入状态，再在网关详情「如何接入 DSH 配置」中输入目标配置名，复制并运行接入命令。重启宿主并发送消息，查看管理页顶部的捕获计数。自动抽取默认关闭。
 3. 前台运行时保留终端，按 Ctrl+C 停止。默认记忆库在 `~/.seekmemory/kernel`，请勿同时用其他进程写入。使用自定义目录时，每次都附上相同的 `--data-dir` 参数。
 4. 删除、移动或升级目录前，退出宿主并停止前台网关。在原目录运行 `/bin/sh start-gateway.command --uninstall 配置名`，恢复适配器配置并关闭用户自启。记忆和备份会保留。若提示配置已变化，请先核对备份，勿直接删除目录。
 
