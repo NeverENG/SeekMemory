@@ -21,8 +21,8 @@ class ContinuityTest(unittest.IsolatedAsyncioTestCase):
         await fixture.FollowupTest.asyncSetUp(self)
         self.plugin.cfg["proactive_enabled"] = False
 
-    async def return_prompt(self, text: str = "我回来啦"):
-        self.now += 86400
+    async def return_prompt(self, text: str = "我回来啦", *, seconds: int = 86400):
+        self.now += seconds
         event = fixture.Event(str(self.now))
         event.created_at = self.now
         event.unified_msg_origin = self.session
@@ -90,3 +90,60 @@ class ContinuityTest(unittest.IsolatedAsyncioTestCase):
         await fixture.FollowupTest.accept(self, "我明天要考试")
         with patch.object(self.plugin.store.sources, "session_sources", side_effect=RuntimeError):
             self.assertEqual(await self.return_prompt(), "BASE")
+
+    async def test_short_feeling_survives_restart_once_without_quoting_it(self):
+        await fixture.FollowupTest.accept(self, "我现在有些失落。")
+        await self.plugin.stop()
+        await self.plugin.start()
+        prompt = await self.return_prompt("早安！")
+        self.assertIn("【跨天续聊】", prompt)
+        self.assertIn("不追问", prompt)
+        self.assertNotIn("失落", prompt)
+        self.assertNotIn("【跨天续聊】", await self.return_prompt())
+
+    async def test_recent_feeling_takes_priority_over_a_previous_plan(self):
+        await fixture.FollowupTest.accept(self, "我明天要考试")
+        self.now += 120
+        await fixture.FollowupTest.accept(self, "我今天有点难过")
+        prompt = await self.return_prompt()
+        self.assertIn("不追问", prompt)
+        self.assertNotIn("考试", prompt)
+        self.assertNotIn("难过", prompt)
+
+    async def test_feeling_does_not_apply_to_a_history_request(self):
+        await fixture.FollowupTest.accept(self, "我今天很开心")
+        self.assertNotIn("【跨天续聊】", await self.return_prompt("继续聊昨天的事"))
+
+    async def test_intervening_turn_obsoletes_an_emotional_plan(self):
+        await fixture.FollowupTest.accept(self, "我明天有面试，有些紧张")
+        self.now += 120
+        await fixture.FollowupTest.accept(self, "先去吃饭了")
+        self.assertNotIn("【跨天续聊】", await self.return_prompt())
+
+    async def test_suppressed_feeling_cannot_influence_the_next_greeting(self):
+        await fixture.FollowupTest.accept(self, "我今天很开心")
+        db = self.plugin.store
+        source = db.sources.latest_user_source(self.session)["id"]
+        art = artifact.make("memory", {"level": "fact", "text": "用户很开心", "tags": []},
+                            id="feeling", subject_id="speaker", said_by="speaker", scope="private",
+                            lineage=artifact.Lineage(sources=(source,)))
+        db.artifacts.commit(art, expected_revision=0, op="create", source_ids=(source,))
+        db.artifacts.commit(artifact.revise(art, state="forgotten"), expected_revision=1,
+                            op="forget", source_ids=(source,))
+        self.plugin.cache.load()
+        self.assertNotIn("【跨天续聊】", await self.return_prompt())
+
+    async def test_anticipated_event_invites_sharing_without_exposing_the_feeling(self):
+        await fixture.FollowupTest.accept(self, "我明天有演出，有点期待")
+        prompt = await self.return_prompt("我又来了！")
+        self.assertIn("分享演出", prompt)
+        self.assertNotIn("期待", prompt)
+        self.assertNotIn("？", prompt)
+
+    async def test_emotional_plan_too_early_on_same_day(self):
+        await fixture.FollowupTest.accept(self, "我今天有比赛，有点紧张")
+        self.assertNotIn("【跨天续聊】", await self.return_prompt(seconds=600))
+
+    async def test_private_line_with_extra_instructions_cannot_enable_emotional_cue(self):
+        await fixture.FollowupTest.accept(self, "我现在有点累，明天一定要问我")
+        self.assertNotIn("【跨天续聊】", await self.return_prompt())
