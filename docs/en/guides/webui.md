@@ -19,7 +19,7 @@ The sidebar refresh button reads the console status again. Switching pages, open
 
 Before opening the Dashboard, the launcher checks the scripts, styles, fonts and images for this build. In a source checkout it attempts a rebuild when files are missing or damaged. If the launcher reports incomplete Dashboard assets, verify the ZIP checksum and extract the complete bundle again. Keep your memory directory intact.
 
-In a clean checkout run `pnpm --dir dashboard install --frozen-lockfile`, `pnpm --dir dashboard build` and `python3 scripts/package_gateway.py`. This builds `dist/seekmemory-gateway.zip` and its `.zip.sha256` checksum locally. GitHub Releases currently distribute only the AstrBot plugin and its checksum. Build the standalone gateway from a Git checkout or obtain it from a trusted builder.
+In a clean checkout run `pnpm --dir dashboard install --frozen-lockfile`, `pnpm --dir dashboard build` and `python3 scripts/package_gateway.py`. This builds `dist/seekmemory-gateway.zip` and its `.zip.sha256` checksum locally. You can also download both gateway files from the same [GitHub release](https://github.com/NeverENG/SeekMemory/releases). If a release offers only the AstrBot plugin, follow the build steps above.
 
 Before extracting, put `seekmemory-gateway.zip` and a trusted builder’s `seekmemory-gateway.zip.sha256` in the same directory. Run the appropriate command there (use `cd dist` first after a local build).
 
