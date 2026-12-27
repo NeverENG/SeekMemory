@@ -7,7 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 import sys
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT.parent))
@@ -70,6 +70,99 @@ class AstrBotDeliveryTest(unittest.IsolatedAsyncioTestCase):
         await self.hooks.buffer_message(event)
         await self.hooks.capture_reply(event, SimpleNamespace(completion_text="reply"))
         return event
+
+    def track_actions(self):
+        self.tracer.done = Mock()
+        self.tracer.response = Mock()
+        self.hooks._bindings.trace = Mock()
+        self.hooks._bindings.action_executor = Mock()
+        return self.hooks._bindings.action_executor
+
+    async def test_delivered_reply_rejects_late_response_and_error(self):
+        actions = self.track_actions()
+        event = await self.capture("first")
+        await self.hooks.record_delivery(event)
+        receipt = event.extras["_seekmemory_delivery"]
+        await self.hooks.capture_reply(event, SimpleNamespace(completion_text="late reply"))
+        await self.hooks.observe_agent_done(event, None, SimpleNamespace(role="err"))
+        await self.hooks.record_delivery(event)
+        self.assertIs(event.extras["_seekmemory_delivery"], receipt)
+        self.tracer.response.assert_called_once()
+        self.tracer.done.assert_not_called()
+        actions.begin.assert_called_once()
+        actions.finish.assert_called_once()
+        self.assertEqual(len(self.rows), 1)
+        self.assertEqual(self.traces, ["first"])
+        await self.hooks.observe_agent_done(event, None, SimpleNamespace(role="assistant"))
+        self.tracer.done.assert_called_once_with(event, "ok")
+
+    async def test_unrelated_error_cannot_close_pending_send(self):
+        actions = self.track_actions()
+        event = await self.capture("first")
+        for field in ("unified_msg_origin", "message_id", "run"):
+            with self.subTest(field=field):
+                original = getattr(event, field)
+                setattr(event, field, "other")
+                await self.hooks.observe_agent_done(event, None, SimpleNamespace(role="err"))
+                setattr(event, field, original)
+                actions.finish.assert_not_called()
+                self.tracer.done.assert_not_called()
+                self.assertEqual(self.rows, [])
+        await self.hooks.record_delivery(event)
+        actions.finish.assert_called_once()
+        self.assertTrue(self.rows[0].delivered)
+        self.assertEqual(self.state.get("session").unread_count, 0)
+
+    async def test_error_blocks_late_delivery_but_new_run_can_retry(self):
+        actions = self.track_actions()
+        event = await self.capture("first")
+        for _ in range(2):
+            await self.hooks.observe_agent_done(event, None, SimpleNamespace(role="err"))
+        await self.hooks.capture_reply(event, SimpleNamespace(completion_text="obsolete"))
+        await self.hooks.record_delivery(event)
+        actions.begin.assert_called_once()
+        actions.finish.assert_called_once()
+        self.tracer.done.assert_called_once_with(event, "error")
+        self.assertEqual(self.traces, [])
+        self.assertEqual(self.state.get("session").unread_count, 1)
+        event.run = "retry"
+        await self.hooks.capture_reply(event, SimpleNamespace(completion_text="retry"))
+        await self.hooks.record_delivery(event)
+        self.assertEqual(self.traces, ["retry"])
+        self.assertEqual([(r.run_id, r.delivered) for r in self.rows],
+                         [("first", False), ("retry", True)])
+        self.assertEqual(self.state.get("session").unread_count, 0)
+
+    async def test_duplicate_response_keeps_one_pending_action(self):
+        actions = self.track_actions()
+        event = await self.capture("first")
+        await self.hooks.capture_reply(event, SimpleNamespace(completion_text="reply"))
+        await self.hooks.record_delivery(event)
+        actions.begin.assert_called_once()
+        actions.finish.assert_called_once()
+
+    async def test_retry_can_fail_before_response_and_retry_again(self):
+        self.track_actions()
+        event = await self.capture("first")
+        for key in ("first", "second"):
+            event.run = key
+            await self.hooks.observe_agent_done(event, None, SimpleNamespace(role="err"))
+        event.run = "third"
+        await self.hooks.capture_reply(event, SimpleNamespace(completion_text="retry"))
+        await self.hooks.record_delivery(event)
+        self.assertEqual([(r.run_id, r.delivered) for r in self.rows],
+                         [("first", False), ("second", False), ("third", True)])
+
+    async def test_failed_diagnostics_cannot_turn_error_into_delivery(self):
+        actions = self.track_actions()
+        event = await self.capture("first")
+        self.hooks._bindings.trace.record.side_effect = OSError("trace unavailable")
+        await self.hooks.observe_agent_done(event, None, SimpleNamespace(role="err"))
+        await self.hooks.record_delivery(event)
+        actions.finish.assert_called_once()
+        self.assertFalse(self.rows[0].delivered)
+        self.assertEqual(self.state.get("session").unread_count, 1)
+        self.assertEqual(self.traces, [])
 
     async def test_reused_event_cannot_attach_an_unrelated_reply_to_old_input(self):
         event = Event("first")

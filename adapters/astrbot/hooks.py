@@ -454,7 +454,10 @@ class AstrBotHooks:
     async def capture_reply(self, event: AstrMessageEvent, response) -> None:
         """Record a successful assistant response and correlate its pending send attempt / 记录成功助手响应，并关联其待发送尝试。"""
         try:
-            if not self._may_observe(event) or not AstrBotRuntimeAdapter.matches_input(event):
+            if not self._may_observe(event):
+                return
+            run_id = self._bindings.run_tracer.run_id(event)
+            if not AstrBotRuntimeAdapter.accepts_reply_callback(event, run_id, new_response=True):
                 return
             try:
                 self._bindings.run_tracer.response(
@@ -471,7 +474,7 @@ class AstrBotHooks:
             if not text:
                 return
             reply = self._bindings.services.runtime.record_reply(
-                run_id=self._bindings.run_tracer.run_id(event),
+                run_id=run_id,
                 session_id=str(getattr(event, "unified_msg_origin", "") or ""),
                 text=text,
                 speaker_id=str(event.get_self_id()),
@@ -484,7 +487,7 @@ class AstrBotHooks:
                 self._begin_send_action(
                     event,
                     str(getattr(event, "unified_msg_origin", "") or ""),
-                    self._bindings.run_tracer.run_id(event),
+                    run_id,
                     reply.turn_id,
                 )
         except Exception:
@@ -492,11 +495,14 @@ class AstrBotHooks:
 
     async def record_delivery(self, event) -> None:
         """Acknowledge only confirmed host delivery and delegate runtime writeback / 仅确认宿主已证实交付，并委托运行时写回。"""
-        if not self._may_observe(event) or AstrBotRuntimeAdapter.episode_recorded(event):
+        if not self._may_observe(event):
+            return
+        run_id = self._bindings.run_tracer.run_id(event)
+        if not AstrBotRuntimeAdapter.accepts_reply_callback(event, run_id):
             return
         binding = None
         if AstrBotRuntimeAdapter.assistant_source_id(event):
-            binding = AstrBotRuntimeAdapter.delivery(event, self._bindings.run_tracer.run_id(event))
+            binding = AstrBotRuntimeAdapter.delivery(event, run_id)
             if binding is None:
                 return
         try:
@@ -540,19 +546,29 @@ class AstrBotHooks:
         if not self._may_observe(event):
             return
         role = str(getattr(response, "role", "") or "")
-        self._bindings.run_tracer.done(event, "error" if role == "err" else "ok")
-        self._bindings.trace.record("runtime", "agent_done", {"role": role})
+        run_id = self._bindings.run_tracer.run_id(event)
+        if role == "err" and not AstrBotRuntimeAdapter.accepts_reply_callback(event, run_id):
+            return
+        try:
+            self._bindings.run_tracer.done(event, "error" if role == "err" else "ok")
+            self._bindings.trace.record("runtime", "agent_done", {"role": role})
+        except Exception:  # Diagnostics must not suppress a failed send.
+            pass
         if role != "err":
             return
-        self._finish_send_action(event, ActionStatus.FAILED, "agent_error")
         self._bindings.services.runtime.record_error(
-            run_id=self._bindings.run_tracer.run_id(event),
+            run_id=run_id,
             session_id=str(getattr(event, "unified_msg_origin", "") or ""),
             decision=AstrBotRuntimeAdapter.runtime_action(event),
             reason=AstrBotRuntimeAdapter.runtime_reason(event),
             error="agent_error",
             user_source_id=AstrBotRuntimeAdapter.user_source_id(event),
         )
+        self._finish_send_action(event, ActionStatus.FAILED, "agent_error")
+        AstrBotRuntimeAdapter.set_extra(event, "_seekmemory_failed_run", run_id)
+        # Retire only the send receipt, retaining Source identities for audit.
+        # 仅撤销发送回执，保留原始消息标识供审计。
+        AstrBotRuntimeAdapter.set_extra(event, "_seekmemory_delivery", None)
         self._maybe_prune_runtime_episodes()
 
     def _tool_action_key(self, event, tool) -> str:

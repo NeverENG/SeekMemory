@@ -104,6 +104,8 @@ RuntimeWorker polling/proactive failure diagnostics record only an event code an
 
 RunRecorder is the single runtime write-back coordinator for Sources, pending projection, checkpoint, and episodes. run_id and deterministic Source IDs prevent repeated callbacks from duplicating writes. runtime_episodes is append-only business audit metadata; RunTracer/TraceStore is a field-whitelisted diagnostic timeline. They are separate and neither stores conversation bodies.
 
+AstrBot opens one pending send per run. Only a matching delivery can advance the read cursor. An agent error retires the pending receipt without acknowledging input. A new run can retry on the same event. Once delivered, late responses and errors cannot reopen the send, but normal agent completion remains visible in diagnostics.
+
 Completed user receipts and pending user writeback use the existing Source ID as their internal key, preserving session, speaker, and text identity boundaries. Sessions may reuse event IDs, while exact message replays remain idempotent. Public turn_id values retain the original event_id, or the Source ID when absent.
 
 ### Run trace event boundary
