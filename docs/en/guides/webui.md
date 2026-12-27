@@ -123,7 +123,7 @@ If the top bar shows “状态读取失败”, keep the page open. Open gateway 
 
 Pass the directory containing `memory.db` to `--data-dir`. For example, use `--data-dir data` for `data/memory.db`. If the launcher reports an unexpected file type for `memory.db` or `.gateway.lock`, check the original directory without deleting or replacing anything. Run `--doctor` with the same directory for a read-only check.
 
-If the default browser fails to open or keeps waiting, leave the gateway terminal open. In another terminal in the same folder, run `/bin/sh start-gateway.command --status` or use `--watch` for live checks (Node.js 22.16+ required). Once the local browser is available, reopen with `--panel`. On Windows, use `python scripts/start_gateway.py` with the same flags. Always include the original `--data-dir` for a custom directory.
+If the default browser fails to open or keeps waiting, leave the gateway terminal open. In another terminal in the same folder, run `/bin/sh start-gateway.command --status` or use `--watch` for live checks. When Node.js is missing, both commands use Python for read-only Gateway checks. DSH adapter diagnostics still require Node.js 22.16 or later. Once the local browser is available, reopen with `--panel`. On Windows, use `python scripts/start_gateway.py` with the same flags. Always include the original `--data-dir` for a custom directory.
 
 If the gateway accepts the launch link but the status request times out or the queue is full, keep the page open and select **重试读取状态** (Retry status). This only reads status. It never reuses the launch link or repeats a write.
 

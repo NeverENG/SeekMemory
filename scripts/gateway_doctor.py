@@ -233,11 +233,6 @@ def _gateway(folder: Path, result: _Report) -> bool:
 
 
 def _probe(folder: Path, result: _Report) -> bool:
-    _installation(result)
-    result.messages.append("独立 Gateway  以下仅为本次启动以来的请求记录，平台标签不能证明账号已绑定或在线。")
-    result.messages.append("QQ 官方机器人、Telegram、微信  使用 AstrBot 时请在 AstrBot 配置对应平台并启用 SeekMemory。"
-          "独立网关不会代为登录。请在已配置的主人私聊发送“查看平台状态”。")
-    result.messages.append("使用自定义目录时，所有命令都要追加原来的 --data-dir 参数。")
     try:
         if not _gateway(folder, result):
             return False
@@ -259,6 +254,16 @@ def _probe(folder: Path, result: _Report) -> bool:
     return False
 
 
+def gateway_status(folder: Path) -> int:
+    """Poll the running service without rescanning package assets or requiring Node.js."""
+    result = _Report(strict=False)
+    print("未找到 Node.js，使用 Python 只读检查网关。DSH 适配器诊断需要 Node.js 22.16+。")
+    print("平台统计仅反映本次启动以来的请求，不能证明账号在线。")
+    ok = _probe(folder, result)
+    print("\n".join(result.messages))
+    return 0 if ok else 1
+
+
 _STRICT = {
     "dashboard": "预构建管理页缺失或损坏",
     "asset_index": "缺少当前构建的资源校验清单",
@@ -272,6 +277,11 @@ _STRICT = {
 def diagnose(folder: Path, *, strict: bool = False, as_json: bool = False) -> int:
     """Keep the default check compatible. Strict release checks require current runtime evidence."""
     result = _Report(strict)
+    _installation(result)
+    result.messages.append("独立 Gateway  以下仅为本次启动以来的请求记录，平台标签不能证明账号已绑定或在线。")
+    result.messages.append("QQ 官方机器人、Telegram、微信  使用 AstrBot 时请在 AstrBot 配置对应平台并启用 SeekMemory。"
+          "独立网关不会代为登录。请在已配置的主人私聊发送“查看平台状态”。")
+    result.messages.append("使用自定义目录时，所有命令都要追加原来的 --data-dir 参数。")
     result.ok = _probe(folder, result)
     if result.ok and strict:
         for name, reason in _STRICT.items():

@@ -15,7 +15,7 @@ export function GatewayCommand({ mode }: { mode: GatewayMode }) {
         在包含 start-gateway.command 的解压目录或仓库根目录运行。需要 Python
         3.10 或更新版本。
         {mode !== "panel" &&
-          "诊断和接入需要 Node.js 22.16+，请使用与网关相同的 DSH_HOME。"}
+          "查看网关状态无需 Node.js。DSH 适配器诊断和接入需要 Node.js 22.16+，请使用与网关相同的 DSH_HOME。"}
       </p>
       <label className="flex flex-wrap items-center gap-2 text-sm">
         网关系统

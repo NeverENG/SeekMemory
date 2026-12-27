@@ -119,6 +119,47 @@ class DoctorTest(unittest.TestCase):
             self.assertTrue(report["checks"][field])
         self.assertNotIn(info["token"], json.dumps(report))
 
+    def test_status_without_node_reports_running_gateway(self):
+        info = self.start()
+        result = subprocess.run([*self.command, "--status"], cwd=self.home, env=self.env,
+                                text=True, encoding="utf8", capture_output=True, timeout=10)
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("Python", result.stdout)
+        self.assertIn("鉴权  已通过", result.stdout)
+        self.assertIn("请求队列", result.stdout)
+        for marker in (info["token"], "private-directory", "Traceback"):
+            self.assertNotIn(marker, result.stdout + result.stderr)
+
+    def test_status_without_node_reports_missing_gateway_without_starting(self):
+        result = subprocess.run([*self.command, "--status"], cwd=self.home, env=self.env,
+                                text=True, encoding="utf8", capture_output=True, timeout=10)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("未发现 runtime.json", result.stdout)
+        self.assertIn("--panel", result.stdout)
+        self.assertFalse(self.folder.exists())
+
+    def test_watch_without_node_recovers_when_gateway_starts(self):
+        log = self.home / "watch.log"
+        with log.open("wb") as output:
+            child = subprocess.Popen([*self.command, "--watch"], cwd=self.home, env=self.env,
+                                     stdout=output, stderr=subprocess.STDOUT)
+            try:
+                def wait_for(text: str) -> None:
+                    deadline = time.monotonic() + 10
+                    while text.encode("utf8") not in log.read_bytes():
+                        self.assertIsNone(child.poll())
+                        self.assertLess(time.monotonic(), deadline)
+                        time.sleep(0.05)
+
+                wait_for("未发现 runtime.json")
+                info = self.start()
+                wait_for("鉴权  已通过")
+                self.assertNotIn(info["token"], log.read_text(encoding="utf8"))
+            finally:
+                if child.poll() is None:
+                    child.terminate()
+                child.wait(timeout=5)
+
     def test_invalid_discovery_never_echoes_file_or_creates_memory(self):
         self.folder.mkdir()
         for value in ('{"private-token"', '{"token":"private-token","port":true}'):
