@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from uuid import uuid4
 
 from .contracts.scheduling import SchedulingPolicy, TaskPriority, TaskStatus, TaskView
@@ -47,9 +47,10 @@ class ForegroundScheduler:
         if not agent_id or not lane_id or not isinstance(priority, TaskPriority):
             raise ValueError("agent, lane and priority are required")
         task = _Task(uuid4().hex, agent_id, lane_id, priority)
+        # Consult the policy before publishing work that the caller cannot yet identify.
+        self._request_if_higher(task.view())
         self._tasks[task.task_id] = task
         self._ready.append(task.task_id)
-        self._request_if_higher(task)
         self._notify()
         return task.view()
 
@@ -117,10 +118,10 @@ class ForegroundScheduler:
                                          if task.priority is TaskPriority.INTERACTIVE else 0)
         return task.view()
 
-    def _request_if_higher(self, incoming: _Task) -> None:
+    def _request_if_higher(self, incoming: TaskView) -> None:
         active = self._tasks.get(self._current) if self._current is not None else None
         if active is not None and active.status is TaskStatus.RUNNING and self._policy.should_yield(
-            active.view(), incoming.view()
+            active.view(), incoming
         ):
             active.status = TaskStatus.YIELD_REQUESTED
 
@@ -143,9 +144,10 @@ class ForegroundScheduler:
             return False
         if task.status is not TaskStatus.SUSPENDED:
             return False
+        # Evaluate a proposed ready view while the actual task remains retryable.
+        self._request_if_higher(replace(task.view(), status=TaskStatus.READY))
         task.status = TaskStatus.READY
         self._ready.append(task_id)
-        self._request_if_higher(task)
         self._notify()
         return True
 
