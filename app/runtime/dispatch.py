@@ -275,6 +275,7 @@ class Dispatch:
             event_time=context.event_time,
             received_at=context.received_at,
         )
+        generating = True
         try:
             memory = self.build_context(
                 runtime_input, now=moment, reason="deferred"
@@ -291,6 +292,7 @@ class Dispatch:
                 guard.raise_if_invalid()
             if not str(reply or "").strip():
                 raise RuntimeError("empty_response")
+            generating = False
             blocked = await self._send_claimed(
                 SendClaim(self.store, self.writebacks, session_id, claimed, run_id, guard,
                           through=read_through_seq, enabled=send_enabled, interrupted=interrupted),
@@ -307,6 +309,12 @@ class Dispatch:
                         return RunResult(run_id, session_id, False, error="state_unavailable")
                 return blocked
         except (Exception, asyncio.CancelledError) as exc:
+            # A late model failure belongs to the interrupted batch, never to its replacement.
+            # 旧批次生成被中断后，迟到的模型错误不能为新批次记失败或安排重试。
+            if generating and interrupted is not None and interrupted.is_set():
+                if isinstance(exc, asyncio.CancelledError):
+                    raise
+                return RunResult(run_id, session_id, False, error="superseded")
             superseded = self._supersession_result(
                 exc, guard, run_id=run_id, session_id=session_id,
                 user_source_id=source_id, moment=moment,

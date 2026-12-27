@@ -36,6 +36,58 @@ class MultipartTest(unittest.IsolatedAsyncioTestCase):
     def wait(self):
         return self.runtime.accept_user(RuntimeInput("a", "pending"), event_id="first", now=100)
 
+    async def test_interrupted_model_timeout_does_not_fail_the_replacement(self):
+        self.wait()
+
+        async def complete(*_):
+            self.runtime.observe(RuntimeInput("a", "等我说完"), now=106)
+            self.runtime.observe(RuntimeInput("a", "第二段"), now=107)
+            raise asyncio.TimeoutError()
+
+        self.runtime.model_gateway.complete = complete
+        result = await self.runtime.dispatch_deferred(self.context)
+        self.assertEqual(result.error, "superseded")
+        self.assertEqual((self.episodes, self.sent), ([], []))
+        state = self.store.get("a")
+        self.assertEqual((state.wait_until, state.next_retry_at, state.unread_count), (112, 0, 3))
+        self.runtime.model_gateway.complete = self.complete
+        current = RunContext("a", "第二段", source_id="next")
+        self.assertTrue((await self.runtime.dispatch_deferred(current, now=112)).delivered)
+        self.assertEqual(self.sent, [("a", "reply")])
+
+    async def test_cancel_interrupted_generation_propagates_without_failure_audit(self):
+        self.wait()
+        started = asyncio.Event()
+
+        async def complete(*_):
+            started.set()
+            await asyncio.Event().wait()
+
+        self.runtime.model_gateway.complete = complete
+        old = asyncio.create_task(self.runtime.dispatch_deferred(self.context))
+        await asyncio.wait_for(started.wait(), 1)
+        self.runtime.clear_wait("a", now=106)
+        old.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await old
+        self.assertEqual((self.episodes, self.sent), ([], []))
+        state = self.store.get("a")
+        self.assertEqual((state.wait_until, state.next_retry_at, state.unread_count), (0, 0, 1))
+
+    async def test_interruption_during_send_keeps_real_timeout(self):
+        self.wait()
+
+        async def send(*_):
+            self.runtime.observe(RuntimeInput("a", "等我说完"), now=106)
+            raise asyncio.TimeoutError()
+
+        self.runtime.message_sender.send = send
+        result = await self.runtime.dispatch_deferred(self.context)
+        self.assertEqual(result.error, asyncio.TimeoutError.__name__)
+        self.assertEqual(len(self.episodes), 1)
+        state = self.store.get("a")
+        self.assertEqual((state.wait_until, state.next_retry_at, state.unread_count), (111, 0, 2))
+
     async def test_following_segment_cannot_revive_interrupted_reply(self):
         self.wait()
 
