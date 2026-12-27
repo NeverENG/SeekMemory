@@ -11,6 +11,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.runtime import AgentRuntime, InMemoryStateStore  # noqa: E402
 from app.runtime.foreground import TaskPriority, TaskStatus  # noqa: E402
+from app.runtime.policy.scheduling import DefaultSchedulingPolicy  # noqa: E402
+
+
+class FailingYieldPolicy(DefaultSchedulingPolicy):
+    def should_yield(self, active, incoming):
+        if active.lane_id == "fault":
+            raise RuntimeError("priority unavailable")
+        return super().should_yield(active, incoming)
 
 
 class ForegroundSchedulingTest(unittest.TestCase):
@@ -112,6 +120,39 @@ class ForegroundSchedulingTest(unittest.TestCase):
         self.assertEqual(other.claim_next().task_id, second.task_id)
         self.assertFalse(other.finish(first.task_id))
         self.assertEqual(self.scheduler.current().task_id, first.task_id)
+
+    def test_failed_submit_leaves_no_unowned_foreground_work(self) -> None:
+        fg = AgentRuntime(InMemoryStateStore(), scheduling_policy=FailingYieldPolicy()).foreground
+        fg.submit("worker", "fault", TaskPriority.BACKGROUND)
+        owner = fg.claim_next()
+        with self.assertRaisesRegex(RuntimeError, "priority unavailable"):
+            fg.submit("chat", "unowned", TaskPriority.INTERACTIVE)
+        self.assertEqual(fg.current(), owner)
+        self.assertTrue(fg.finish(owner.task_id))
+        real = fg.submit("worker", "next", TaskPriority.BACKGROUND)
+        self.assertEqual(fg.claim_next().task_id, real.task_id)
+        self.assertTrue(fg.finish(real.task_id))
+        self.assertIsNone(fg.claim_next())
+
+    def test_failed_resume_preserves_suspended_generation_for_retry(self) -> None:
+        fg = AgentRuntime(InMemoryStateStore(), scheduling_policy=FailingYieldPolicy()).foreground
+        fg.submit("worker", "original", TaskPriority.BACKGROUND)
+        worker = fg.claim_next()
+        fg.submit("chat", "fault", TaskPriority.INTERACTIVE)
+        self.assertTrue(fg.yield_at_checkpoint(worker.task_id, generation=worker.generation))
+        paused = fg.view(worker.task_id)
+        owner = fg.claim_next()
+        with self.assertRaisesRegex(RuntimeError, "priority unavailable"):
+            fg.resume(worker.task_id, generation=worker.generation)
+        self.assertEqual(fg.view(worker.task_id), paused)
+        self.assertEqual(fg.current(), owner)
+        self.assertTrue(fg.finish(owner.task_id))
+        self.assertIsNone(fg.claim_next())
+        self.assertTrue(fg.resume(worker.task_id, generation=worker.generation))
+        resumed = fg.claim_next()
+        self.assertEqual(resumed.generation, worker.generation + 1)
+        self.assertTrue(fg.finish(resumed.task_id))
+        self.assertIsNone(fg.claim_next())
 
     def test_injected_pure_policy_controls_selection_and_yield_request(self) -> None:
         class LatestFirstPolicy:
