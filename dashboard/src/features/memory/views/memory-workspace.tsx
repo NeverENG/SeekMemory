@@ -2,6 +2,7 @@ import { useRef, useState } from "react"
 import { Badge, DetailDrawer, Skeleton } from "@/ui"
 import type { MemorySource } from "../model"
 import { useMemoryLibrary } from "../use-memory-library"
+import { LifecycleReview } from "./lifecycle-review"
 import { QualityReview } from "./quality-review"
 import { MemoryDetail } from "./memory-detail"
 import { MemoryList, type MemoryListFilters } from "./memory-list"
@@ -72,6 +73,18 @@ export function MemoryWorkspace({
           !vm.hasFilters && (
             <QualityReview
               report={source.quality}
+              records={source.records}
+              onInspect={onInspect}
+            />
+          )}
+        {source.status === "ready" &&
+          source.lifecycle &&
+          source.lifecycle.issues.length > 0 &&
+          onInspect &&
+          !filters?.selections.length &&
+          !vm.hasFilters && (
+            <LifecycleReview
+              report={source.lifecycle}
               records={source.records}
               onInspect={onInspect}
             />

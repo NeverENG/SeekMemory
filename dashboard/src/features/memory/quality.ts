@@ -4,6 +4,16 @@ import type { MemoryRecord } from "./model.ts"
 
 const code = z.string().regex(/^[0-9a-f]{12}$/)
 const count = z.number().int().nonnegative()
+const targets = z
+  .array(
+    z.strictObject({
+      code,
+      id: z.string().min(1),
+      revision: z.number().int().positive(),
+    })
+  )
+  .max(48)
+
 const issue = z.strictObject({
   kind: z.enum(["duplicate", "conflict", "evidence"]),
   reason: z.string().min(1),
@@ -23,21 +33,51 @@ export const qualitySchema = z.strictObject({
   conflict: count,
   evidence: count,
   issues: z.array(issue).max(12),
-  targets: z
-    .array(
-      z.strictObject({
-        code,
-        id: z.string().min(1),
-        revision: z.number().int().positive(),
-      })
-    )
-    .max(48),
+  targets,
 }) satisfies z.ZodType<ApiSchemas["MemoryQuality"]>
 
 export type QualityReport = z.infer<typeof qualitySchema>
 
+const point = z.strictObject({
+  date: z.iso.date(),
+  event: z.enum(["statement", "expiry"]),
+  code: code.nullable(),
+})
+const lifecycleIssue = z
+  .strictObject({
+    kind: z.enum(["expired", "preference", "conflict", "similar"]),
+    reason: z.string().min(1),
+    advice: z.string().min(1),
+    timeline: z.union([
+      z.tuple([point, point]),
+      z.tuple([point, point, point]),
+      z.tuple([point, point, point, point]),
+    ]),
+  })
+  .refine(({ kind, timeline }) =>
+    timeline.every(
+      (entry, i) =>
+        (i === 0 || entry.date >= (timeline[i - 1]?.date ?? "")) &&
+        (kind === "expired"
+          ? entry.code === null
+          : entry.event === "statement" && entry.code !== null)
+    )
+  )
+export const lifecycleSchema = z.strictObject({
+  checked: count.max(120),
+  limited: z.boolean(),
+  expired: count,
+  preference: count,
+  conflict: count,
+  similar: count,
+  issues: z.array(lifecycleIssue).max(12),
+  targets,
+}) satisfies z.ZodType<ApiSchemas["MemoryLifecycle"]>
+
+export type LifecycleReport = z.infer<typeof lifecycleSchema>
+
 export function reviewTargets(
-  report: QualityReport,
+  report: QualityReport | LifecycleReport,
   records: readonly MemoryRecord[]
 ) {
   const visible = new Map(records.map((row) => [row.id, row]))

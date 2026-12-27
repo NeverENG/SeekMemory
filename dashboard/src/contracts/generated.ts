@@ -425,13 +425,107 @@ export interface components {
                     string
                 ];
             }[];
-            targets: {
-                code: string;
-                id: string;
-                revision: number;
+            targets: components["schemas"]["ReviewTargets"];
+        };
+        ReviewTargets: {
+            code: string;
+            id: string;
+            revision: number;
+        }[];
+        MemoryLifecycle: {
+            checked: number;
+            limited: boolean;
+            expired: number;
+            preference: number;
+            conflict: number;
+            similar: number;
+            targets: components["schemas"]["ReviewTargets"];
+            issues: {
+                /** @enum {string} */
+                kind: "expired" | "preference" | "conflict" | "similar";
+                reason: string;
+                advice: string;
+                timeline: [
+                ] | [
+                    {
+                        /** Format: date */
+                        date: string;
+                        code: string | null;
+                        /** @enum {string} */
+                        event: "statement" | "expiry";
+                    }
+                ] | [
+                    {
+                        /** Format: date */
+                        date: string;
+                        code: string | null;
+                        /** @enum {string} */
+                        event: "statement" | "expiry";
+                    },
+                    {
+                        /** Format: date */
+                        date: string;
+                        code: string | null;
+                        /** @enum {string} */
+                        event: "statement" | "expiry";
+                    }
+                ] | [
+                    {
+                        /** Format: date */
+                        date: string;
+                        code: string | null;
+                        /** @enum {string} */
+                        event: "statement" | "expiry";
+                    },
+                    {
+                        /** Format: date */
+                        date: string;
+                        code: string | null;
+                        /** @enum {string} */
+                        event: "statement" | "expiry";
+                    },
+                    {
+                        /** Format: date */
+                        date: string;
+                        code: string | null;
+                        /** @enum {string} */
+                        event: "statement" | "expiry";
+                    }
+                ] | [
+                    {
+                        /** Format: date */
+                        date: string;
+                        code: string | null;
+                        /** @enum {string} */
+                        event: "statement" | "expiry";
+                    },
+                    {
+                        /** Format: date */
+                        date: string;
+                        code: string | null;
+                        /** @enum {string} */
+                        event: "statement" | "expiry";
+                    },
+                    {
+                        /** Format: date */
+                        date: string;
+                        code: string | null;
+                        /** @enum {string} */
+                        event: "statement" | "expiry";
+                    },
+                    {
+                        /** Format: date */
+                        date: string;
+                        code: string | null;
+                        /** @enum {string} */
+                        event: "statement" | "expiry";
+                    }
+                ];
             }[];
         };
         RecordsResponse: {
+            /** @description 仅主人私聊的只读变迁线索。过期项不返回正文、编号或版本链接。 */
+            lifecycle?: components["schemas"]["MemoryLifecycle"];
             /** @description 可选的主人私聊事实体检，关联仅限本次列表中唯一匹配的有效版本。 */
             quality?: components["schemas"]["MemoryQuality"];
             records: components["schemas"]["MemoryRecord"][];

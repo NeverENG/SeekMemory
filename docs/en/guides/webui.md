@@ -154,6 +154,8 @@ Select the record to keep within a group, then choose “复制预览指令”. 
 
 Send the command in the bound owner's private chat. Check the retained record and each proposed removal, then verify every item. Send “取消治理” to cancel before confirmation. After confirmation, send “治理记录” to see the result and restore individual records by code. The dashboard never sends these commands or applies batch changes.
 
+The unfiltered library shows “记忆变迁” when a timeline is available. The owner can also send `/sm_timeline` in the bound private chat. Statement dates use UTC+8 and may differ from event dates. Validity follows the host’s local calendar. Expired records expose dates only. Other entries link to the matching active revision. Order alone does not prove a correction, and similar descriptions can refer to different events. Timelines do not trigger changes.
+
 - Filter records by category, state, scope, keyword, and source session. Details can show the Artifact, versions, version-scoped evidence, Sources, and ledger entries.
 - When editing payload, scope, or state, enter a reason and confirm. The server validates the family and checks expectedRevision. If another task changed the record, refresh its detail before deciding whether to retry.
 - With unsaved edits in “编辑与审计”, closing, reloading or switching pages prompts for confirmation. Choose “保留草稿” or press Escape at the prompt to keep editing. Reloading replaces the draft only after a successful read. Drafts live only in the open page. Save before disconnecting.

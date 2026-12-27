@@ -99,7 +99,47 @@ class ApiContractTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("quality", await self.call("records"))
         with patch.object(services.management_service, "memory_quality", side_effect=OSError("private")):
             fallback = await self.call("records")
-        self.assertEqual(fallback, {"records": payload["records"]})
+        self.assertNotIn("quality", fallback)
+        self.assertEqual(fallback["records"], payload["records"])
+        self.assertEqual(fallback["lifecycle"], payload["lifecycle"])
+
+    async def test_records_timeline_requires_owner_and_never_links_expired_items(self):
+        access = importlib.import_module("_seekmemory_contract.services.access_service")
+        source = importlib.import_module("_seekmemory_contract.core.source").Source
+        db = self.plugin.store
+        session = "bot:FriendMessage:alice"
+        self.plugin.owner_umo = session
+        services = self.plugin.services
+        services.recall_service.owner_umo = lambda: self.plugin.owner_umo
+        services.access_service = access.AccessService(access.AccessPolicy(owner_umo=session))
+        active = set()
+        for index, text in enumerate(("我喜欢喝咖啡", "我不喜欢喝咖啡", "我喜欢喝花茶")):
+            key = f"timeline-source-{index}"
+            at = f"2025-10-0{index + 1}T19:00:00+00:00"
+            db.sources.append_sources([source(key, key, session, "alice", "user", text, at)])
+            art = artifact.make("memory", {"text": text, "level": "fact"},
+                                scope="private", subject_id="alice", said_by="alice",
+                                shareable="private_only", lineage=artifact.Lineage(sources=(key,)),
+                                time={"created": at, "expires": "2025-10-10" if index == 2 else ""})
+            db.artifacts.commit(art, expected_revision=0, op="create", source_ids=(key,))
+            if index != 2:
+                active.add(art.header.id)
+        before = list(db.ledger.entries())
+        payload = await self.call("records")
+        review = payload["lifecycle"]
+        self.assertEqual((review["preference"], review["expired"]), (1, 1))
+        self.assertEqual({item["id"] for item in review["targets"]}, active)
+        events = {item["kind"]: item["timeline"] for item in review["issues"]}
+        self.assertEqual([p["date"] for p in events["preference"]], ["2025-10-02", "2025-10-03"])
+        self.assertEqual([p["code"] for p in events["expired"]], [None, None])
+        self.assertEqual(events["expired"][-1]["date"], "2025-10-10")
+        for private in (session, "咖啡", "花茶", "timeline-source"):
+            self.assertNotIn(private, str(review))
+        with patch.object(services.management_service, "memory_lifecycle", side_effect=OSError("private")):
+            self.assertEqual(await self.call("records"), {k: v for k, v in payload.items() if k != "lifecycle"})
+        self.plugin.owner_umo = ""
+        self.assertNotIn("lifecycle", await self.call("records"))
+        self.assertEqual(before, list(db.ledger.entries()))
 
     async def test_companion_status_is_owner_bound_read_only_and_content_free(self):
         access = importlib.import_module("_seekmemory_contract.services.access_service")

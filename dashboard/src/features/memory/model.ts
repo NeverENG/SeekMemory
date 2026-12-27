@@ -86,6 +86,7 @@ export type MemoryRecord = z.infer<typeof memoryRecordSchema>
 
 export interface MemoryLibrary {
   readonly records: readonly MemoryRecord[]
+  readonly lifecycle?: import("./quality.ts").LifecycleReport
   readonly quality?: import("./quality.ts").QualityReport
 }
 

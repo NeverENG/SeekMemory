@@ -8,14 +8,13 @@ import re
 import unicodedata
 
 from .access_service import AccessService
-from .self_management import PrivateMemories, memory_code, simple_private_fact
+from .owner_facts import owner_facts
+from .self_management import PrivateMemories
 
 try:
-    from ..core.domain.memory.disclosure import DEFAULT_PRIVACY_POLICY, DisclosureLevel, RecallScene
-    from ..recall.profile import fact_values, profile_subjects
+    from ..recall.profile import fact_values
 except ImportError:
-    from core.domain.memory.disclosure import DEFAULT_PRIVACY_POLICY, DisclosureLevel, RecallScene
-    from recall.profile import fact_values, profile_subjects
+    from recall.profile import fact_values
 
 
 @dataclass(frozen=True, repr=False)
@@ -64,69 +63,29 @@ def _issue(kind: str, reason: str, advice: str, codes: list[str]) -> dict:
 
 def review(view: PrivateMemories, access: AccessService) -> dict | None:
     """Only an owner route with an exact, current, private source anchor enters the review."""
-    session = view.owner
-    parts = session.split(":")
-    if (len(parts) != 3 or parts[1] != "FriendMessage"
-            or any(not part or any(c.isspace() for c in part) for part in parts)):
+    window = owner_facts(view, access)
+    if window is None:
         return None
-    speaker = parts[2]
-    if not access.may_recall(session, speaker) or not access.may_remember(session, speaker):
-        return None
-    candidates = getattr(view.artifacts, "private_facts", None)
-    committed = getattr(view.artifacts, "current_evidence_ids", None)
-    if not callable(candidates) or not callable(committed):
-        return None
-    subjects = profile_subjects(speaker, session)
-    policy = view.policy if view.policy is not None else DEFAULT_PRIVACY_POLICY
-    scene = RecallScene(session, speaker, session, (speaker,))
     groups: dict[str, list[str]] = defaultdict(list)
     claims: dict[str, dict[str, str]] = defaultdict(dict)
     issues = []
-    checked = 0
-    window = candidates(session, subjects, "active")[:120]
-    for art in window:
-        h = art.header
-        if (h.state != "active" or h.said_by not in subjects or not simple_private_fact(art, subjects)
-                or len(h.lineage.sources) > 64):
-            continue
-        links = committed(h.id, 65)
-        if not links or len(links) > 64:
-            continue
-        ids = set(links).union(h.lineage.sources)
-        rows = view.sources.sources_by_ids(sorted(ids))
-        if (not any(key in rows for key in links)
-                or any(row.id != key or row.session_id != session or row.speaker_id != speaker
-                       or row.role != "user" for key, row in rows.items())):
-            continue
-        origins = tuple(row.session_id for row in rows.values())
-        policy.scope_prior(art)
-        if policy.decide(art, scene, 1.0, origins).level != DisclosureLevel.FULL:
-            continue
-        checked += 1
-        if (set(links) != set(h.lineage.sources) or set(rows) != ids
-                or any(not row.text.strip() for row in rows.values())):
+    checked = len(window.facts)
+    for fact in window.facts:
+        if not fact.code:
             issues.append(_issue("evidence", "当前版本的来源关联不完整。",
                                  "缺少可核对的原文或版本关联，暂缓处理，不要自动合并。", []))
             continue
-        text = _normalize(art.payload["text"])
+        text = _normalize(fact.text)
         claim = _claim(text)
         supported = False
-        statements = [rows[k] for k in h.lineage.sources]
-        # Strip only consecutive, proven administrative pairs. Each uses at least
-        # five evidence slots, so the 64-source bound limits this walk to 12 pairs.
-        for cycles_back in range(len(statements) // 5):
-            restored = view.restored_review(art, speaker, statements, cycles_back=cycles_back)
-            if not restored:
-                break
-            statements = statements[:-restored.source_count - 1]
-        if claim and len(statements) == 1:
-            original = _claim(statements[0].text, source=True)
+        if claim and fact.original is not None:
+            original = _claim(fact.original, source=True)
             supported = original == claim
             if original and original.field == claim.field and original.value != claim.value:
                 issues.append(_issue("evidence", "事实与唯一来源中的明确说法不一致。",
                                      "可能存在抽取偏差，请在主人私聊核对原话后明确更正。", []))
                 continue
-        code = memory_code(session, speaker, h.id, h.revision)
+        code = fact.code
         if text:
             groups[text].append(code)
         # A paraphrase that dropped a time qualifier, or a revision backed by
@@ -136,7 +95,7 @@ def review(view: PrivateMemories, access: AccessService) -> dict | None:
 
     evidence = issues
     issues = []
-    limited = len(window) == 120
+    limited = window.limited
     for values in claims.values():
         if len(values) > 1:
             limited |= len(values) > 4
