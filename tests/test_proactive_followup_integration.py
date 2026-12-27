@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import sys
 import tempfile
 import unittest
@@ -58,6 +59,42 @@ class FollowupTest(unittest.IsolatedAsyncioTestCase):
         self.now += seconds
         await self.plugin.services.runtime_worker.tick(now=self.now)
         self.provider.assert_not_awaited()
+
+    async def _switch_during_generation(self, key):
+        await self.accept("最近我一直在准备考试")
+        self.now += 3600
+        worker = self.plugin.services.runtime_worker
+        state = worker.runtime.store.get(self.session)
+        state.proactive_due_at = self.now
+        worker.runtime.store.put(state)
+        plan = worker.scheduler.proactive_due([self.session], self.now, worker.proactive_policy)
+        decision = plan.selected[0].decision
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def reply(*args, **kwargs):
+            started.set()
+            await release.wait()
+            return "最近复习还顺利吗？"
+
+        with patch.object(worker.runtime, "model_gateway", SimpleNamespace(complete=reply)):
+            job = asyncio.create_task(worker.dispatch_proactive(self.session, decision, self.now))
+            await asyncio.wait_for(started.wait(), 2)
+            self.plugin.cfg[key] = False
+            release.set()
+            result = await asyncio.wait_for(job, 2)
+            self.assertEqual(result.error, "disabled")
+            self.assertEqual(self.sent, [])
+            self.assertEqual(worker.runtime.store.get(self.session).proactive_due_at, self.now)
+            self.plugin.cfg[key] = True
+            result = await worker.dispatch_proactive(self.session, decision, self.now)
+            self.assertTrue(result.delivered)
+            self.assertEqual(len(self.sent), 1)
+
+    async def test_runtime_switch_while_model_runs(self):
+        await self._switch_during_generation("runtime_gate_enabled")
+
+    async def test_proactive_switch_while_model_runs(self):
+        await self._switch_during_generation("proactive_enabled")
 
     async def test_uses_source_after_restart_and_sends_once(self):
         await self.accept("2小时后提醒我去取快递")
