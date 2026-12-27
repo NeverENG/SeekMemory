@@ -5,15 +5,19 @@ from dataclasses import dataclass
 import secrets
 
 from ...app.runtime.contracts import ActionRequest
+from .events import event_id
 from .platform_status import command_executor
 from .platforms import private_route, supported_platform
 from .ports import HookHost
+
+_TICKET_SECONDS = 300
 
 
 @dataclass(repr=False)
 class _Ticket:
     code: str
     issued: float
+    requests: dict[str, float]
     delivered: bool = False
 
 
@@ -27,7 +31,7 @@ class OwnerBinding:
         self._tickets.clear()
 
     def _prune(self, now: float) -> None:
-        self._tickets = {key: t for key, t in self._tickets.items() if 0 <= now - t.issued < 300}
+        self._tickets = {key: t for key, t in self._tickets.items() if 0 <= now - t.issued < _TICKET_SECONDS}
 
     def resolve(self, code: str, now: float) -> str:
         self._prune(now)
@@ -36,18 +40,27 @@ class OwnerBinding:
                 return session
         raise ValueError("绑定码无效或已过期")
 
-    def _reserve(self, session: str, now: float) -> _Ticket | None:
+    def _reserve(self, session: str, now: float, message_id: str) -> _Ticket | None:
         self._prune(now)
         previous = self._tickets.get(session)
         if previous and now - previous.issued < 15:
             return None
         if not previous and len(self._tickets) >= 64:
             return None
+        # Retain only recent message IDs across renewals, never previous codes.
+        # 换码后仅保留近期请求编号，不保留旧码。15 秒间隔使每个私聊最多保留 20 条。
+        requests = {
+            key: at for key, at in previous.requests.items() if 0 <= now - at < _TICKET_SECONDS
+        } if previous else {}
+        if message_id:
+            if message_id in requests:
+                return None
+            requests[message_id] = now
         used = {t.code for t in self._tickets.values()}
         for _ in range(8):
             code = f"{secrets.randbelow(100_000_000):08d}"
             if code not in used:
-                ticket = _Ticket(code, now)
+                ticket = _Ticket(code, now, requests)
                 self._tickets[session] = ticket
                 return ticket
         return None
@@ -69,7 +82,7 @@ class OwnerBinding:
         elif command == "记忆帮助":
             text = "首次使用请私聊发送“绑定主人”，再由管理员在 SeekMemory 管理页确认。"
         else:
-            ticket = self._reserve(session, host.clock())
+            ticket = self._reserve(session, host.clock(), event_id(event))
             if not ticket:
                 return
             text = (f"主人绑定码 {ticket.code}，5 分钟内有效。请在 SeekMemory 管理页的"

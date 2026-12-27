@@ -81,6 +81,15 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
         if hasattr(bind, "message_out"):
             self.out.extend(bind.message_out.pop("cached_xml", []))
         self.assertEqual(len(self.out), 1)
+        # A delayed platform retry must not replace the code already shown to the user.
+        replay = await make_event("绑定主人", 1)
+        with patch.object(self.case.plugin, "clock", return_value=self.case.plugin.clock() + 16):
+            await self.case.plugin.attention_gate(replay)
+            await self.case.plugin.buffer_message(replay)
+        self.assertTrue(replay.is_stopped())
+        if hasattr(replay, "message_out"):
+            self.assertFalse(bool(replay.message_out.get("cached_xml")))
+        self.assertEqual(len(self.out), 1)
         ticket = re.search(r"[0-9]{8}", self.out[0])
         self.assertIsNotNone(ticket)
         result = await self.case.request("bindOwner", "POST", {"code": ticket[0]})
