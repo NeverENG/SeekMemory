@@ -7,10 +7,11 @@ import hmac
 import json
 import mimetypes
 import os
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from ..local_http import LocalHTTPServer
 from ...app.management_limits import request_body_limit
 from ...webui.console_api import ApiResponse, error
 from .worker import ConsoleWorker
@@ -28,7 +29,7 @@ def local_origin(value: str) -> str:
     return f"http://{parsed.netloc}"
 
 
-class ConsoleServer(ThreadingHTTPServer):
+class ConsoleServer(LocalHTTPServer):
     """Read connections concurrently, then serialize management work separately."""
 
     daemon_threads = False  # Drain handlers before closing the runtime worker.
