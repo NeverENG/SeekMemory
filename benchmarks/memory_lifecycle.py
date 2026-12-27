@@ -63,7 +63,7 @@ CASES = (*PAIRS, *sorted(DATES | EXCLUDED | CHAT), "unbound", "denied", "same_da
          "extraction_error", "multi_source", "hidden_expiry", "old_claim", "reordered")
 
 
-async def evaluate(key: str, fixture) -> bool:
+async def evaluate(key: str, fixture, *, pair: tuple[str, str, str] | None = None) -> bool:
     async with AsyncExitStack() as stack:
         host = fixture.fixture.FollowupTest()
         host.addCleanup = stack.callback
@@ -73,7 +73,7 @@ async def evaluate(key: str, fixture) -> bool:
         if key != "unbound":
             plugin.cfg["owner_umo"] = session
         db = plugin.store
-        first, last, expected = PAIRS.get(key, ("我叫林海", NAME, "conflict"))
+        first, last, expected = pair or PAIRS.get(key, ("我叫林海", NAME, "conflict"))
         if key in DATES | {"hidden_expiry"}:
             expected = "expired" if key in {"expires", "valid_to", "earlier_end"} else ""
         if key == "inclusive":

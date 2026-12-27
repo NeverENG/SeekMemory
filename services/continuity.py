@@ -34,10 +34,11 @@ _QUESTIONS = {
 }
 _TOPICS = "|".join(_QUESTIONS)
 _RESUME = r"(?:我们|咱们)?(?:(?:继续|接着)聊(?:聊)?|再?聊聊)"
-_WEEK = r"(?:上周|上个?星期)(?:我们?)?(?:(?:说|提到|提过|聊过)的?|的)?(?:那场|那次|那个)?"
+_PERIOD = r"(?:上周|上个?星期|上个?月)(?:我们?)?(?:(?:说|提到|提过|聊过)的?|的)?(?:那场|那次|那个)?"
 _NAMED = re.compile(
-    rf"(?:{_RESUME}{_WEEK}(?P<after>{_TOPICS})(?:的事|的话题)?|"
-    rf"{_WEEK}(?P<before>{_TOPICS})(?:的事|的话题)?[，, ]*{_RESUME})(?:吧|呀|好吗)?[。！!？?～~]*"
+    rf"(?:(?:可以|能不能)?{_RESUME}{_PERIOD}(?P<after>{_TOPICS})(?:的事|的话题)?|"
+    rf"(?:还记得)?{_PERIOD}(?P<before>{_TOPICS})(?:的事|的话题)?(?:吗[？?])?[，, ]*{_RESUME})"
+    r"(?:吧|呀|好吗|吗)?[。！!？?～~]*"
 )
 _PLAN = re.compile(
     r"我(?P<day>今天|明天|后天|下周)(?:上午|下午|晚上|早上)?(?:有一场|有个|有|要去|要参加|要|去|准备参加|参加|得去)?"
@@ -50,7 +51,7 @@ _FEELING = re.compile(
 )
 _STOP = re.compile(
     r"(?<!特)别|不用|不要|无需|不想|取消|撤销|改期|延期|推迟|提前|忘掉|忘记|遗忘|删除|删掉|算了|保密|"
-    r"翻篇|到此为止|到这里|到这儿|先聊到这|就到这|就这样吧|换个话题|聊点别的|告一段落|打住|不谈|不方便说|"
+    r"翻篇|到此为止|到这里|到这儿|先聊到这|就到这|就这样吧|换个话题|聊点别的|告一段落|尘埃落定|到此结束|打住|不谈|不方便说|"
     r"不提|别提|隐私|不再|不聊|不问|不说|结束|完了|已完成|搞定|通过了|没过|记错|更正|纠正"
 )
 _OTHER_CLOSED = re.compile(rf"(?:{_TOPICS})(?:的事)?(?:已经|已)?(?:结束|完成|搞定|翻篇)了?[。！!]*")
@@ -81,10 +82,18 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
     if not explicit and expression.tone == Expression.RESERVED:
         return ""
     # Only an explicit request may reach past the normal 72-hour horizon.
-    last_week = bool(target) or "上周" in text
-    monday = now.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=now.weekday())
-    since = monday - timedelta(days=7) if last_week else now - timedelta(hours=72)
-    rows = reader.session_sources(session, since=since.isoformat(), limit=min(limit, 48))
+    month = bool(target and "月" in text)
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    until = now
+    since = now - timedelta(hours=72)
+    if month:
+        until = midnight.replace(day=1)
+        since = (until - timedelta(days=1)).replace(day=1)
+    elif target or "上周" in text:
+        until = midnight - timedelta(days=now.weekday())
+        since = until - timedelta(days=7)
+    bound = min(limit, 48)
+    rows = reader.session_sources(session, since=since.isoformat(), limit=bound)
     if not rows or rows[0].id != source_id or rows[0].text.strip() != text:
         return ""
     current = rows[0]
@@ -92,7 +101,12 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
     if (current.role != "user" or current.speaker_id != speaker or current.session_id != session
             or not 0 <= (now - current_at).total_seconds() <= 300):
         return ""
-    if not target:
+    if target:
+        # Older material may contain a second plan with the same name. Never
+        # disambiguate a partial calendar window or choose by recency alone.
+        if len(rows) >= bound or sum(row.role == "user" and target in row.text for row in rows[1:]) != 1:
+            return ""
+    else:
         # Do not pick one arbitrarily, even when the two plans share a deadline.
         plans = {plan["topic"] for row in rows[1:] if row.role == "user"
                  and (plan := _PLAN.fullmatch(row.text.strip()))}
@@ -145,7 +159,7 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
             offer = "想说什么我都愿意听。" if feeling["listen"] else "有想分享的事，随时跟我说。"
             return ("【跨天续聊】问候后用一句陈述句表示愿意倾听，不追问、不猜测心情。"
                     f"例如“{greeting}！{offer}”")
-        if last_week and when >= monday:
+        if when >= until:
             return ""
         offset = 7 - when.weekday() if plan["day"] == "下周" else _OFFSETS[plan["day"]]
         if days < offset:
@@ -154,7 +168,8 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
             return ""
         topic = plan["topic"]
         if target:
-            return f"【跨天续聊】对方想接着聊上周的{topic}。请用一句话提到“{topic}”并问近况，不猜测结果。例如“上次说的{topic}，后来怎么样了？”"
+            period = "上个月" if month else "上周"
+            return f"【跨天续聊】对方想接着聊{period}的{topic}。请用一句话提到“{topic}”并问近况，不猜测结果。例如“上次说的{topic}，后来怎么样了？”"
         contact = last_contact.get(topic)
         if contact and (contact.date() > when.date() or contact - when >= timedelta(hours=8)):
             return ""
