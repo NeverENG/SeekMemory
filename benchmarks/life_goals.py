@@ -114,11 +114,42 @@ def colloquial_cases() -> list[Case]:
     return result
 
 
+def milestone_cases() -> list[Case]:
+    """First-person starts after anticipation, including non-events and withdrawals."""
+    result = []
+    for i, topic in enumerate(("画画", "练琴", "读书", "学英语", "游泳", "跑步", "练字", "学车")):
+        start = f"我终于开始{topic}了"
+        intent = f"我打算开始{topic}"
+        history = ("路上买了花", "下雨了") * 30
+
+        def add(key: str, *lines: str, **options) -> None:
+            result.append(Case(f"{key}_{i}", topic, lines, **options))
+
+        add("finally", start, stage=LABELS[1])
+        add("weekly", f"我这周正式开始{topic}了。", stage=LABELS[1], monthly=False)
+        add("at_last", f"我总算开始{topic}啦！", stage=LABELS[1])
+        add("dense_start", intent, *history, f"我今天终于开始{topic}了", stage=LABELS[1], restart=True)
+        add("steady", start, f"我最近一直在{topic}", stage=LABELS[2])
+        add("pause", start, f"我暂停{topic}了", stage=LABELS[3])
+        add("planned", f"我终于要开始{topic}了")
+        add("tomorrow", f"我明天正式开始{topic}了")
+        add("uncertain", f"我今天可能正式开始{topic}了")
+        add("question", start + "？")
+        add("reported", f"她说“{start}”")
+        add("other", f"我朋友终于开始{topic}了")
+        add("two_starts", start, f"我正式开始{topic}了")
+        add("withdraw", start, "这件事不要再提了", *history)
+        add("private", start, "这事要保密")
+        add("group", start, group=True)
+    return result
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=ROOT)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--colloquial", action="store_true", help="Evaluate informal progress reports")
+    mode.add_argument("--milestones", action="store_true", help="Evaluate explicit first steps")
     mode.add_argument("--breaks", action="store_true", help="Evaluate pauses and restarts separately")
     args = parser.parse_args()
     repo = args.repo.resolve()
@@ -126,7 +157,8 @@ def main() -> None:
     import test_dialogue_correction_integration as fixture
     if not Path(inspect.getfile(fixture.fixture.AstrBotPlugin.start)).resolve().is_relative_to(repo):
         raise RuntimeError("mixed host revisions")
-    corpus = colloquial_cases() if args.colloquial else break_cases() if args.breaks else cases()
+    corpus = (milestone_cases() if args.milestones else colloquial_cases() if args.colloquial
+              else break_cases() if args.breaks else cases())
     digest = hashlib.sha256(json.dumps([asdict(c) for c in corpus], sort_keys=True).encode()).hexdigest()
     # A pause alone is insufficient when the prior stage is explicitly known.
     sequences = {
