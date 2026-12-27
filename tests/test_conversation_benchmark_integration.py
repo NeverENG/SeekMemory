@@ -32,7 +32,11 @@ class ConversationBenchmarkTest(unittest.TestCase):
                 self.check_report(self.run_suite(name), count)
 
     def test_platform_checks(self):
-        self.check_report(self.run_suite("platform_checks"), 30)
+        report = self.run_suite("platform_checks")
+        self.check_report(report, 55)
+        self.assertEqual(len({row["id"] for row in report["rows"]}), 55)
+        self.assertEqual(report["corpus_sha256"],
+                         "6df35878e720e01cda284f3b49d873b796f02d933eb41b110f46a18a333aae3a")
 
     def test_memory_lifecycle(self):
         self.check_report(self.run_suite("memory_lifecycle"), 64)

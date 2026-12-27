@@ -11,19 +11,45 @@ from ...app.runtime.contracts import ActionRequest
 from ...services.private_commands import command_name
 from .events import event_id
 from .platform_status import native_port
-from .platforms import adapter_name, platform_name, private_route, supported_platform
+from .platforms import SUPPORTED_NAMES, adapter_name, platform_name, private_route, supported_platform
 from .ports import HookHost
 
 _TTL = 300
 _ACK = re.compile(r"(?:确认收到|/sm[ _]ack) +([0-9]{6})")
 # Mobile keyboards may insert wide digits, spacing or a colon. Only _ACK confirms.
 _RECEIPT = re.compile(r"(?:确认收到|/sm[ _]ack)[\s:：]*\d[\d\s]*[。.!！]?")
+_PROMPT = "已收到验收请求。请在 5 分钟内只复制最后一行，在本私聊回复。"
+_LEGACY = "已收到验收请求。请在 5 分钟内在本私聊回复"
+_QUOTES = {"“": "”", "「": "」", "『": "』", '"': '"', "`": "`"}
+
+
+def _unquote(text: str) -> str:
+    """Strip one matched wrapper for privacy filtering only / 仅隐私过滤时去掉一层成对引号。"""
+    if text and text[0] in _QUOTES:
+        candidate = text.removesuffix("。")
+        if _QUOTES[text[0]] == candidate[-1]:
+            return candidate[1:-1].strip()
+    return text
+
+
+def _receipt_copy(text: str) -> bool:
+    """Exclude pasted instructions without normalizing the actual confirmation / 过滤粘贴内容，不改变确认规则。"""
+    text = _unquote(text)
+    if "已收到验收请求" in text:
+        name, _, body = text.partition(" · ")
+        if name not in SUPPORTED_NAMES:
+            return False
+        if body.startswith(_PROMPT):
+            text = body.removeprefix(_PROMPT).strip()
+        elif body.startswith(_LEGACY):
+            text = _unquote(body.removeprefix(_LEGACY).strip())
+    return bool(_RECEIPT.fullmatch(text))
 
 
 def check_command(event) -> bool:
     """Exclude checks and receipt codes even from high-priority observation callbacks."""
     text = str(getattr(event, "message_str", "") or "").strip()
-    return command_name(text) == "收发验收" or bool(_RECEIPT.fullmatch(text))
+    return command_name(text) == "收发验收" or _receipt_copy(text)
 
 
 def _digest(value: str) -> bytes:
@@ -121,6 +147,6 @@ class PlatformChecks:
         port = native_port(host.action_executor, event, lambda: self._attempts.append(row))
         if not port:
             return
-        reply = f"{row.name} · 已收到验收请求。请在 5 分钟内在本私聊回复“确认收到 {code}”。"
+        reply = f"{row.name} · {_PROMPT}\n确认收到 {code}"
         result = await port.execute(ActionRequest(session_id=session, text=reply))
         row.accepted = result.ok

@@ -82,8 +82,29 @@ class PlatformChecksTest(unittest.IsolatedAsyncioTestCase):
                 event.send.assert_not_awaited()
                 self.assertEqual(self.hooks.platform_checks(), [])
 
+    async def test_pasted_receipts_are_private_but_only_the_command_line_confirms(self):
+        event = self.event("收发验收")
+        await self.deliver(event)
+        receipt = event.send.await_args.args[0]
+        command = receipt.splitlines()[-1]
+        self.assertRegex(command, r"^确认收到 [0-9]{6}$")
+        for i, text in enumerate((receipt, f"“{command}”", f"「{command}」", f'"{command}"',
+                                  f"`{command}`", f"『{command}』", receipt.replace("\n", " "),
+                                  f"“{command}”。", f"「{receipt}」")):
+            pasted = self.event(text, str(700 + i))
+            await self.deliver(pasted)
+            await self.hooks.capture_reply(pasted, SimpleNamespace(completion_text="private"))
+            await self.hooks.record_delivery(pasted)
+            pasted.send.assert_not_awaited()
+            self.assertEqual(self.hooks.owner_check()["confirmed"], 0)
+        self.assertEqual(self.plugin.store.sources.session_sources(
+            self.session, since="2000-01-01T00:00:00+00:00", limit=20), [])
+        await self.deliver(self.event(command, "800"))
+        self.assertEqual(self.hooks.owner_check()["confirmed"], 1)
+
     async def test_receipt_words_with_ordinary_text_remain_conversation(self):
-        for index, text in enumerate(("确认收到 123 元了", "确认收到：周五出发", "我已确认收到 123456")):
+        for index, text in enumerate(("确认收到 123 元了", "确认收到：周五出发", "我已确认收到 123456",
+                                      "他说「确认收到 123456」", "“确认收到 123 元”")):
             event = self.event(text, str(500 + index))
             await self.hooks.buffer_message(event)
             event.stop_event.assert_not_called()

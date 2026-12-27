@@ -21,6 +21,8 @@ CASES = (
     "no_native", "wrong_code", "other_session", "other_adapter", "misrouted", "expired",
     "restart", "retry", "duplicate", "same_id", "failed_final", "two_platforms", "owner_changed",
     "quoted",
+    *(f"{variant}:{adapter}" for variant in ("line", "whole", "legacy", "quote", "code_span")
+      for adapter in (QQ, WEBHOOK, TG, WX, ACCOUNT)),
 )
 
 
@@ -32,6 +34,9 @@ async def evaluate(key, fixture) -> bool:
         await host.asyncSetUp()
         plugin = host.plugin
         name = key if key in CASES[:5] or key == "unsupported" else QQ
+        variant, separator, adapter = key.partition(":")
+        if separator:
+            name = adapter
         command = {WX: "收发验收", WEBHOOK: "/sm check", "quoted": "他说收发验收"}.get(key, "/sm_check")
         start = sdk_event(fixture, key, name, command, host.now)
         session = start.unified_msg_origin
@@ -64,8 +69,10 @@ async def evaluate(key, fixture) -> bool:
 
         pending = []
         codes = []
+        receipts = []
 
         async def send(body):
+            receipts.append(body)
             codes.append(re.search(r"确认收到 ([0-9]{6})", body)[1])
             pending.append(owner())
             if key == "sdk_error":
@@ -122,6 +129,19 @@ async def evaluate(key, fixture) -> bool:
             return not owner() and len(overview()) == 1
         code = codes[0] if key != "wrong_code" else f"{(int(codes[0]) + 1) % 1_000_000:06d}"
         text = ("/sm_ack " if name == TG else "确认收到 ") + code
+        if separator:
+            confirmation = f"确认收到 {code}"
+            if variant == "line":
+                text = receipts[0].splitlines()[-1]
+                if text != confirmation:
+                    return False
+            else:
+                text = {
+                    "whole": receipts[0],
+                    "legacy": f"{owner()['name']} · 已收到验收请求。请在 5 分钟内在本私聊回复“{confirmation}”。",
+                    "quote": f"「{confirmation}」",
+                    "code_span": f"`/sm_ack {code}`",
+                }[variant]
         ack = sdk_event(fixture, "", WX if key == "other_adapter" else name, text, host.now)
         ack.message_obj.message_id = "101" if key == "same_id" else "303"
         if key in {"other_session", "misrouted"}:
@@ -136,6 +156,8 @@ async def evaluate(key, fixture) -> bool:
             await dispatch(ack)
         if not clean():
             return False
+        if separator and variant != "line":
+            return ack.stop_event.called and not ack.send.await_count and not owner()["confirmed"]
         if key in {"expired", "restart"}:
             return not owner() and not overview() and not ack.send.await_count
         if key in {"retry", "wrong_code", "other_session", "misrouted", "other_adapter", "same_id"}:
