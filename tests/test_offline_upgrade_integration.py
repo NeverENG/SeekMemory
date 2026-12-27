@@ -40,14 +40,15 @@ class OfflineUpgrade(unittest.TestCase):
         return text
 
     def test_failure_restores_program_and_retry_succeeds(self):
-        rename = os.rename
+        # Patch the port the CLI uses. Some pathlib versions cache os.rename.
+        rename = Path.rename
 
         def interrupted(source, target):
             if Path(target) == self.program and Path(source).name == "program":
                 raise PermissionError("private-fixture")
             return rename(source, target)
 
-        with patch.object(os, "rename", interrupted):
+        with patch.object(Path, "rename", interrupted):
             self.assertIn("已自动恢复", self.call(1, *self.args))
         self.assertEqual(self.marker.read_bytes(), self.fixture.original)
         self.call(0, *self.args)
@@ -56,14 +57,14 @@ class OfflineUpgrade(unittest.TestCase):
         self.assertEqual(self.marker.read_bytes(), self.fixture.original)
 
     def test_restore_when_both_activation_and_immediate_recovery_fail(self):
-        rename = os.rename
+        rename = Path.rename
 
         def interrupted(source, target):
             if Path(target) == self.program:
                 raise PermissionError("private-fixture")
             return rename(source, target)
 
-        with patch.object(os, "rename", interrupted):
+        with patch.object(Path, "rename", interrupted):
             self.assertIn("--rollback", self.call(1, *self.args))
         self.assertFalse(self.program.exists())
         self.call(0, "--rollback")
@@ -73,14 +74,14 @@ class OfflineUpgrade(unittest.TestCase):
 
     def test_rollback_failure_leaves_current_program_and_backup_reusable(self):
         self.call(0, *self.args)
-        rename = os.rename
+        rename = Path.rename
 
         def interrupted(source, target):
             if Path(source).name == "previous":
                 raise OSError("private-fixture")
             return rename(source, target)
 
-        with patch.object(os, "rename", interrupted):
+        with patch.object(Path, "rename", interrupted):
             self.assertIn("已自动恢复", self.call(1, *self.rollback))
         self.assertEqual(self.marker.read_bytes(), self.fixture.new)
         self.call(0, *self.rollback)
