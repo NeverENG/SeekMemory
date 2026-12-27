@@ -322,9 +322,13 @@ git clone https://github.com/NeverENG/SeekMemory.git \
 
 已有主人不会被覆盖。旧版或不支持绑定的宿主仍可手动将插件的 `owner_umo` 设为本人私聊标识，例如 `napcat:FriendMessage:100000000`，替换为实际的平台实例和用户编号，保存并重载。需要提醒时再开启运行时与主动发言开关。微信公众号仅支持被动回复。详见[平台与命令表](docs/zh/architecture/modules/adapters.md#qq-官方机器人telegram-与微信私聊)。
 
-绑定后，在主人私聊发送 **记忆体检** 或 `/sm_quality`，查看疑似重复、冲突和证据不足的事实。在管理页打开 **系统 → 记忆库 → 记忆体检**，点击 **核对来源** 查看可定位的版本。检查只读，处理前请先核实原话。
+绑定后，在主人私聊发送 **记忆体检** 或 `/sm_quality`，查看疑似重复、冲突和证据不足的事实。在管理页打开 **系统 → 记忆库 → 记忆体检**，点击 **核对来源** 查看可定位的版本。检查只读。要处理同组记忆，先核实原话，再选择保留项，复制预览指令到主人私聊，逐条核实后确认。发送 **治理记录** 可回看和恢复。
 
 升级前可在可信源码目录执行 `python scripts/check_upgrade.py dist/astrbot_plugin_seekmemory.zip --astrbot-version 4.30.5`，请替换为实际包路径和宿主版本。详见[离线预检](docs/zh/guides/webui.md#离线检查安装包和升级差异)。
+
+已安装发行包时，可以在原程序目录之外用可信工具预览离线升级。以 Gateway 为例，执行 `python scripts/offline_upgrade.py dist/seekmemory-gateway.zip --installed /path/to/SeekMemory-Gateway`。请替换为实际程序路径，并把发布方提供的校验文件放在 ZIP 旁。插件包还需传入实际的 `--astrbot-version`。
+
+先停机、备份完整数据，再追加 `--confirm-stopped` 执行切换。工具保留旧程序，使用 `python scripts/offline_upgrade.py --rollback --installed /path/to/SeekMemory-Gateway` 预览回退。确认数据兼容后，追加相同的停机确认参数执行。该操作只切换程序，不恢复数据库。旧版无法识别批量治理的确认记录，如需恢复相关记忆，请在降级前完成。详见[离线升级和回退](docs/zh/guides/webui.md#离线升级和回退)。
 
 ### 状态与平台诊断
 
