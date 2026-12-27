@@ -10,6 +10,7 @@ from ...services.governance_commands import recognizes as governs
 from ...services.memory_governance import PrivateGovernance
 from ...services.private_commands import command_name
 from ...services.memory_quality import summary as quality_summary
+from ...services.memory_lifecycle import summary as timeline_summary
 from ...services.private_status import PrivateStatus, recognizes as checks_status
 from .actions import AstrBotActionPort
 from .events import event_id
@@ -18,10 +19,11 @@ from .time import UTC8
 
 PLATFORMS = "查看平台状态"
 QUALITY = "记忆体检"
+TIMELINE = "记忆变迁"
 
 
 def recognizes(text: str) -> bool:
-    return command_name(text) == QUALITY or checks_status(text) or governs(text)
+    return command_name(text) in (QUALITY, TIMELINE) or checks_status(text) or governs(text)
 
 
 @dataclass
@@ -59,21 +61,23 @@ class ActivityMonitor:
                 host.services.management_service.private_memories(), host.services.access_service,
                 turn.text, session=session, speaker=speaker, source_id=source_id, now=now,
             )
-        if command in (PLATFORMS, QUALITY):
+        if command in (PLATFORMS, QUALITY, TIMELINE):
             if session != host.owner_umo:
                 return f"仅主人可在已配置的主人私聊中{command}。"
             row = db.sources.sources_by_ids([source_id]).get(source_id)
             if (not row or row.id != source_id or row.role != "user" or row.session_id != session
                     or row.speaker_id != speaker or row.text.strip() != turn.text):
                 return ""
-            if command == QUALITY:
+            if command in (QUALITY, TIMELINE):
                 try:
                     if session != host.services.recall_service.owner_umo():
                         return ""
-                    report = host.services.management_service.memory_quality(host.services.access_service)
+                    management = host.services.management_service
+                    read = management.memory_lifecycle if command == TIMELINE else management.memory_quality
+                    report = read(host.services.access_service)
                 except Exception:
                     report = None
-                return quality_summary(report)
+                return timeline_summary(report) if command == TIMELINE else quality_summary(report)
             lines = ["AstrBot · 本次启动以来的活动（北京时间）"]
             for name, stats in sorted(self.rows.items()):
                 at = datetime.fromtimestamp(stats.last_seen, UTC8).strftime("%m-%d %H:%M")

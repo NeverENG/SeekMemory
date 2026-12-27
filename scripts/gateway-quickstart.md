@@ -16,6 +16,17 @@
 
 若提示 Dashboard 资源不完整，请核对 ZIP 校验和并重新完整解压。无需清空记忆库。
 
+### Windows 打开和验收
+
+在完整解压的目录中双击 `start-gateway.cmd` 打开管理页。启动器使用现有的 Python 3.10 或更新版本，默认执行 `--panel`，不会自动修改 DSH 配置。若找不到解释器，请先安装 Python 并确认终端能运行 `python --version`。保留网关窗口，在此目录另开 PowerShell 运行：
+
+```powershell
+.\start-gateway.cmd --version
+.\start-gateway.cmd --doctor --strict
+```
+
+macOS 和 Linux 可运行 `/bin/sh start-gateway.command --doctor --strict`。新包严格检查会额外核对 Dashboard 资源清单、运行版本、运行时协议、门控报告、平台统计和队列可用空间。门控关闭或没有平台活动仍可通过。追加 `--json` 输出机器可读报告。跨版本升级请使用新版本的可信工具，旧版工具可能不认识新的 Windows 入口。
+
 ### 离线检查安装包和升级差异
 
 从可信源码或已有的可信 Gateway 目录运行以下命令。请使用 Python 3.10 以上版本。将官方原名的 ZIP 与可信校验文件放在一起，插件用 `SHA256SUMS`，Gateway 用 `seekmemory-gateway.zip.sha256`。不要先运行待验证包里的脚本。
@@ -84,6 +95,17 @@ A checksum verifies file integrity only. If the source is unknown, the trusted c
 Keep this folder in a stable location. Use Python 3.10+ and, for DeepSeek Harness (DSH), Node.js 22.16+. The Dashboard is prebuilt. Git and pnpm are unnecessary. The commands below are for macOS and Linux. On Windows replace `/bin/sh start-gateway.command` with `python scripts/start_gateway.py`.
 
 If the launcher reports incomplete Dashboard assets, verify the ZIP checksum and extract the complete bundle again. Keep your memory directory intact.
+
+### Start and verify on Windows
+
+Double-click `start-gateway.cmd` in the fully extracted folder. It uses an existing Python 3.10+ installation and runs `--panel` by default, leaving DSH configuration unchanged. If no interpreter is found, install Python and confirm that `python --version` works in the terminal. Leave the gateway running and open another PowerShell window in the same folder.
+
+```powershell
+.\start-gateway.cmd --version
+.\start-gateway.cmd --doctor --strict
+```
+
+On macOS and Linux, run `/bin/sh start-gateway.command --doctor --strict`. Strict mode additionally checks the Dashboard asset index, running version, runtime protocol, gate reporting, platform monitoring and available queue capacity. A disabled gate or an idle gateway can pass. Add `--json` for machine-readable output. Use a trusted copy of the new upgrade tool when crossing versions. Older tools may reject the new Windows entry point.
 
 ### Check packages and upgrades offline
 

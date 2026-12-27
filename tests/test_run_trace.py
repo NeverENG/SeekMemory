@@ -17,6 +17,7 @@ from app.runtime.tracing import RunTracer
 from app.runtime import AgentRuntime, MemoryContext
 from adapters.astrbot.runtime import AstrBotRuntimeAdapter
 from adapters.astrbot.context import SeekMemoryContextAdapter
+from services.relationship_expression import TurnExpression
 from store.run_trace import TraceStore
 
 
@@ -240,6 +241,7 @@ class RunTraceTests(unittest.TestCase):
         namespace = {
             "AstrBotRuntimeAdapter": AstrBotRuntimeAdapter,
             "MemoryContext": MemoryContext,
+            "TurnExpression": TurnExpression,
             "log_call": Mock(),
             "logger": Mock(),
             "datetime": __import__("datetime"),

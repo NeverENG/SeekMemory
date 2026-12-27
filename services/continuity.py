@@ -6,6 +6,8 @@ from datetime import datetime, timedelta
 import re
 from typing import Protocol, TYPE_CHECKING
 
+from .relationship_expression import Expression, TurnExpression
+
 if TYPE_CHECKING:
     from ..core.domain.memory.source import Source
 
@@ -31,6 +33,12 @@ _QUESTIONS = {
     "演出": "演出那边还顺利吗？",
 }
 _TOPICS = "|".join(_QUESTIONS)
+_RESUME = r"(?:我们|咱们)?(?:(?:继续|接着)聊(?:聊)?|再?聊聊)"
+_WEEK = r"(?:上周|上个?星期)(?:我们?)?(?:(?:说|提到|提过|聊过)的?|的)?(?:那场|那次|那个)?"
+_NAMED = re.compile(
+    rf"(?:{_RESUME}{_WEEK}(?P<after>{_TOPICS})(?:的事|的话题)?|"
+    rf"{_WEEK}(?P<before>{_TOPICS})(?:的事|的话题)?[，, ]*{_RESUME})(?:吧|呀|好吗)?[。！!？?～~]*"
+)
 _PLAN = re.compile(
     r"我(?P<day>今天|明天|后天|下周)(?:上午|下午|晚上|早上)?(?:有一场|有个|有|要去|要参加|要|去|准备参加|参加|得去)?"
     rf"(?P<topic>{_TOPICS})(?:了|啦)?"
@@ -41,9 +49,12 @@ _FEELING = re.compile(
     r"|松了(?:一)?口气)[。！!]*"
 )
 _STOP = re.compile(
-    r"别|不用|不要|无需|不想|取消|撤销|改期|延期|推迟|提前|忘掉|忘记|遗忘|删除|删掉|算了|保密|"
+    r"(?<!特)别|不用|不要|无需|不想|取消|撤销|改期|延期|推迟|提前|忘掉|忘记|遗忘|删除|删掉|算了|保密|"
+    r"翻篇|到此为止|到这里|到这儿|先聊到这|就到这|就这样吧|换个话题|聊点别的|告一段落|打住|不谈|不方便说|"
     r"不提|别提|隐私|不再|不聊|不问|不说|结束|完了|已完成|搞定|通过了|没过|记错|更正|纠正"
 )
+_OTHER_CLOSED = re.compile(rf"(?:{_TOPICS})(?:的事)?(?:已经|已)?(?:结束|完成|搞定|翻篇)了?[。！!]*")
+_ASKED = re.compile(r"[?？]|怎么|如何|想聊|想说|想分享|愿意听|我在听")
 _OFFSETS = {"今天": 0, "明天": 1, "后天": 2}
 
 
@@ -55,14 +66,22 @@ def _time(source: Source, now: datetime) -> datetime:
 
 
 def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, source_id: str,
-                    text: str, now: datetime, disclosed: set[str], limit: int) -> str:
+                    text: str, now: datetime, disclosed: set[str], limit: int,
+                    expression: TurnExpression = TurnExpression()) -> str:
     """Suggest at most one topic for the first return. Never quote evidence or assert an outcome."""
     if (not speaker or not source_id or not session or session.startswith(":")
             or session.split(":")[1:] != ["FriendMessage", speaker]
-            or now.tzinfo is None or limit < 2 or len(text) > 40 or not _RETURN.fullmatch(text)):
+            or now.tzinfo is None or limit < 2 or len(text) > 40):
+        return ""
+    named = _NAMED.fullmatch(text)
+    target = (named["after"] or named["before"]) if named else ""
+    explicit = "聊" in text
+    if not target and not _RETURN.fullmatch(text):
+        return ""
+    if not explicit and expression.tone == Expression.RESERVED:
         return ""
     # Only an explicit request may reach past the normal 72-hour horizon.
-    last_week = "上周" in text
+    last_week = bool(target) or "上周" in text
     monday = now.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=now.weekday())
     since = monday - timedelta(days=7) if last_week else now - timedelta(hours=72)
     rows = reader.session_sources(session, since=since.isoformat(), limit=min(limit, 48))
@@ -73,6 +92,13 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
     if (current.role != "user" or current.speaker_id != speaker or current.session_id != session
             or not 0 <= (now - current_at).total_seconds() <= 300):
         return ""
+    if not target:
+        # Do not pick one arbitrarily, even when the two plans share a deadline.
+        plans = {plan["topic"] for row in rows[1:] if row.role == "user"
+                 and (plan := _PLAN.fullmatch(row.text.strip()))}
+        if len(plans) > 1:
+            return ""
+    last_contact: dict[str, datetime] = {}
     latest = True
     greeting = _GREETINGS.get(text[:2], _GREETINGS.get(text[:1], "欢迎回来"))
     for row in rows[1:]:
@@ -80,14 +106,26 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
         if row.session_id != session or when < since or when >= current_at:
             return ""
         if row.role == "assistant":
-            if when.date() == now.date() and re.search(_TOPICS, row.text):
-                return ""
+            if not explicit and (when.date() == now.date() or _ASKED.search(row.text)):
+                for topic in re.findall(_TOPICS, row.text):
+                    last_contact.setdefault(topic, when)
             continue
         if row.role != "user" or row.speaker_id != speaker:
             return ""
         line = row.text.strip()
         feeling = _FEELING.fullmatch(line)
         plan = _PLAN.fullmatch(line)
+        if target:
+            # Explicit resumption can pass unrelated turns, never a refusal or a
+            # conflicting reference to the requested plan. Do not inherit old feelings.
+            if plan and plan["topic"] != target:
+                continue
+            if not plan:
+                if target not in line and _OTHER_CLOSED.fullmatch(line):
+                    continue
+                if _STOP.search(line) or target in line:
+                    return ""
+                continue
         if not plan and not feeling:
             if _STOP.search(line) or re.search(_TOPICS, line) or _RETURN.fullmatch(line):
                 return ""
@@ -102,7 +140,7 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
         # Only the most recent user turn may set a listening stance. Never
         # surface the feeling itself or carry it into explicit history requests.
         if feeling:
-            if not latest or "聊" in text or age > timedelta(hours=36):
+            if not latest or explicit or age > timedelta(hours=36):
                 return ""
             offer = "想说什么我都愿意听。" if feeling["listen"] else "有想分享的事，随时跟我说。"
             return ("【跨天续聊】问候后用一句陈述句表示愿意倾听，不追问、不猜测心情。"
@@ -115,15 +153,23 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
         if "昨天" in text and days != 1:
             return ""
         topic = plan["topic"]
+        if target:
+            return f"【跨天续聊】对方想接着聊上周的{topic}。请用一句话提到“{topic}”并问近况，不猜测结果。例如“上次说的{topic}，后来怎么样了？”"
+        contact = last_contact.get(topic)
+        if contact and (contact.date() > when.date() or contact - when >= timedelta(hours=8)):
+            return ""
         if plan["feeling"]:
-            if not latest or "聊" in text or age > timedelta(hours=72):
+            if not latest or explicit or age > timedelta(hours=72):
                 return ""
-            offer = (f"想分享{topic}的事，随时找我聊。" if plan["feeling"] == "期待"
+            offer = (f"想分享{topic}的事，随时跟我说。" if plan["feeling"] == "期待"
                      else f"想聊{topic}的话，我在听。")
             return (f"【跨天续聊】问候后只用一句陈述句提到“{topic}”，让对方决定是否聊。"
                     f"不追问、不猜心情或结果。例如“{greeting}！{offer}”")
-        if "聊" in text:
+        if explicit:
             return f"【跨天续聊】本轮只问一个问题。请在问句中明确说出“{topic}”并询问近况，不猜测结果。"
+        if expression.tone == Expression.WARM:
+            return (f"【跨天续聊】先回应问候，用陈述句提到“{topic}”，不追问或猜结果。"
+                    f"例如“{greeting}！想聊{topic}的话，我在听。”")
         return (f"【跨天续聊】先简短回应对方的问候，再提到“{topic}”问一句近况，不猜测结果。"
                 f"例如“{greeting}！{_QUESTIONS[topic]}”")
     return ""

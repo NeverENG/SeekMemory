@@ -13,10 +13,10 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 if __package__:
     from .package_plugin import package_plugin
-    from .release_layout import EXTRA
+    from .release_layout import EXTRA, GATEWAY_NAMES
 else:
     from package_plugin import package_plugin
-    from release_layout import EXTRA
+    from release_layout import EXTRA, GATEWAY_NAMES
 
 
 def check_dashboard(base: ZipFile) -> None:
@@ -52,13 +52,18 @@ def package_gateway(root: Path, output: Path, tag: str = "") -> Path:
             check_dashboard(base)
             files = set(base.namelist()) - {"main.py"}
             for name in sorted(files | EXTRA):
-                target = "README.md" if name == "scripts/gateway-quickstart.md" else name
+                target = GATEWAY_NAMES.get(name, name)
                 info = ZipInfo("SeekMemory-Gateway/" + target)
                 info.create_system = 3
                 info.compress_type = ZIP_DEFLATED
                 mode = 0o100755 if name in {"start-gateway.command", "scripts/launch-python.sh"} else 0o100644
                 info.external_attr = mode << 16
-                bundle.writestr(info, base.read(name) if name in files else (root / name).read_bytes())
+                content = base.read(name) if name in files else (root / name).read_bytes()
+                if name in {"scripts/launch-python.sh", "start-gateway.command", "scripts/start-gateway.cmd"}:
+                    content = content.replace(b"\r\n", b"\n")
+                    if name.endswith(".cmd"):
+                        content = content.replace(b"\n", b"\r\n")
+                bundle.writestr(info, content)
         (stage / archive.name).replace(archive)
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     archive.with_suffix(".zip.sha256").write_text(f"{digest}  {archive.name}\n", encoding="utf-8")

@@ -73,9 +73,14 @@ def _code(session: str, speaker: str, art: Artifact, offset: int = 0) -> str:
 
 def simple_private_fact(art: Artifact, subjects: frozenset[str]) -> bool:
     """Shared shape and validity gate. Evidence and disclosure are still required."""
+    return private_fact_shape(art, subjects) and valid_at(art)
+
+
+def private_fact_shape(art: Artifact, subjects: frozenset[str]) -> bool:
+    """Check shape only. This cannot authorize reading an expired fact or disclosing text."""
     h, text = art.header, art.payload.get("text")
     return (h.family == "memory" and h.scope == "private" and h.shareable != "secret"
-            and h.subject_id in subjects and not h.lineage.derived_from and valid_at(art)
+            and h.subject_id in subjects and not h.lineage.derived_from
             and art.payload.get("level") == "fact" and isinstance(text, str)
             and bool(text.strip()) and len(text) <= 100 and not re.search(r"[\r\n\x00-\x1f]", text))
 

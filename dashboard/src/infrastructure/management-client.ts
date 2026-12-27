@@ -2,7 +2,7 @@ import { consoleClient } from "./console-client.ts"
 import type { Bridge } from "./console-client.ts"
 import { z } from "zod"
 import type { ApiRequest, ApiResponse } from "../contracts/api.ts"
-import { qualitySchema } from "../features/memory/quality.ts"
+import { lifecycleSchema, qualitySchema } from "../features/memory/quality.ts"
 import { memoryCollectionSchema } from "../features/memory/model.ts"
 import { tracesSchema } from "../features/control/trace-model.ts"
 import {
@@ -24,14 +24,20 @@ export function managementClient(
   async function library() {
     const host = await bridge()
     const data = await host.apiGet("manage/records")
-    const { records, quality } = z
+    const { records, quality, lifecycle } = z
       .object({
         records: memoryCollectionSchema,
         quality: z.unknown().optional(),
+        lifecycle: z.unknown().optional(),
       })
       .parse(data)
     const report = qualitySchema.safeParse(quality)
-    return report.success ? { records, quality: report.data } : { records }
+    const timeline = lifecycleSchema.safeParse(lifecycle)
+    return {
+      records,
+      ...(report.success ? { quality: report.data } : {}),
+      ...(timeline.success ? { lifecycle: timeline.data } : {}),
+    }
   }
   return {
     library,

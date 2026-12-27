@@ -198,6 +198,42 @@ class PackageTests(unittest.TestCase):
         gateway.with_suffix(".zip.sha256").unlink()
         check(1, "缺少 seekmemory-gateway.zip.sha256", gateway)
 
+    def test_distribution_gate_runs_isolated_packages_and_rejects_mismatched_archives(self):
+        _plugin, gateway, _installed, _old = self._published_pair()
+        args = [sys.executable, "-IBS", "-X", "utf8", str(ROOT / "scripts/verify_distribution.py"),
+                "--dist", str(self.output), "--json"]
+
+        def acceptance(expected):
+            result = subprocess.run(args, cwd=self.output, capture_output=True, timeout=45)
+            self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+            self.assertNotIn(b"private-", result.stdout + result.stderr)
+            self.assertNotIn(b"Traceback", result.stderr)
+            report = json.loads(result.stdout)
+            self.assertEqual(report["ok"], expected == 0)
+            return report["checks"]
+
+        with ZipFile(gateway) as bundle:
+            cmd = bundle.read("SeekMemory-Gateway/start-gateway.cmd")
+            self.assertIn(b"\r\n", cmd)
+            self.assertNotIn(b"\r", bundle.read("SeekMemory-Gateway/start-gateway.command"))
+        checks = acceptance(0)
+        for name in ("native_launcher", "missing_runtime", "gateway_started", "dashboard_http",
+                     "strict_doctor", "redacted", "no_profile_changes"):
+            self.assertIs(checks[name], True)
+        with ZipFile(gateway) as bundle:
+            files = {name: bundle.read(name) for name in bundle.namelist()}
+        files["SeekMemory-Gateway/store/__init__.py"] = b"raise RuntimeError()"
+        with ZipFile(gateway, "w") as bundle:
+            for name, data in files.items():
+                bundle.writestr(name, data)
+        gateway.with_suffix(".zip.sha256").write_text(
+            f"{hashlib.sha256(gateway.read_bytes()).hexdigest()}  {gateway.name}\n")
+        mismatch = acceptance(1)
+        self.assertFalse(mismatch["shared_payload"])
+        self.assertNotIn("gateway_started", mismatch)
+        gateway.write_bytes(b"private-archive")
+        self.assertFalse(acceptance(1)["execution"])
+
     def test_gateway_version_and_optional_tag(self):
         self._prepare_gateway()
         (self.root / "metadata.yaml").write_text('version: "1.2.3-rc.1"\n', encoding="utf-8")

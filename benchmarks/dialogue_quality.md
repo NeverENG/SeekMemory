@@ -101,3 +101,23 @@ python -m benchmarks.companion_transfer --holdout > general-after.json
 The frozen 72-case expansion and independent 36-case holdout have no duplicate combinations of initial message, return, intervening turn and interval across all 208 cases. Reserve holdout generations for final comparison. The new sets add 24 plan invitations, 16 feelings, 22 social closings, 18 numeric tasks and 28 abstentions. Each version adds 216 local requests for a total of 416.
 
 The runner uses the same simulated SDK, production plugin, isolated databases, two model turns and companion scoring. Each numeric task has its own exact gold answer, withheld from the model. The program score checks isolation from style and continuity cues for these tasks. Compare program and model scores separately. Provider errors fail the case. Reports omit conversation text, prompts, answers and credentials. Lexical checks on synthetic cases cannot establish human preference.
+
+## 四轮连续对话与多模型对照 / Continuous sessions and local model comparison
+
+每个模型、每个版本共 240 个场景。上文的 208 例沿用原评分和上下文重置方式。另有 32 段独立的四轮私聊，覆盖跨周点名续聊、明确收尾、多项并存、重复回访、已核验的友好或克制关系和带问候的任务。每段单独启动插件与临时库，沿用同一私聊会话和模拟时钟。每轮重新生成系统提示，携带本段此前所有用户输入和真实模型回复。实际调用全部完成时共有 544 次请求，任一轮失败即停止该段并记为失败。不会把某轮的系统提示作为历史传给下一轮。
+
+程序分检查末轮是否按需提供续聊或格式提示。模型分检查完整生成、各轮未暴露指定内部标记及末轮主题、追问或精确数字约束。程序分可能因模型历史不同而不同。收尾和克制样本中，模型能从自身上下文看到早期话题，因此另行报告模型主动提起话题的情况。点名题中用户已经给出主题，模型说对主题不能证明系统成功召回。分数只代表本组条件下的自动检查，不能替代真人评价。
+
+Each model and revision runs the 208 original scenarios and 32 separate four-turn private sessions, up to 544 requests. Within each session, the local model receives the current system prompt and prior generated user/assistant exchanges. The plugin records replies and delivery using a simulated clock. Sessions share no chat history. A failed turn stops that session and counts as a failure. Program checks score the final prompt. Model checks cover output completion, internal markers and final-turn constraints. Named requests provide the topic, so a correct response alone does not demonstrate retrieval. Results do not measure human preference.
+
+在本地启动两个兼容的回环端点后运行。输出使用新目录。两次检出共用当前评测代码，按模型报告改进和退步，拒绝混用不同语料、参数或程序版本。每个模型单独计分。为可复现，请另行记录模型文件摘要和推理服务选项。只提供合成场景，不传入真实消息。
+
+Start two compatible loopback servers first. The runner uses the same evaluators for both checkouts, writes aggregate and per-case flags to a fresh directory, and rejects mixed corpora, settings or production trees. Record model file hashes and server flags separately.
+
+```bash
+python -m benchmarks.dialogue_sessions --dry-run
+python -m benchmarks.compare_dialogues --baseline "$BASE" --candidate . --output .tmp/model-comparison \
+  --local Qwen2.5-3B-Instruct-Q4_K_M http://127.0.0.1:48761/v1 \
+  --local Qwen3-0.6B-Q8_0 http://127.0.0.1:48762/v1
+python -m benchmarks.compare_dialogues --read .tmp/model-comparison/model-{1,2}
+```

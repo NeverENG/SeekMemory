@@ -110,11 +110,15 @@ For short questions or calculation requests ending in an explicit instruction li
 
 After a first-person Chinese plan for an interview, exam, thesis defense, competition, move, job start or performance, a greeting or request to resume in the same standard private session can receive one optional progress question cue. [continuity.py](../../../../services/continuity.py) requires a day change in UTC+8, an elapsed interval of 8–72 hours and a plan date no later than today. An explicit request to revisit last week instead checks the previous Monday through Sunday with the same eight-hour minimum. No proactive delivery is scheduled. The cue asks the model to greet the speaker back and mention the plan in one short question without assuming an outcome. Explicit requests to resume go straight to the topic. A postponement suppresses the cue.
 
+The tone and optional return cue share one verified relationship replay. For casual greetings, warm expression invites discussion without a question. Reserved expression avoids reopening a plan. Unknown or disabled expression leaves ordinary continuity intact. No relationship decision suppresses a reply or prevents the speaker from initiating a topic.
+
+Naming a plan, as in “接着聊上周的面试” or “上周说的搬家，咱们接着聊吧”, can pass unrelated chatter, greetings and other plans. Only a qualifying first-person plan from the previous calendar week can supply a topic. Closure, refusal, confidentiality and forgetting still take precedence. Naming a plan does not bring back the speaker’s former feeling. Without a named topic, multiple different plans in the window prevent guessing. A request to change the subject or close the discussion stops automatic continuation. A later greeting does not trigger another prompt if the assistant already asked about that topic or invited discussion on a later day or at least eight hours after the original plan.
+
 Casual greetings use a different example question for each type of plan. If the last private user message pairs a definite plan with a short feeling, such as “我明天要面试，有点紧张”, the cue names the plan in a statement and invites the speaker to discuss it on their own terms once its date arrives. Full statements like “我明天要参加比赛，心里有点紧张” also qualify. A standalone first-person feeling such as “我今天有点累” can invite listening, while “我今天很开心” can invite sharing. Only a small set of complete Chinese statements qualifies. The cue does not name the emotion or infer a current emotional state.
 
-These cues require a cross-day greeting after 8–72 hours for plans or 8–36 hours for standalone feelings. Another user turn supersedes them. Explicit history requests do not extend this interval. No emotion profile or new state is stored. Proactive delivery and reply eligibility stay unchanged.
+Cues about feelings require a cross-day greeting after 8–72 hours for plans or 8–36 hours for standalone feelings. Another user turn supersedes them. Explicit history requests do not extend this interval. No emotion profile or new state is stored. Proactive delivery and reply eligibility stay unchanged.
 
-The cue requires permission to recall and remember, enabled Source recall, normal capacity and a newly captured matching user message. It reads at most 48 recent records from that session, bounded by `source_recall_max_candidates`. Cancellation, refusal, completion, a later mention or an earlier return can suppress the cue. Historical links must all resolve to active first-revision memories fully disclosed this turn so that forgotten or revised evidence cannot be resurfaced. The cue uses fixed wording without quoting messages. Insufficient budget and read failures leave the request unchanged. No memory writes occur.
+The cue requires permission to recall and remember, enabled Source recall, normal capacity and a newly captured matching user message. It reads at most 48 recent records from that session, bounded by `source_recall_max_candidates`. Cancellation, refusal, completion or a later mention can suppress the cue. An earlier return also prevents repeated cues unless the speaker names the previous week’s plan. Historical links must all resolve to active first-revision memories fully disclosed this turn so that forgotten or revised evidence cannot be resurfaced. The cue uses fixed wording without quoting messages. Insufficient budget and read failures leave the request unchanged. No memory writes occur.
 
 ## Explicit interfaces and host bindings
 
@@ -176,6 +180,7 @@ Enable the corresponding adapter in AstrBot and send “记忆帮助” or `/sm`
 | 使用情况 | `/sm_usage` | Show usage over the last seven days |
 | 我的记忆 | `/sm_list` | List disclosable facts from this chat |
 | 记忆体检 | `/sm_quality` | Review possible duplicates, conflicts and evidence gaps in the owner chat |
+| 记忆变迁 | `/sm_timeline` | Review expiry, changing preferences, differences across days and similar statements |
 | 记忆治理、治理记录 | — | Owners can preview, verify and confirm a review or restore individual items in private chat |
 | 平台状态 | `/sm_platforms` | Show activity since startup to the owner only |
 
@@ -200,3 +205,9 @@ Wait 15 seconds before requesting another check in the same chat. A new attempt 
 Run `python -m benchmarks.platform_transport` in an isolated environment with the development dependencies and AstrBot 4.30.5. Use `--repo <checkout>` to run the same checks against another complete checkout. Tests use temporary configuration, a temporary database, synthetic events and a loopback HTTP server. Both QQ transports require plain text and the original message ID, avoiding an extra Markdown permission. Telegram and personal WeChat use local test endpoints. WeChat Official Accounts use their passive reply buffer. Each path exercises code issuance, administrator binding, receipt delivery and confirmation. Real account delivery still needs an in-chat confirmation after setup.
 
 Status checks look up the default provider before binding and the effective owner chat provider afterwards. Refresh if binding changes during a lookup. No model prompt is sent.
+
+### Reviewing the owner's memory timeline
+
+Send “记忆变迁”, `/sm_timeline` or `/sm timeline` in the configured owner's private chat with both recall and memory permissions. The reply on the original event includes category counts and the three most recent groups. Statement dates use UTC+8. Validity bounds follow the host calendar. Use “查看记忆来源 #code” to inspect a current item. Expired items show dates only.
+
+The dashboard reads the optional `lifecycle` field on authenticated `GET /manage/records`. The catalog and independent quality report remain available if timeline construction fails. A timeline grants no authority to retire, adjudicate or merge facts.

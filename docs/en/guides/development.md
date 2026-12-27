@@ -57,6 +57,29 @@ Run `python -m benchmarks.human_likeness timing --output-dir .tmp/human-likeness
 
 A separate human reference comparison exports six private and six group scenes with `human-export`, pairs independent human and AI replies with `human-prepare`, and reports quality preferences separately from authorship guesses with `human-score`. The reference writer does not rate their own replies.
 
+## Pre-release acceptance
+
+Run these commands from a trusted checkout. By default the verifier builds both archives in a temporary folder and starts a local Gateway. It does not upload packages, publish releases or change existing services.
+
+```bash
+pnpm --dir dashboard install --frozen-lockfile
+pnpm --dir dashboard build
+python scripts/verify_distribution.py --json
+python -m benchmarks.release_readiness
+```
+
+To reuse trusted packages from the same checkout, put both ZIPs, `SHA256SUMS` and `seekmemory-gateway.zip.sha256` in `dist` and run `python scripts/verify_distribution.py --dist dist --json`. The verifier executes the extracted launcher. Never use untrusted inputs. Omit `--json` for a readable checklist. Exit 0 means the checks passed and 1 indicates failure. The JSON `checks` object lists only the checks reached. Failed integrity checks prevent startup.
+
+| Environment | Evidence |
+|---|---|
+| Ubuntu, macOS and Windows, each with Python 3.10 and 3.14 | Verify the same archive pair, checksums, versions, shared files, launchers and Dashboard. Exercise the native entry in a temporary directory with spaces and Chinese characters, start Gateway, check page contents, authentication, ledger and strict diagnostics. Run separate upgrade and rollback scenarios |
+| AstrBot version policy | Expect rejection for 4.24.0, review of the management API for 4.24.1 and successful metadata preflight for 4.28.1 and 4.30.5. These are policy checks only |
+| Ubuntu with Python 3.12 and AstrBot 4.30.5 | Install the host dependencies, require the packaged page and host APIs, then run `python scripts/run_tests.py --layer host`. Transport tests run locally without real platform accounts |
+
+The separate `distribution-acceptance.yml` workflow runs on pull requests, pushes to main and manual dispatch. It retains the candidate archives for one day for reuse within the workflow. Only a passing job provides evidence for that environment. Forced Windows process termination does not test POSIX discovery cleanup.
+
+On Windows, double-click the extracted `start-gateway.cmd` to open the Dashboard without changing DSH settings. In a second PowerShell window run `.\start-gateway.cmd --doctor --strict --json`. On macOS and Linux run `/bin/sh start-gateway.command --doctor --strict --json`. Supply the same `--data-dir` if customized. Strict mode additionally requires a verified asset index, matching versions, runtime protocol and gate reporting, platform monitoring and queue headroom. A disabled gate, idle system or missing optional Node.js is acceptable. The report’s `ok` field gives the decision. Unchecked fields may be absent. Run `python -m benchmarks.release_readiness --repo /path/to/old/checkout` to compare an older build. When strict mode is unavailable the benchmark scores default diagnostic exit codes. These scenarios evaluate release decisions, without establishing message delivery or model quality.
+
 ## Offline scripts and artifacts
 
 Run `python -m benchmarks.offline_upgrade` for package preflight, upgrade and rollback scenarios across both distributions. Add `--repo /path/to/old/checkout` to compare old code. Missing upgrade support is reported separately. The temporary synthetic programs cannot establish compatibility with production data.

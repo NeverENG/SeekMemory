@@ -86,26 +86,44 @@ class WebRoutes:
         try:
             if session != services.recall_service.owner_umo():
                 return result
-            report = services.management_service.memory_quality(services.access_service)
-            if report is None:
-                return result
-            codes = {code for row in report["issues"] if row["kind"] != "evidence" for code in row["codes"]}
-            matches = {}
-            speaker = session.rsplit(":", 1)[-1]
-            for record in (records if codes else ()):
-                if (record["state"] != "active" or record["scope"] != "private"
-                        or record["category"] != "fact" or record["session"] != session):
-                    continue
-                revision = record["versions"][0]["revision"]
-                code = memory_code(session, speaker, record["id"], revision)
-                if code in codes:
-                    matches[code] = None if code in matches else {
-                        "id": record["id"], "revision": revision, "code": code,
-                    }
-            result["quality"] = {**report, "targets": [item for item in matches.values() if item]}
         except Exception:
-            pass
+            return result
+        for name in ("quality", "lifecycle"):
+            try:
+                manager = services.management_service
+                report = (manager.memory_quality(services.access_service) if name == "quality"
+                          else manager.memory_lifecycle(services.access_service))
+                if report is None:
+                    continue
+                if name == "quality":
+                    codes = {code for row in report["issues"] if row["kind"] != "evidence"
+                             for code in row["codes"]}
+                else:
+                    codes = {point["code"] for row in report["issues"] if row["kind"] != "expired"
+                             for point in row["timeline"] if point["code"]}
+                result[name] = {**report, "targets": self._review_targets(records, session, codes)}
+            except Exception:
+                # A failed optional check must not disable the other report or the catalog.
+                continue
         return result
+
+    @staticmethod
+    def _review_targets(records: list, session: str, codes: set[str]) -> list[dict]:
+        if not codes:
+            return []
+        matches = {}
+        speaker = session.rsplit(":", 1)[-1]
+        for record in records:
+            if (record["state"] != "active" or record["scope"] != "private"
+                    or record["category"] != "fact" or record["session"] != session):
+                continue
+            revision = record["versions"][0]["revision"]
+            code = memory_code(session, speaker, record["id"], revision)
+            if code in codes:
+                matches[code] = None if code in matches else {
+                    "id": record["id"], "revision": revision, "code": code,
+                }
+        return [item for item in matches.values() if item]
 
     def _platform_checks(self) -> dict:
         """Expose only short-lived check results for the authenticated status page."""

@@ -10,6 +10,7 @@ _NAMES = {
     "bind": "绑定主人",
     "check": "收发验收",
     "quality": "记忆体检",
+    "timeline": "记忆变迁",
 }
 _ALIASES = {
     "/sm": "记忆帮助",

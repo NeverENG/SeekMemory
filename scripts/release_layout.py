@@ -36,7 +36,7 @@ ASSET_EXTENSIONS = {
 
 
 LAUNCHER = {
-    "scripts/offline_upgrade.py", "scripts/release_layout.py",
+    "scripts/start-gateway.cmd", "scripts/offline_upgrade.py", "scripts/release_layout.py",
     "scripts/check_upgrade.py", "start-gateway.command", "scripts/launch-python.sh", "scripts/console_http.py",
     "scripts/start_gateway.py", "scripts/gateway_manager.py", "scripts/gateway_dashboard.py",
     "scripts/gateway-quickstart.md", "scripts/dashboard_assets.py", "scripts/gateway_doctor.py",
@@ -56,7 +56,11 @@ EXTRA = LAUNCHER | {"adapters/dsh/" + path for path in ADAPTER} | {
 }
 
 
-GATEWAY_FILES = (EXTRA - {"scripts/gateway-quickstart.md"}) | {"README.md"}
+GATEWAY_NAMES = {
+    "scripts/gateway-quickstart.md": "README.md",
+    "scripts/start-gateway.cmd": "start-gateway.cmd",
+}
+GATEWAY_FILES = (EXTRA - GATEWAY_NAMES.keys()) | set(GATEWAY_NAMES.values())
 COMMON_FILES = {
     "pages/memory/index.html", "pages/memory/ASSET-LICENSES.txt", "pages/memory/LICENSES.md",
     "persona_seeds/index.json",

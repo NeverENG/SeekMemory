@@ -1534,25 +1534,69 @@ components:
                   type: string
                   pattern: '^[0-9a-f]{12}$'
         targets:
+          $ref: '#/components/schemas/ReviewTargets'
+    ReviewTargets:
+      type: array
+      maxItems: 48
+      items:
+        type: object
+        additionalProperties: false
+        required: [code, id, revision]
+        properties:
+          code:
+            type: string
+            pattern: '^[0-9a-f]{12}$'
+          id:
+            type: string
+            minLength: 1
+          revision:
+            type: integer
+            minimum: 1
+    MemoryLifecycle:
+      type: object
+      additionalProperties: false
+      required: [checked, limited, expired, preference, conflict, similar, issues, targets]
+      properties:
+        checked: {type: integer, minimum: 0, maximum: 120}
+        limited: {type: boolean}
+        expired: {type: integer, minimum: 0}
+        preference: {type: integer, minimum: 0}
+        conflict: {type: integer, minimum: 0}
+        similar: {type: integer, minimum: 0}
+        targets:
+          $ref: '#/components/schemas/ReviewTargets'
+        issues:
           type: array
-          maxItems: 48
+          maxItems: 12
           items:
             type: object
             additionalProperties: false
-            required: [code, id, revision]
+            required: [kind, reason, advice, timeline]
             properties:
-              code:
-                type: string
-                pattern: '^[0-9a-f]{12}$'
-              id:
-                type: string
-                minLength: 1
-              revision:
-                type: integer
-                minimum: 1
+              kind: {type: string, enum: [expired, preference, conflict, similar]}
+              reason: {type: string, minLength: 1}
+              advice: {type: string, minLength: 1}
+              timeline:
+                type: array
+                # Keep 2–4 nodes. The TS generator truncates tuples with minItems + maxItems.
+                not: {maxItems: 1}
+                maxItems: 4
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [date, code, event]
+                  properties:
+                    date: {type: string, format: date}
+                    code:
+                      type: [string, 'null']
+                      pattern: '^[0-9a-f]{12}$'
+                    event: {type: string, enum: [statement, expiry]}
     RecordsResponse:
       type: object
       properties:
+        lifecycle:
+          $ref: '#/components/schemas/MemoryLifecycle'
+          description: 仅主人私聊的只读变迁线索。过期项不返回正文、编号或版本链接。
         quality:
           $ref: '#/components/schemas/MemoryQuality'
           description: 可选的主人私聊事实体检，关联仅限本次列表中唯一匹配的有效版本。

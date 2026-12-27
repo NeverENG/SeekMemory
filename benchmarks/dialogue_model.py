@@ -17,6 +17,7 @@ class LocalChat:
     key: str
     model: str
     timeout: float = 60.0
+    history: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self) -> None:
         url = urlsplit(self.base_url)
@@ -37,6 +38,8 @@ class LocalChat:
         body = {
             "model": self.model, "temperature": request.temperature, "max_tokens": request.max_tokens,
             "messages": [{"role": "system", "content": request.system_prompt},
+                         *({"role": role, "content": text} for question, answer in self.history
+                           for role, text in (("user", question), ("assistant", answer))),
                          {"role": "user", "content": request.prompt}],
         }
         try:

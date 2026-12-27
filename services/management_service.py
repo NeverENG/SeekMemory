@@ -4,6 +4,8 @@
 """
 from __future__ import annotations
 
+from datetime import date
+
 try:
     from ..app.ports import ArtifactCache, ArtifactStore, LedgerStore, SourceStore, PersonaPacks, DreamJournal
 except ImportError:
@@ -13,6 +15,7 @@ from . import management_queries as queries, management_commands as commands
 from .management_queries import timestamp
 from .access_service import AccessService
 from .memory_quality import review
+from .memory_lifecycle import lifecycle
 from .recall_service import RecallService
 from .self_management import PrivateMemories
 
@@ -82,6 +85,10 @@ class ManagementService:
         """Inspect only the configured owner's disclosable private facts. Never write or infer access."""
         view = self.private_memories()
         return review(view, access)
+
+    def memory_lifecycle(self, access: AccessService, *, today: date | None = None) -> dict | None:
+        """Read a bounded chronology of owner facts without changing their current state."""
+        return lifecycle(self.private_memories(), access, today=today)
 
     def catalog(self) -> list[dict]:
         """Read management records including inactive memories / 读取含非有效记忆的管理记录。"""
