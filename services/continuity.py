@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from datetime import datetime, timedelta
 import re
 from typing import Protocol, TYPE_CHECKING
 
+from .life_goals import GOALS, GoalStep, goal_hint, goal_step
+from .life_progress import Stage, progress_hint, progress_stage
 from .relationship_expression import Expression, TurnExpression
 
 if TYPE_CHECKING:
@@ -14,6 +17,8 @@ if TYPE_CHECKING:
 
 class ContinuityReader(Protocol):
     def session_sources(self, session: str, *, since: str, limit: int) -> list[Source]: ...
+    def session_user_pages(self, session: str, *, since: str, page_size: int,
+                           max_rows: int) -> Iterator[list[Source]]: ...
     def evidence_entities(self, source_id: str) -> list[str]: ...
 
 
@@ -33,12 +38,17 @@ _QUESTIONS = {
     "演出": "演出那边还顺利吗？",
 }
 _TOPICS = "|".join(_QUESTIONS)
-_RESUME = r"(?:我们|咱们)?(?:(?:继续|接着)聊(?:聊)?|再?聊聊)"
-_PERIOD = r"(?:上周|上个?星期|上个?月)(?:我们?)?(?:(?:说|提到|提过|聊过)的?|的)?(?:那场|那次|那个)?"
+_NAMED_TOPICS = "|".join((*_QUESTIONS, *GOALS))
+_RESUME = r"(?:我们|咱们|我想|我还想)?(?:(?:继续|接着)聊(?:聊)?|再?聊聊)"
+_PERIOD = r"(?:上周|上个?星期|上个?月)(?:我跟你|我和你|我们?)?(?:(?:说过|说|提到|提过|聊过)的?|的)?(?:那场|那次|那个)?"
 _NAMED = re.compile(
-    rf"(?:(?:可以|能不能)?{_RESUME}{_PERIOD}(?P<after>{_TOPICS})(?:的事|的话题)?|"
-    rf"(?:还记得)?{_PERIOD}(?P<before>{_TOPICS})(?:的事|的话题)?(?:吗[？?])?[，, ]*{_RESUME})"
+    rf"(?:(?:可以|能不能)?{_RESUME}{_PERIOD}(?P<after>{_NAMED_TOPICS})(?:的事|的话题)?|"
+    rf"(?:还记得)?{_PERIOD}(?P<before>{_NAMED_TOPICS})(?:的事|的话题)?(?:吗[？?])?[，, ]*{_RESUME})"
     r"(?:吧|呀|好吗|吗)?[。！!？?～~]*"
+)
+_LISTEN = re.compile(
+    r"[，,。](?:你)?(?:先听我(?:说说?|讲讲?)|听我说就好|让我先说|我只想说说)"
+    r"(?:[，,](?:先)?(?:不用|不要|别)(?:给建议|追问|问我))?[。！!～~]*$"
 )
 _PLAN = re.compile(
     r"我(?P<day>今天|明天|后天|下周)(?:上午|下午|晚上|早上)?(?:有一场|有个|有|要去|要参加|要|去|准备参加|参加|得去)?"
@@ -50,10 +60,11 @@ _FEELING = re.compile(
     r"|松了(?:一)?口气)[。！!]*"
 )
 _STOP = re.compile(
-    r"(?<!特)别|不用|不要|无需|不想|取消|撤销|改期|延期|推迟|提前|忘掉|忘记|遗忘|删除|删掉|算了|保密|"
+    r"(?<![特区分识类])别|别再|不许|不必|不希望|停止(?:提|问|聊|谈|说)|不用|不要|无需|不想|取消|撤销|改期|延期|推迟|提前|忘掉|忘记|遗忘|删除|删掉|算了|保密|"
     r"翻篇|到此为止|到这里|到这儿|先聊到这|就到这|就这样吧|换个话题|聊点别的|告一段落|尘埃落定|到此结束|打住|不谈|不方便说|"
     r"不提|别提|隐私|不再|不聊|不问|不说|结束|完了|已完成|搞定|通过了|没过|记错|更正|纠正"
 )
+_RESULT = re.compile(r"(?:结果|成绩|分数)(?:已经|都)?(?:出来|公布|出了)|出分了|收到(?:了)?(?:录取|拒绝)通知|被录取了|落选了")
 _OTHER_CLOSED = re.compile(rf"(?:{_TOPICS})(?:的事)?(?:已经|已)?(?:结束|完成|搞定|翻篇)了?[。！!]*")
 _ASKED = re.compile(r"[?？]|怎么|如何|想聊|想说|想分享|愿意听|我在听")
 _OFFSETS = {"今天": 0, "明天": 1, "后天": 2}
@@ -66,6 +77,85 @@ def _time(source: Source, now: datetime) -> datetime:
     return at.astimezone(now.tzinfo)
 
 
+def _named_hint(reader: ContinuityReader, *, session: str, speaker: str, source_id: str,
+                text: str, now: datetime, since: datetime, until: datetime, target: str,
+                period: str, limit: int, disclosed: set[str], listen: bool) -> str:
+    """Inspect a complete named window newest first. Keep only authorized stage labels."""
+    # Respect installations that explicitly narrowed the original history budget.
+    max_rows = limit - 1 if limit <= 48 else 8192
+    pages = reader.session_user_pages(session, since=since.isoformat(), page_size=min(48, limit),
+                                      max_rows=max_rows)
+    current_at = None
+    newer = previous_mention = now
+    found = False
+    stages: list[Stage] = []
+    steps: list[GoalStep] = []
+    for page in pages:
+        for row in page:
+            when = _time(row, now)
+            if row.session_id != session or not since <= when <= newer:
+                return ""
+            newer = when
+            if current_at is None:
+                if (row.id != source_id or row.text.strip() != text or row.role != "user"
+                        or row.speaker_id != speaker or now - when > timedelta(minutes=5)):
+                    return ""
+                current_at = when
+                continue
+            if when >= current_at:
+                return ""
+            if row.role != "user" or row.speaker_id != speaker:
+                return ""
+            line = row.text.strip()
+            if target not in line:
+                if (not found and (_STOP.search(line) or _RESULT.search(line))
+                        and not _OTHER_CLOSED.fullmatch(line)):
+                    return ""
+                continue
+            # Even an older mention can make the reference ambiguous.
+            if found or when >= previous_mention or len(stages) + len(steps) + 2 > limit:
+                return ""
+            previous_mention = when
+            if not set(reader.evidence_entities(row.id)).issubset(disclosed):
+                return ""
+            if target in GOALS:
+                step = goal_step(line, target)
+                if step is None:
+                    return ""
+                steps.append(step)
+                continue
+            if stage := progress_stage(line, target):
+                stages.append(stage)
+                continue
+            plan = _PLAN.fullmatch(line)
+            if (not plan or plan["topic"] != target or when >= until or now - when < timedelta(hours=8)
+                    or not _due(plan["day"], when, now)):
+                return ""
+            found = True
+    if steps:
+        if previous_mention >= until or now - previous_mention < timedelta(hours=8):
+            return ""
+        progress = goal_hint(target, period, steps)
+    elif found:
+        progress = progress_hint(target, period, stages) if stages else ""
+    else:
+        return ""
+    if (stages or steps) and not progress:
+        return ""
+    if listen:
+        return (f"【跨天续聊】对方想自己讲{period}的{target}。简短回应你在听，让对方慢慢讲。"
+                "不追问、不给建议、不复述细节，不猜测结果。")
+    if progress:
+        return progress
+    return (f"【跨天续聊】对方想接着聊{period}的{target}。请用一句话提到“{target}”并问近况，"
+            f"不猜测结果。例如“上次说的{target}，后来怎么样了？”")
+
+
+def _due(day: str, when: datetime, now: datetime) -> bool:
+    offset = 7 - when.weekday() if day == "下周" else _OFFSETS[day]
+    return (now.date() - when.date()).days >= offset
+
+
 def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, source_id: str,
                     text: str, now: datetime, disclosed: set[str], limit: int,
                     expression: TurnExpression = TurnExpression()) -> str:
@@ -74,7 +164,8 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
             or session.split(":")[1:] != ["FriendMessage", speaker]
             or now.tzinfo is None or limit < 2 or len(text) > 40):
         return ""
-    named = _NAMED.fullmatch(text)
+    listen = _LISTEN.search(text)
+    named = _NAMED.fullmatch(text[:listen.start()] if listen else text)
     target = (named["after"] or named["before"]) if named else ""
     explicit = "聊" in text
     if not target and not _RETURN.fullmatch(text):
@@ -92,6 +183,11 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
     elif target or "上周" in text:
         until = midnight - timedelta(days=now.weekday())
         since = until - timedelta(days=7)
+    if target:
+        return _named_hint(reader, session=session, speaker=speaker, source_id=source_id, text=text,
+                           now=now, since=since, until=until, target=target,
+                           period="上个月" if month else "上周", limit=limit, disclosed=disclosed,
+                           listen=bool(listen))
     bound = min(limit, 48)
     rows = reader.session_sources(session, since=since.isoformat(), limit=bound)
     if not rows or rows[0].id != source_id or rows[0].text.strip() != text:
@@ -101,17 +197,11 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
     if (current.role != "user" or current.speaker_id != speaker or current.session_id != session
             or not 0 <= (now - current_at).total_seconds() <= 300):
         return ""
-    if target:
-        # Older material may contain a second plan with the same name. Never
-        # disambiguate a partial calendar window or choose by recency alone.
-        if len(rows) >= bound or sum(row.role == "user" and target in row.text for row in rows[1:]) != 1:
-            return ""
-    else:
-        # Do not pick one arbitrarily, even when the two plans share a deadline.
-        plans = {plan["topic"] for row in rows[1:] if row.role == "user"
-                 and (plan := _PLAN.fullmatch(row.text.strip()))}
-        if len(plans) > 1:
-            return ""
+    # Do not pick one arbitrarily, even when the two plans share a deadline.
+    plans = {plan["topic"] for row in rows[1:] if row.role == "user"
+             and (plan := _PLAN.fullmatch(row.text.strip()))}
+    if len(plans) > 1:
+        return ""
     last_contact: dict[str, datetime] = {}
     latest = True
     greeting = _GREETINGS.get(text[:2], _GREETINGS.get(text[:1], "欢迎回来"))
@@ -129,19 +219,8 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
         line = row.text.strip()
         feeling = _FEELING.fullmatch(line)
         plan = _PLAN.fullmatch(line)
-        if target:
-            # Explicit resumption can pass unrelated turns, never a refusal or a
-            # conflicting reference to the requested plan. Do not inherit old feelings.
-            if plan and plan["topic"] != target:
-                continue
-            if not plan:
-                if target not in line and _OTHER_CLOSED.fullmatch(line):
-                    continue
-                if _STOP.search(line) or target in line:
-                    return ""
-                continue
         if not plan and not feeling:
-            if _STOP.search(line) or re.search(_TOPICS, line) or _RETURN.fullmatch(line):
+            if _STOP.search(line) or _RESULT.search(line) or re.search(_TOPICS, line) or _RETURN.fullmatch(line):
                 return ""
             latest = False
             continue
@@ -161,15 +240,11 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
                     f"例如“{greeting}！{offer}”")
         if when >= until:
             return ""
-        offset = 7 - when.weekday() if plan["day"] == "下周" else _OFFSETS[plan["day"]]
-        if days < offset:
+        if not _due(plan["day"], when, now):
             return ""
         if "昨天" in text and days != 1:
             return ""
         topic = plan["topic"]
-        if target:
-            period = "上个月" if month else "上周"
-            return f"【跨天续聊】对方想接着聊{period}的{topic}。请用一句话提到“{topic}”并问近况，不猜测结果。例如“上次说的{topic}，后来怎么样了？”"
         contact = last_contact.get(topic)
         if contact and (contact.date() > when.date() or contact - when >= timedelta(hours=8)):
             return ""

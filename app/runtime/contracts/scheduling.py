@@ -26,6 +26,7 @@ class TaskView:
     lane_id: str
     priority: TaskPriority
     status: TaskStatus
+    generation: int = 0
 
 
 class SchedulingPolicy(Protocol):

@@ -220,7 +220,15 @@ def _probe(folder: Path, result: _Report) -> bool:
           "独立网关不会代为登录。请在已配置的主人私聊发送“查看平台状态”。")
     result.messages.append("使用自定义目录时，所有命令都要追加原来的 --data-dir 参数。")
     try:
-        return _gateway(folder, result)
+        if not _gateway(folder, result):
+            return False
+        from scripts.gateway_dashboard import DashboardUnavailable, existing_dashboard
+        try:
+            if existing_dashboard(folder) is not None:
+                result.messages.append("Dashboard  本机管理页可达，未登录。")
+        except DashboardUnavailable as exc:
+            raise _CheckFailed(str(exc)) from None
+        return True
     except _CheckFailed as exc:
         result.messages.append(f"检查未通过  {exc}")
     except ConnectionRefusedError:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Callable
 
 from .contracts import SessionState, SessionStateStore
 from .runs import RunHandle, RunSupersededError
@@ -30,11 +31,18 @@ class SendClaim:
     run_id: str
     handle: RunHandle | None
     through: int | None = None  # Proactive messages do not acknowledge unread input.
+    enabled: Callable[[], bool] | None = None
 
     def raise_if_invalid(self) -> None:
         """Check before opening an audit attempt and again inside the action boundary."""
         if self.handle is not None:
             self.handle.raise_if_invalid()
+        try:
+            enabled = self.enabled is None or self.enabled()
+        except Exception as exc:
+            raise SendBlocked(self, "state_unavailable") from exc
+        if not enabled:
+            raise SendBlocked(self, "disabled")
         if self.writebacks.for_session(self.lane_id) is not None:
             raise SendBlocked(self, "writeback_pending")
         try:
@@ -42,7 +50,12 @@ class SendClaim:
             if current.session_id != self.lane_id or self.claimed.session_id != self.lane_id:
                 raise ValueError("session mismatch")
             if self.through is None:
-                revoked = proactive_changed(current, self.claimed)
+                revoked = (
+                    proactive_changed(current, self.claimed)
+                    or current.quiet_until != self.claimed.quiet_until
+                    or current.last_proactive_at != self.claimed.last_proactive_at
+                    or current.ignored_streak != self.claimed.ignored_streak
+                )
             else:
                 # A new ambient message can extend the existing wait in legacy mode.
                 # Revoking the wait or covering this batch disarms the old send.

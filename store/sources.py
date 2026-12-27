@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Iterator
 from datetime import timedelta
 from typing import Any
 
@@ -117,6 +118,54 @@ class SourceRepository(SqliteRepository):
         rows = self.sources_by_ids(ids)
         return [rows[key] for key in ids]
 
+    def session_user_pages(self, session: str, *, since: str, page_size: int,
+                           max_rows: int) -> Iterator[list[Source]]:
+        """Page user evidence only when the bounded session window has a unique latest user turn."""
+        cutoff = parse_time(since.replace("Z", "+00:00"))
+        if (not session or not cutoff or not cutoff.tzinfo
+                or not 1 <= page_size <= 48 or not 1 <= max_rows <= 8192):
+            return
+        # Filter by instant once. Avoid sorting message bodies or reading old assistant text.
+        lower = (cutoff - timedelta(days=2)).date().isoformat()
+        start = cutoff.timestamp()
+        keys: list[tuple[float, str]] = []
+        newest_assistant = float("-inf")
+        count = 0
+        metadata = self.conn.execute(
+            "SELECT at, id, role FROM sources WHERE umo = ? AND (at >= ? OR at < '0') LIMIT 16385",
+            (session, lower),
+        )
+        for scanned, row in enumerate(metadata, 1):
+            if scanned > 16384 or row["at"] != row["at"].strip():
+                return
+            stamp = _source_timestamp(row["at"])
+            if stamp is None:
+                return
+            if stamp < start:
+                continue
+            count += 1
+            if count > max_rows:
+                return
+            if row["role"] == "assistant":
+                newest_assistant = max(newest_assistant, stamp)
+            elif row["role"] == "user":
+                keys.append((stamp, row["id"]))
+            else:
+                return
+        keys.sort(reverse=True)
+        if (not keys or keys[0][0] <= newest_assistant
+                or (len(keys) > 1 and keys[0][0] == keys[1][0])):
+            return
+        remaining = 512 * 1024
+        for index in range(0, len(keys), page_size):
+            ids = [key for _, key in keys[index:index + page_size]]
+            batch = self._source_batch(ids, bounded=True)
+            remaining -= sum(len(source.text.encode("utf-8")) for source in batch.values())
+            # Missing evidence must not silently hide a cancellation or a second plan.
+            if len(batch) != len(ids) or remaining < 0:
+                raise ValueError("incomplete session history")
+            yield [batch[key] for key in ids]
+
     def evidence_entities(self, source_id: str) -> list[str]:
         """Include historical and forgotten links so a cue cannot revive hidden evidence."""
         rows = self.conn.execute(
@@ -179,11 +228,17 @@ class SourceRepository(SqliteRepository):
                 ids.append(text)
         if not ids:
             return {}
+        return self._source_batch(ids)
+
+    def _source_batch(self, ids: list[str], *, bounded: bool = False) -> dict[str, Source]:
+        # Never truncate a message: a withdrawal can be at the very end.
+        guard = (" AND length(CAST(b.content AS BLOB)) BETWEEN 1 AND 8192"
+                 " AND length(CAST(s.flags AS BLOB)) <= 8192") if bounded else ""
         marks = ",".join("?" for _ in ids)
         rows = self.conn.execute(
             "SELECT s.id, s.umo, s.at, s.role, s.flags, b.content AS text "
             "FROM sources s JOIN blobs b ON b.hash = s.blob "
-            f"WHERE s.id IN ({marks})",
+            f"WHERE s.id IN ({marks}){guard}",
             ids,
         ).fetchall()
         return {

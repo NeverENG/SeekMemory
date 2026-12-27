@@ -168,6 +168,7 @@ def pending_changed(state: SessionState, claimed: SessionState) -> bool:
     """Detect work installed after the claim / 检测领取任务后安排的新任务。"""
     return (
         state.last_dispatched_source_id != claimed.last_dispatched_source_id
+        or state.dispatch_attempts != claimed.dispatch_attempts
         or state.wait_until != claimed.wait_until
         or state.next_retry_at != claimed.next_retry_at
     )

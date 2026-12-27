@@ -160,3 +160,100 @@ class LifecycleTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(report["preference"], 1)
         self.assertEqual([p["date"] for p in report["issues"][0]["timeline"]],
                          ["2025-05-02", "2025-05-04"])
+
+    async def test_reversal_reaches_private_summary_without_a_new_conclusion(self):
+        self.add("late", "我重新喜欢喝红茶了", 9)
+        self.add("early", "我喜欢喝红茶", 1)
+        self.add("middle", "我不喜欢喝红茶", 4)
+        before = list(self.db.ledger.entries())
+        report = self.read()
+        issue, = report["issues"]
+        self.assertIn("回到", issue["reason"])
+        self.assertEqual([p["date"] for p in issue["timeline"]], ["2025-05-01", "2025-05-04", "2025-05-09"])
+        chat = await self.send("/sm_timeline")
+        self.assertIn(issue["reason"], chat)
+        self.assertIn(issue["advice"], chat)
+        self.assertNotIn("红茶", str(report) + chat)
+        self.assertEqual(before, list(self.db.ledger.entries()))
+        self.assertEqual(self.read(), report)
+
+    async def test_switch_requires_a_single_predecessor_and_keeps_new_chain_separate(self):
+        for day, text in enumerate(("我喜欢喝豆浆", "我喜欢喝牛奶", "我现在改喝红茶",
+                                    "我改喝绿茶", "我改喝红茶"), 1):
+            self.add(f"phase{day}", text, day)
+        issue, = self.read()["issues"]
+        self.assertIn("回到", issue["reason"])
+        self.assertEqual([p["date"] for p in issue["timeline"]], ["2025-05-03", "2025-05-04", "2025-05-05"])
+
+    async def test_ambiguous_day_remains_visible_when_repeated_statements_fill_the_window(self):
+        self.add("start", "我喜欢听民谣", 1)
+        self.add("positive", "我喜欢听民谣", 2)
+        self.add("negative", "我不喜欢听民谣", 2)
+        for day in range(3, 10):
+            self.add(f"later{day}", "我喜欢听民谣", day)
+        report = self.read()
+        self.assertTrue(report["limited"])
+        issue, = report["issues"]
+        self.assertIn("同一天", issue["reason"])
+        self.assertNotIn("回到", issue["reason"])
+        self.assertEqual(sum(p["date"] == "2025-05-02" for p in issue["timeline"]), 2)
+        self.assertIn("暂不判断", issue["advice"])
+
+    async def test_no_predecessor_chosen_by_code_when_polarities_tie(self):
+        self.add("a", "我喜欢喝咖啡", 2)
+        self.add("b", "我不喜欢喝咖啡", 2)
+        self.add("c", "我改喝米浆", 3)
+        self.assertFalse(self.read()["issues"])
+
+    async def test_timeline_cannot_use_shadow_fact_to_explain_a_reversal(self):
+        self.add("start", "我喜欢看电影", 1)
+        self.add("hidden", "我不喜欢看电影", 2, scope="shadow")
+        self.add("again", "我重新喜欢看电影", 3)
+        self.assertFalse(self.read()["issues"])
+
+    async def test_repeated_change_preserves_decisive_points_and_omits_raw_text(self):
+        for day in range(1, 10):
+            self.add(f"id{day}", "我叫林海" if day % 2 else "我叫江川", day)
+        report = self.read()
+        self.assertTrue(report["limited"])
+        issue, = report["issues"]
+        self.assertIn("反复", issue["reason"])
+        self.assertEqual([p["date"] for p in issue["timeline"]],
+                         ["2025-05-06", "2025-05-07", "2025-05-08", "2025-05-09"])
+        self.assertNotIn("林海", str(report))
+        self.assertNotIn("江川", str(report))
+
+    async def test_same_day_retrospective_is_not_a_current_contradiction(self):
+        self.add("past", "我以前喜欢喝红茶", 1)
+        self.add("now", "我现在不喜欢喝红茶", 1)
+        self.add("again", "我不喜欢喝红茶", 2)
+        issue, = self.read()["issues"]
+        self.assertEqual(issue["kind"], "preference")
+        self.assertNotIn("同一天", issue["reason"])
+        self.assertNotIn("回到", issue["reason"])
+
+    async def test_retrospective_switch_cannot_clear_multiple_current_interests(self):
+        self.add("tea", "我喜欢喝红茶", 1)
+        self.add("coffee", "我喜欢喝咖啡", 2)
+        self.add("then", "我以前改喝可乐", 3)
+        self.add("now", "我改喝牛奶", 4)
+        self.assertFalse(self.read()["issues"])
+
+    async def test_restatement_preserves_a_single_return_to_the_previous_preference(self):
+        for day, text in enumerate(("我喜欢喝红茶", "我改喝咖啡", "我喜欢喝咖啡", "我改喝红茶"), 1):
+            self.add(f"p{day}", text, day)
+        issue, = self.read()["issues"]
+        self.assertIn("回到", issue["reason"])
+        self.assertEqual([p["date"] for p in issue["timeline"]],
+                         ["2025-05-01", "2025-05-02", "2025-05-03", "2025-05-04"])
+
+    async def test_recent_agreement_needs_two_distinct_visible_dates(self):
+        self.add("earliest", "我叫林海", 1)
+        self.add("second", "我叫江川", 2)
+        self.add("third", "我叫清泉", 3)
+        self.add("fourth", "我叫清泉", 4)
+        self.add("repeat", "我叫清泉", 4)
+        issue, = self.read()["issues"]
+        self.assertIn("多日一致", issue["reason"])
+        self.assertEqual([p["date"] for p in issue["timeline"]],
+                         ["2025-05-01", "2025-05-02", "2025-05-03", "2025-05-04"])

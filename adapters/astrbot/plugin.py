@@ -316,6 +316,7 @@ class AstrBotPlugin(star.Star):
             base_seconds=lambda: RuntimeSettings.read(self.settings.get).dispatch_backoff_seconds,
             trace=self.trace,
             clock=self.clock,
+            proactive_enabled=lambda: ProactiveSettings.read(self.settings.get).enabled,
             proactive_policy=DefaultProactivePolicy(
                 enabled=ProactiveSettings.read(self.settings.get).enabled
             ),

@@ -17,9 +17,10 @@ class _Task:
     lane_id: str
     priority: TaskPriority
     status: TaskStatus = TaskStatus.READY
+    generation: int = 0
 
     def view(self) -> TaskView:
-        return TaskView(self.task_id, self.agent_id, self.lane_id, self.priority, self.status)
+        return TaskView(self.task_id, self.agent_id, self.lane_id, self.priority, self.status, self.generation)
 
 
 class ForegroundScheduler:
@@ -60,9 +61,9 @@ class ForegroundScheduler:
         task = self._tasks.get(task_id)
         return task.view() if task is not None else None
 
-    async def claim_when_ready(self, task_id: str) -> TaskView | None:
+    async def claim_when_ready(self, task_id: str, *, invalidated: asyncio.Event | None = None) -> TaskView | None:
         """Wait without polling for this task to become the next admitted task / 无轮询等待任务准入。"""
-        while True:
+        while invalidated is None or not invalidated.is_set():
             task = self._tasks.get(task_id)
             if task is None:
                 return None
@@ -74,7 +75,17 @@ class ForegroundScheduler:
                 if selected == task_id:
                     return self._admit(selected)
             changed = self._changed
-            await changed.wait()
+            if invalidated is None:
+                await changed.wait()
+                continue
+            waits = [asyncio.create_task(event.wait()) for event in (changed, invalidated)]
+            try:
+                await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                for waiter in waits:
+                    waiter.cancel()
+                await asyncio.gather(*waits, return_exceptions=True)
+        return None
 
     def _pick_ready(self, ready: tuple[TaskView, ...]) -> str | None:
         selected = self._policy.pick(ready, self._consecutive_interactive)
@@ -95,6 +106,7 @@ class ForegroundScheduler:
     def _admit(self, task_id: str) -> TaskView:
         self._ready.remove(task_id)
         task = self._tasks[task_id]
+        task.generation += 1
         task.status = TaskStatus.RUNNING
         self._current = task_id
         self._consecutive_interactive = (self._consecutive_interactive + 1
@@ -108,19 +120,24 @@ class ForegroundScheduler:
         ):
             active.status = TaskStatus.YIELD_REQUESTED
 
-    def yield_at_checkpoint(self, task_id: str) -> bool:
+    def yield_at_checkpoint(self, task_id: str, *, generation: int | None = None) -> bool:
         """Acknowledge a safe point only for the current task; the caller retains its progress."""
-        if self._current != task_id or self._tasks[task_id].status is not TaskStatus.YIELD_REQUESTED:
+        task = self._tasks.get(task_id)
+        if task is None or (generation is not None and generation != task.generation):
             return False
-        self._tasks[task_id].status = TaskStatus.SUSPENDED
+        if self._current != task_id or task.status is not TaskStatus.YIELD_REQUESTED:
+            return False
+        task.status = TaskStatus.SUSPENDED
         self._current = None
         self._notify()
         return True
 
-    def resume(self, task_id: str) -> bool:
+    def resume(self, task_id: str, *, generation: int | None = None) -> bool:
         """Requeue only after the workload has verified its own resume cursor and external state."""
         task = self._tasks.get(task_id)
-        if task is None or task.status is not TaskStatus.SUSPENDED:
+        if task is None or (generation is not None and generation != task.generation):
+            return False
+        if task.status is not TaskStatus.SUSPENDED:
             return False
         task.status = TaskStatus.READY
         self._ready.append(task_id)
@@ -128,8 +145,11 @@ class ForegroundScheduler:
         self._notify()
         return True
 
-    def finish(self, task_id: str) -> bool:
+    def finish(self, task_id: str, *, generation: int | None = None) -> bool:
         """Release the exact current task after its external effects have settled."""
+        task = self._tasks.get(task_id)
+        if task is None or (generation is not None and generation != task.generation):
+            return False
         if self._current != task_id:
             return False
         self._current = None
@@ -137,10 +157,12 @@ class ForegroundScheduler:
         self._notify()
         return True
 
-    def abandon(self, task_id: str) -> bool:
+    def abandon(self, task_id: str, *, generation: int | None = None) -> bool:
         """Remove non-running work; never represent an in-flight action as cancelled."""
         task = self._tasks.get(task_id)
-        if task is None or task_id == self._current:
+        if task is None or (generation is not None and generation != task.generation):
+            return False
+        if task_id == self._current:
             return False
         if task.status is TaskStatus.READY:
             self._ready.remove(task_id)

@@ -220,3 +220,49 @@ class ContinuityTest(unittest.IsolatedAsyncioTestCase):
         self.plugin.cfg["source_recall_max_candidates"] = 2
         await fixture.FollowupTest.accept(self, "我明天比赛")
         self.assertNotIn("【跨天续聊】", await self.return_prompt("接着聊上个月的比赛", seconds=30 * 86400))
+
+    async def test_named_listening_request_respects_the_speakers_pace(self):
+        await fixture.FollowupTest.accept(self, "我明天要面试")
+        self.now += 86400
+        await fixture.FollowupTest.accept(self, "我还在等面试结果")
+        prompt = await self.return_prompt("我想接着聊上个月我跟你说过的面试，先听我说，别追问", seconds=29 * 86400)
+        cue = prompt.partition("【跨天续聊】")[2]
+        self.assertIn("不追问", cue)
+        self.assertNotIn("等消息", cue)
+        self.assertNotIn("？", cue)
+
+    async def test_named_listening_does_not_bypass_a_refusal(self):
+        await fixture.FollowupTest.accept(self, "我明天要面试")
+        self.now += 86400
+        await fixture.FollowupTest.accept(self, "这个话题请保密")
+        prompt = await self.return_prompt("继续聊上个月的面试，先听我说", seconds=29 * 86400)
+        self.assertNotIn("【跨天续聊】", prompt)
+
+    async def test_reported_outcome_blocks_obsolete_waiting_stage(self):
+        await fixture.FollowupTest.accept(self, "我明天考试")
+        self.now += 86400
+        await fixture.FollowupTest.accept(self, "我还在等考试成绩")
+        self.now += 86400
+        await fixture.FollowupTest.accept(self, "已经出分了")
+        self.assertNotIn("【跨天续聊】", await self.return_prompt("继续聊上个月的考试", seconds=28 * 86400))
+
+    async def test_oversized_old_history_cannot_disappear_after_a_complete_first_page(self):
+        await fixture.FollowupTest.accept(self, "a" * 8193 + "我明天去面试")
+        for _ in range(50):
+            self.now += 60
+            await fixture.FollowupTest.accept(self, "我去散步了")
+        self.now += 60
+        await fixture.FollowupTest.accept(self, "我今天去面试")
+        self.assertNotIn("【跨天续聊】", await self.return_prompt("继续聊上个月的面试", seconds=30 * 86400))
+
+    async def test_legacy_timestamp_cannot_hide_a_confidentiality_request(self):
+        await fixture.FollowupTest.accept(self, "我明天去面试")
+        self.plugin.store.sources.append_sources([Source("legacy", "legacy", self.session, "speaker", "user",
+                                                        "这件事请保密", " 2027-01-22T20:30:00+08:00")])
+        self.assertNotIn("【跨天续聊】", await self.return_prompt("继续聊上个月的面试", seconds=30 * 86400))
+
+    async def test_completed_result_suppresses_a_casual_followup(self):
+        await fixture.FollowupTest.accept(self, "我今天有比赛")
+        self.now += 3600
+        await fixture.FollowupTest.accept(self, "结果出来了")
+        self.assertNotIn("【跨天续聊】", await self.return_prompt("你好"))

@@ -85,6 +85,121 @@ class WorkerTest(unittest.IsolatedAsyncioTestCase):
         )
         self.use_foreground()
 
+    async def test_interruption_default_worker_disabled_during_generation(self) -> None:
+        first = await self.first_dispatch()
+        self.enabled = False
+        self.release.set()
+        result = await asyncio.wait_for(first, 1)
+        self.assertEqual((result.delivered, result.error), (False, "disabled"))
+        self.assertEqual(self.store.get("s1").next_retry_at, 0)
+
+    async def test_interruption_gate_read_failure_prevents_delivery(self) -> None:
+        def enabled():
+            if self.release.is_set():
+                raise ValueError("setting unavailable")
+            return True
+
+        self.worker.enabled = enabled
+        first = await self.first_dispatch()
+        self.release.set()
+        result = await asyncio.wait_for(first, 1)
+        self.assertEqual((result.delivered, result.error), (False, "state_unavailable"))
+
+    async def _start_proactive(self):
+        policy = DefaultProactivePolicy(enabled=True)
+        self.worker.proactive_policy = policy
+        state = self.store.get("s1")
+        state.wait_until = 0
+        state.proactive_due_at = 100
+        self.store.put(state)
+        decision = self.worker.scheduler.proactive_due(["s1"], 100, policy).selected[0].decision
+        task = asyncio.create_task(self.worker.dispatch_proactive("s1", decision, now=100))
+        await asyncio.wait_for(self.started.wait(), 1)
+        return task
+
+    async def test_interruption_quiet_time_blocks_pending_proactive(self) -> None:
+        task = await self._start_proactive()
+        self.store.get("s1").quiet_until = 3600
+        self.release.set()
+        result = await asyncio.wait_for(task, 1)
+        self.assertEqual((result.error, result.delivered), ("superseded", False))
+        self.assertEqual(self.store.get("s1").proactive_due_at, 100)
+
+    async def test_interruption_proactive_switch_independent_of_runtime_gate(self) -> None:
+        self.use_guarded_foreground()
+        self.worker.proactive_enabled = lambda: not self.release.is_set()
+        task = await self._start_proactive()
+        self.release.set()
+        result = await asyncio.wait_for(task, 1)
+        self.assertEqual((result.error, result.delivered), ("disabled", False))
+        self.assertEqual(self.store.get("s1").proactive_due_at, 100)
+        self.assertIsNone(self.runtime.foreground.current())
+
+    async def test_interruption_single_slot_resumes_even_with_another_lane_queued(self) -> None:
+        self.use_guarded_foreground()
+        self.worker.max_concurrency = 1
+        first = await self.first_dispatch()
+        second = asyncio.create_task(self.worker.dispatch("s2", 100))
+        await asyncio.sleep(0)
+        fg = self.runtime.foreground
+        interactive = fg.submit("conversation", "new", TaskPriority.INTERACTIVE)
+        self.release.set()
+        await asyncio.wait_for(fg.claim_when_ready(interactive.task_id), 1)
+        self.assertTrue(fg.finish(interactive.task_id))
+        results = await asyncio.wait_for(asyncio.gather(first, second), 1)
+        self.assertTrue(all(r.delivered for r in results))
+        self.assertEqual(self.sessions, ["s1", "s2"])
+        self.assertIsNone(fg.current())
+
+    async def test_interruption_disabled_while_yielded_keeps_input_without_retry(self) -> None:
+        self.use_guarded_foreground()
+        first = await self.first_dispatch()
+        fg = self.runtime.foreground
+        interactive = fg.submit("conversation", "new", TaskPriority.INTERACTIVE)
+        self.release.set()
+        await asyncio.wait_for(fg.claim_when_ready(interactive.task_id), 1)
+        self.enabled = False
+        self.assertTrue(fg.finish(interactive.task_id))
+        result = await asyncio.wait_for(first, 1)
+        self.assertEqual((result.delivered, result.error), (False, "disabled"))
+        state = self.store.get("s1")
+        self.assertEqual((state.wait_until, state.next_retry_at, state.last_spoke_at), (100, 0, 0))
+        self.enabled = True
+        self.assertTrue((await self.worker.dispatch("s1", 100)).delivered)
+
+    async def test_interruption_late_failure_cannot_reschedule_the_new_attempt(self) -> None:
+        newer_started = asyncio.Event()
+        async def complete(*args):
+            if not self.started.is_set():
+                self.started.set()
+                await newer_started.wait()
+                raise RuntimeError("old attempt failed")
+            newer_started.set()
+            await self.release.wait()
+            return "new answer"
+        self.runtime.model_gateway.complete = complete
+        first = asyncio.create_task(self.runtime.dispatch_deferred(self.context("s1", 100)))
+        await asyncio.wait_for(self.started.wait(), 1)
+        second = asyncio.create_task(self.runtime.dispatch_deferred(self.context("s1", 100)))
+        self.assertFalse((await asyncio.wait_for(first, 1)).delivered)
+        self.release.set()
+        self.assertTrue((await asyncio.wait_for(second, 1)).delivered)
+        self.assertEqual(self.store.get("s1").next_retry_at, 0)
+
+    async def test_interruption_supersession_does_not_wait_on_unrelated_foreground(self) -> None:
+        self.use_guarded_foreground()
+        first = await self.first_dispatch()
+        fg = self.runtime.foreground
+        interactive = fg.submit("conversation", "new", TaskPriority.INTERACTIVE)
+        self.release.set()
+        await asyncio.wait_for(fg.claim_when_ready(interactive.task_id), 1)
+        run = self.runtime.current_run("s1")
+        self.assertTrue(self.runtime.supersede_run("s1", run.run_id))
+        self.assertEqual((await asyncio.wait_for(first, 1)).error, "superseded")
+        self.assertEqual(fg.current().task_id, interactive.task_id)
+        self.assertTrue(fg.finish(interactive.task_id))
+        self.assertIsNone(fg.claim_next())
+
     async def test_guarded_foreground_yields_after_model_before_send(self) -> None:
         self.use_guarded_foreground()
         first = await self.first_dispatch()

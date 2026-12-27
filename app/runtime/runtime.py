@@ -317,14 +317,15 @@ class AgentRuntime:
 
     async def dispatch_deferred(self, context: RunContext, *, now: float | None = None,
                                 max_attempts: int = 3, base_seconds: float = 2.0,
-                                before_send: Callable[[], Awaitable[None]] | None = None) -> RunResult:
+                                before_send: Callable[[], Awaitable[None]] | None = None,
+                                send_enabled: Callable[[], bool] | None = None) -> RunResult:
         """Execute one deferred run through injected ports / 通过注入端口执行一次延迟回复。"""
         pending = self._retry_before_dispatch(context)
         if pending is not None:
             return pending
         if self._run_admission is None:
             return await self._dispatcher().dispatch_deferred(context, now=now, max_attempts=max_attempts,
-                                                               base_seconds=base_seconds)
+                                                               base_seconds=base_seconds, send_enabled=send_enabled)
         moment = self.clock() if now is None else float(now)
         handle = self.begin_run(context.session_id, RunTrigger(RunKind.DEFERRED, None, moment))
         if handle is None:
@@ -332,20 +333,22 @@ class AgentRuntime:
         try:
             return await self._dispatcher().dispatch_deferred(
                 replace(context, run_id=handle.run_id), now=moment, max_attempts=max_attempts,
-                base_seconds=base_seconds, guard=handle, before_send=before_send,
+                base_seconds=base_seconds, guard=handle, before_send=before_send, send_enabled=send_enabled,
             )
         finally:
             self.finish_run(handle)
 
     async def dispatch_proactive(self, context: RunContext, decision: ProactiveDecision, *,
                                  topic: TopicCandidate | None = None, now: float | None = None,
-                                 before_send: Callable[[], Awaitable[None]] | None = None) -> RunResult:
+                                 before_send: Callable[[], Awaitable[None]] | None = None,
+                                 send_enabled: Callable[[], bool] | None = None) -> RunResult:
         """Execute one proactive run with its own policy / 按主动策略执行一次主动发言。"""
         pending = self._retry_before_dispatch(context)
         if pending is not None:
             return pending
         if self._run_admission is None:
-            return await self._dispatcher().dispatch_proactive(context, decision, topic=topic, now=now)
+            return await self._dispatcher().dispatch_proactive(context, decision, topic=topic, now=now,
+                                                                send_enabled=send_enabled)
         moment = self.clock() if now is None else float(now)
         handle = self.begin_run(context.session_id, RunTrigger(RunKind.PROACTIVE, None, moment))
         if handle is None:
@@ -353,7 +356,7 @@ class AgentRuntime:
         try:
             return await self._dispatcher().dispatch_proactive(
                 replace(context, run_id=handle.run_id), decision, topic=topic, now=moment, guard=handle,
-                before_send=before_send,
+                before_send=before_send, send_enabled=send_enabled,
             )
         finally:
             self.finish_run(handle)

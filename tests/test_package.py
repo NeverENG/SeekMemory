@@ -257,6 +257,62 @@ class PackageTests(unittest.TestCase):
         self.assertIn(b"1.2.3-rc.1", result.stdout)
         self.assertEqual(list(home.iterdir()), [])
 
+    def test_interrupted_dashboard_discovery_recovers_after_normal_restart(self):
+        self._prepare_gateway()
+        with ZipFile(package_gateway(self.root, self.output)) as archive:
+            archive.extractall(self.output)
+        cli = self.output / "SeekMemory-Gateway/scripts/start_gateway.py"
+        home = self.output / "isolated"
+        home.mkdir()
+        env = {**os.environ, "HOME": str(home), "USERPROFILE": str(home),
+               "DSH_HOME": str(home / "dsh"), "PYTHONUTF8": "1", "PATH": ""}
+        folder = home / ".seekmemory/kernel"
+        discovery = folder / ".dashboard.json"
+        runtime = folder / "runtime.json"
+        opened = home / "browser-opened"
+        wrapper = """
+import pathlib, runpy, sys, webbrowser
+def opened(url):
+    (pathlib.Path.home() / "browser-opened").touch()
+    return True
+webbrowser.open = opened
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+        args = [sys.executable, "-IBS", "-X", "utf8", "-c", wrapper, str(cli)]
+        broken = b'{"private-sentinel"'
+        for interrupted in (True, False):
+            child = subprocess.Popen(args, cwd=home, env=env, stdout=subprocess.DEVNULL,
+                                     stderr=subprocess.DEVNULL)
+            try:
+                deadline = time.monotonic() + 12
+                while not discovery.exists() or discovery.read_bytes() == broken:
+                    self.assertIsNone(child.poll())
+                    self.assertLess(time.monotonic(), deadline)
+                    time.sleep(.04)
+                before = runtime.read_bytes()
+                if interrupted:
+                    discovery.write_bytes(broken)
+                flags = ["--launch", "--connect-dsh", "absent"] if interrupted else ["--panel"]
+                result = subprocess.run([*args, *flags], cwd=home, env=env, timeout=10,
+                                        capture_output=True, text=True, encoding="utf8")
+                output = result.stdout + result.stderr
+                self.assertEqual(result.returncode, int(interrupted))
+                self.assertEqual(opened.exists(), not interrupted)
+                self.assertTrue(before == runtime.read_bytes())
+                self.assertIsNone(child.poll())
+                self.assertFalse((home / "dsh").exists())
+                for value in ("private-sentinel", "Traceback", "#launch=", json.loads(before)["token"]):
+                    self.assertNotIn(value, output)
+                if interrupted:
+                    self.assertIn(".dashboard.json", output)
+                    self.assertIn("--panel", output)
+                    self.assertEqual(discovery.read_bytes(), broken)
+            finally:
+                child.terminate()
+                child.wait(timeout=10)
+            self.assertTrue((folder / "memory.db").is_file())
+
     def test_gateway_is_separate_reproducible_and_boots_without_checkout(self):
         self._prepare_gateway()
         checksum = self.output / "SHA256SUMS"

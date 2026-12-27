@@ -106,10 +106,14 @@ def main() -> int:
         try:
             manager.lock(handle)
         except OSError:
-            if launch and (folder / ".dashboard.json").is_file():
-                from scripts.gateway_dashboard import open_browser
-                connect()
-                open_browser(folder)
+            if launch:
+                from scripts.gateway_dashboard import DashboardUnavailable, open_browser
+                try:
+                    open_browser(folder, before_launch=connect)
+                except DashboardUnavailable as exc:
+                    raise SystemExit(str(exc)) from None
+                except FileNotFoundError:
+                    raise SystemExit("尚未发现管理页。请等待启动完成，核对 --data-dir 后重试 --panel。") from None
                 return 0
             parser.error("无法锁定数据目录，可能已有网关在运行。")
         runtime = folder / "runtime.json"
