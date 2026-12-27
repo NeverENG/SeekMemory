@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 import re
 from typing import TYPE_CHECKING
 
-from .profile import fact_values
+from .profile import current_project, fact_values
 
 if TYPE_CHECKING:
     from ..app.ports import SourceStore
@@ -97,14 +97,16 @@ def conflicting_ids(pool: list[Artifact], fields: frozenset[str], sources: Sourc
             if not fields or field in fields:
                 groups[field].append(_Claim(art.header.id, value, art.header.lineage.sources))
     competing = {field: rows for field, rows in groups.items() if len({c.value for c in rows}) > 1}
+    # A project is context, not an alternative title or a way around disputed roles.
+    blocked = ({art.header.id for art in pool if current_project(art)}
+               if "occupation" in fields and groups.get("occupation") else set())
     if not competing:
-        return set()
+        return blocked
     keys = {key for rows in competing.values() for claim in rows for key in claim.sources}
     try:
         evidence = sources.sources_by_ids(sorted(keys)) if 0 < len(keys) <= _MAX_SOURCES else {}
     except Exception:
         evidence = {}
-    blocked = set()
     for field, rows in competing.items():
         try:
             keep = _resolve(rows, field, evidence, session, subjects)

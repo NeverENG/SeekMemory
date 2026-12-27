@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import json
 
 try:
@@ -15,6 +16,7 @@ try:
         row_to_artifact,
         stored_header,
     )
+    from .sources import SourceRepository
     from .tree_transactions import TreeTransactions
     from .ledger import append_ledger_conn
     from .sqlite import SqliteRepository, dump_json, now_iso
@@ -26,20 +28,24 @@ except ImportError:
         row_to_artifact,
         stored_header,
     )
+    from sources import SourceRepository
     from tree_transactions import TreeTransactions
     from ledger import append_ledger_conn
     from sqlite import SqliteRepository, dump_json, now_iso
 
 try:
+    from ..core.domain.memory.source import Source
     from ..core.domain.memory.graph import ArtifactEdge
     from ..core.domain.memory.artifact import Artifact
     from ..core.domain.memory.versioning import StateEvent, VersionError, assert_next_revision
 except ImportError:
+    from core.domain.memory.source import Source
     from core.domain.memory.graph import ArtifactEdge
     from core.domain.memory.artifact import Artifact
     from core.domain.memory.versioning import StateEvent, VersionError, assert_next_revision
 
 
+_REVIEW_REASON = "owner reviewed private facts"
 _COMMIT_OPERATIONS = frozenset({
     "create", "revise", "reinforce", "deliver", "merge", "forget", "promote",
 })
@@ -127,6 +133,74 @@ class ArtifactRepository(TreeTransactions, SqliteRepository):
                     reason=reason,
                     source_ids=source_ids,
                 )
+
+    def verified_private_forget(self, art: Artifact, *, restored_revision: int | None = None) -> bool:
+        """Check the current head, evidence and original review ledger entry without reading payload history."""
+        h = art.header
+        restored = restored_revision is not None
+        if (h.state != ("active" if restored else "forgotten") or self.get(h.id) != art
+                or set(self.current_evidence_ids(h.id, 65)) != set(h.lineage.sources)):
+            return False
+
+        def logged(op: str, revision: int, reason: str) -> bool:
+            return bool(self.conn.execute(
+                "SELECT 1 FROM ledger WHERE entity=? AND op=? AND after_hash=? AND reason=? LIMIT 1",
+                (h.id, op, str(revision), reason),
+            ).fetchone())
+
+        if restored_revision is None:
+            return logged("forget", h.revision, _REVIEW_REASON)
+        return (3 <= restored_revision <= h.revision
+                and logged("revise", restored_revision, "private memory control")
+                and logged("forget", restored_revision - 1, _REVIEW_REASON))
+
+    def commit_reviewed_forget(self, observed: tuple[Artifact, ...], updates: tuple[Artifact, ...],
+                               evidence: dict[str, Source]) -> None:
+        """Guard the retained head as well as every target in a single bounded transaction."""
+        if (not 2 <= len(observed) <= 4 or len(updates) != len(observed) - 1
+                or len({art.header.id for art in observed}) != len(observed)
+                or not 1 <= len(evidence) <= 256 or self.conn.in_transaction):
+            raise ValueError("invalid review batch")
+        self.conn.execute("BEGIN IMMEDIATE")
+        try:
+            for art in observed:
+                h = art.header
+                if (h.state != "active" or h.family != "memory" or h.scope != "private"
+                        or h.shareable == "secret" or h.lineage.derived_from
+                        or not 1 <= len(h.lineage.sources) <= 64
+                        or self.get(h.id) != art or self.active_dependents(h.id, 1)
+                        or self.tree_snapshot(h.id) or self.tree_children(h.id, 1)
+                        or set(self.current_evidence_ids(h.id, 65)) != set(h.lineage.sources)
+                        or not set(h.lineage.sources).issubset(evidence)):
+                    raise VersionError("private review changed")
+            marks = ",".join("?" for _ in evidence)
+            rows = self.conn.execute(
+                "SELECT s.id, s.umo, s.at, s.role, s.flags, b.content AS text "
+                "FROM sources s JOIN blobs b ON b.hash = s.blob "
+                f"WHERE s.id IN ({marks})", tuple(evidence),
+            )
+            if {row["id"]: SourceRepository._source_from_row(row) for row in rows} != evidence:
+                raise VersionError("private review evidence changed")
+            if (len({(row.session_id, row.speaker_id) for row in evidence.values()}) != 1
+                    or any(row.role != "user" for row in evidence.values())):
+                raise VersionError("private review actor mismatch")
+            for old, updated in zip(observed[1:], updates):
+                h, new = old.header, updated.header
+                ids = new.lineage.sources
+                expected = replace(h, revision=h.revision + 1, state="forgotten",
+                                   time=replace(h.time, updated=new.time.updated),
+                                   lineage=replace(h.lineage, sources=ids))
+                if (new != expected or old.payload != updated.payload
+                        or ids[:len(h.lineage.sources)] != h.lineage.sources
+                        or len(ids) != len(h.lineage.sources) + len(observed) + 2
+                        or len(ids) > 63 or len(set(ids)) != len(ids) or not set(ids).issubset(evidence)):
+                    raise VersionError("invalid private review replacement")
+                self._commit_conn(updated, expected_revision=h.revision, op="forget",
+                                  reason=_REVIEW_REASON, source_ids=ids)
+            self.conn.commit()
+        except BaseException:
+            self.conn.rollback()
+            raise
 
     def history(self, node_id: str) -> list[dict]:
         """Read version payloads in revision order, skipping malformed old rows / 按版本顺序读取历史内容，跳过格式错误的旧行。"""

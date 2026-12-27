@@ -133,7 +133,15 @@ def _inspect(bundle: ZipFile, prefix: str) -> Release:
     return release
 
 
-def _candidate(archive: Path) -> Release:
+@dataclass(frozen=True)
+class Package:
+    """Keep the exact bytes covered by the checksum through staging."""
+    release: Release
+    prefix: str
+    data: bytes
+
+
+def verified_package(archive: Path) -> Package:
     if archive.name not in _FILES:
         raise Blocked("请保留原始发布文件名 astrbot_plugin_seekmemory.zip 或 seekmemory-gateway.zip。")
     prefix, sidecar = _FILES[archive.name]
@@ -147,13 +155,29 @@ def _candidate(archive: Path) -> Release:
     if hashlib.sha256(data).hexdigest() != hashes[0].lower():
         raise Blocked("SHA256 不匹配，请停止安装并重新获取。")
     with ZipFile(BytesIO(data)) as bundle:
-        return _inspect(bundle, prefix)
+        return Package(_inspect(bundle, prefix), prefix, data)
 
 
 def check(archive: Path, installed: Path | None, astrbot_version: str | None) -> int:
     """Compare only program files. Never read runtime.json, user settings or a database."""
-    candidate = _candidate(archive)
-    gateway = bool(_FILES[archive.name][0])
+    return assess(verified_package(archive), installed, astrbot_version)
+
+
+def installed_release(root: Path) -> Release:
+    """Inspect only the three release definition files in a resolved program root."""
+    def read(name: str) -> bytes:
+        path = root / name
+        if path.resolve() != path:
+            raise Blocked("原程序文件路径异常。")
+        return _read(path, 2 * _MB)
+
+    return _release(read)
+
+
+def assess(package: Package, installed: Path | None, astrbot_version: str | None) -> int:
+    """Share the same compatibility decision between preview and offline replacement."""
+    candidate = package.release
+    gateway = bool(package.prefix)
     kind = "Gateway" if gateway else "AstrBot 插件"
     print(f"{kind} {candidate.version} · SHA256 与 Dashboard 资源检查通过。")
     review = False
@@ -175,13 +199,7 @@ def check(archive: Path, installed: Path | None, astrbot_version: str | None) ->
         if (root / "main.py").is_file() == gateway or (root / "scripts/start_gateway.py").is_file() != gateway:
             raise Blocked("原目录与目标类型不一致。请选择已解压的同类程序目录，不要指定数据目录。")
 
-        def read(name: str) -> bytes:
-            path = root / name
-            if path.resolve() != path:
-                raise Blocked("原程序文件路径异常。")
-            return _read(path, 2 * _MB)
-
-        old = _release(read)
+        old = installed_release(root)
         print(f"原程序 {old.version} → {candidate.version}。")
         if _version(candidate.version) < _version(old.version):
             raise Blocked("检测到降级。不要直接用旧程序打开当前记忆库，请核对备份和回退方案。")

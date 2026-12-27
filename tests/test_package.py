@@ -125,7 +125,7 @@ class PackageTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Dashboard"):
                 build(self.root, self.output)
 
-    def test_preflight_both_archives_in_an_isolated_installation(self):
+    def _published_pair(self):
         self._prepare_gateway()
         entries = [f"assets/{p.name} {hashlib.sha256(p.read_bytes()).hexdigest()}"
                    for p in sorted((self.view / "assets").iterdir())]
@@ -140,6 +140,33 @@ class PackageTests(unittest.TestCase):
             archive.extractall(self.output)
         with ZipFile(plugin) as archive:
             archive.extractall(old)
+        return plugin, gateway, installed, old
+
+    def test_offline_switch_and_rollback_both_packages(self):
+        plugin, gateway, installed, old = self._published_pair()
+        cli = installed / "scripts/offline_upgrade.py"
+        for archive, program, host in ((plugin, old, ["--astrbot-version", "4.30.5"]), (gateway, installed, [])):
+            marker = program / "metadata.yaml"
+            original = marker.read_bytes()
+            legacy = original + b"# old program\n"
+            marker.write_bytes(legacy)
+            args = [sys.executable, "-IBS", "-X", "utf8", str(cli), "--installed", str(program)]
+            plan = subprocess.run([*args, str(archive), *host], capture_output=True, cwd=self.output, timeout=15)
+            self.assertEqual(plan.returncode, 0, plan.stdout)
+            self.assertEqual(marker.read_bytes(), legacy)
+            upgrade = subprocess.run([*args, str(archive), *host, "--confirm-stopped"],
+                                     cwd=self.output, capture_output=True, timeout=15)
+            self.assertEqual(upgrade.returncode, 0, upgrade.stdout)
+            self.assertEqual(marker.read_bytes(), original)
+            if archive == gateway and os.name != "nt":
+                self.assertTrue(os.access(program / "start-gateway.command", os.X_OK))
+            rollback = subprocess.run([*args, "--rollback", "--confirm-stopped"], capture_output=True,
+                                      cwd=self.output, timeout=15)
+            self.assertEqual(rollback.returncode, 0, rollback.stdout)
+            self.assertEqual(marker.read_bytes(), legacy)
+
+    def test_preflight_both_archives_in_an_isolated_installation(self):
+        plugin, gateway, installed, old = self._published_pair()
         script = installed / "scripts/check_upgrade.py"
         sentinel = old / "memory.db"
         sentinel.write_bytes(b"private-value")

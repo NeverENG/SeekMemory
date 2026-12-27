@@ -17,6 +17,7 @@ from ...perceive.calls import log_call
 from ...services.private_commands import command_name
 from ...services.self_management import recognizes as manages_memory
 from ...services.continuity import continuity_hint
+from ...services.relationship_expression import task_format_hint
 from .time import UTC8
 from .attention import AttentionHooks
 from .runtime import AstrBotRuntimeAdapter
@@ -114,7 +115,7 @@ class AstrBotHooks:
             mode = str(self._bindings._c("relationship_mode", "observe")).strip().lower()
             if mode not in ("observe", "enforce") or self._bindings.services.capacity_service.degrade_recall:
                 return ""
-            note = service.directive(
+            note = task_format_hint(event.text) or service.directive(
                 text=event.text, speaker_id=event.speaker_id, session_id=event.session_id,
                 private=event.private, final_ids=final_ids,
                 as_of=datetime.fromtimestamp(self.clock(), timezone.utc),
@@ -356,7 +357,7 @@ class AstrBotHooks:
             run_id=self._bindings.run_tracer.run_id(event),
             callback_key=f"memory:{receipt.turn_id}", at=self.clock(),
         )
-        self._activity.result(event, result.ok)
+        self._activity.result(event, result.ok, receipt.source_id)
         if result.ok:
             services.runtime.mark_delivered(session, now=self.clock(), read_through_seq=receipt.read_through_seq)
 

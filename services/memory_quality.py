@@ -111,8 +111,16 @@ def review(view: PrivateMemories, access: AccessService) -> dict | None:
         text = _normalize(art.payload["text"])
         claim = _claim(text)
         supported = False
-        if claim and len(rows) == 1:
-            original = _claim(next(iter(rows.values())).text, source=True)
+        statements = [rows[k] for k in h.lineage.sources]
+        # Strip only consecutive, proven administrative pairs. Each uses at least
+        # five evidence slots, so the 64-source bound limits this walk to 12 pairs.
+        for cycles_back in range(len(statements) // 5):
+            restored = view.restored_review(art, speaker, statements, cycles_back=cycles_back)
+            if not restored:
+                break
+            statements = statements[:-restored.source_count - 1]
+        if claim and len(statements) == 1:
+            original = _claim(statements[0].text, source=True)
             supported = original == claim
             if original and original.field == claim.field and original.value != claim.value:
                 issues.append(_issue("evidence", "事实与唯一来源中的明确说法不一致。",
@@ -154,5 +162,7 @@ def summary(report: dict | None) -> str:
         lines.append(f"{codes} {item['reason']}{item['advice']}".strip())
     if report["limited"] or len(report["issues"]) > 3:
         lines.append("仅展示部分结果，更多信息请查看管理页的记忆库。")
+    if report["duplicate"] or report["conflict"]:
+        lines.append("同组可发“预览去重 #保留编号 #多余编号”或“预览裁决 #保留编号 #停用编号”。")
     lines.append("可发送“查看记忆来源 #编号”或“查看记忆历史 #编号”核实。本次未修改记忆。")
     return "\n".join(lines)

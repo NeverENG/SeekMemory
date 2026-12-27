@@ -75,3 +75,9 @@ SQLite/schema initialization and repository construction close their newly opene
 `TraceStore.append()` sets `persistence_error` and raises on a failed validation/file write, leaving the last saved in-memory snapshot intact. Host-facing `RunTracer` contains ordinary diagnostic exceptions, so a failed trace cannot acknowledge success or interrupt chat. In producer write mode, diagnostic snapshot reads may compact retained rows; a failed compaction reports its persistence status and keeps the last saved state. These traces are not business commit receipts.
 
 `tests/test_store_failure_recovery.py` covers failed cache reads, partial rebuild/replacement preparation, connection cleanup, invalid group operations and trace replacement failures. Reverting the recovery commit requires no data migration.
+
+### Atomic private review commits
+
+`ArtifactRepository.commit_reviewed_forget` opens its own `BEGIN IMMEDIATE` transaction and checks current heads, evidence links, immutable sources, dependencies and tree edges for the retained and retiring items together. The retained head stays untouched. The remaining one to three entries use the existing `forget` operation and `forgotten` state. Versions, evidence links and ledger entries commit together. Failure rolls back the batch and cache updates follow a successful commit. The existing limit of 64 source IDs per item must cover the preview, all verifications, final confirmation and a future restoration.
+
+`verified_private_forget` checks current evidence and revision-specific review ledger entries before restoration and history display. Restoration uses `revise` to append an `active` revision. No schema, configuration or data migration is needed. Older versions keep forgotten items out of recall but cannot recognize the batch confirmation commands. Restore any desired items individually on a supporting version before downgrading.

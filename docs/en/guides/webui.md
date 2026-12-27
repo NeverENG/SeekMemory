@@ -62,6 +62,25 @@ Substitute the actual paths and AstrBot version. Either package accepts `--insta
 - Exit 1 indicates an integrity or package failure, mismatched product, unsupported host version or downgrade. Stop and resolve the reported issue first.
 - Exit 3 requires manual review. Examples include changed schema files, removed settings, changed setting types or defaults and known missing management APIs. Review migration and rollback notes, stop the host, retain the old package and back up the entire data directory before switching.
 
+### Offline upgrade and rollback
+
+Stop AstrBot or Gateway, DSH and any automatic restart services. Back up the entire data directory and review the release notes. Keep a trusted source checkout or trusted Gateway copy containing the upgrade tool outside the target. Run the commands from that separate folder. Never run code from an unverified download.
+
+1. Place the ZIP and trusted checksum together. Select one preview command below and substitute your paths. For the plugin, supply the actual AstrBot version. Point `--installed` at the installed program root. Keep source checkouts, user settings and databases separate.
+2. After confirming shutdown, backup and compatibility, append `--confirm-stopped` to the selected command and run it again. The tool cannot tell whether another host is still writing. Failed checks or changes requiring review block replacement. The tool stages and verifies the new program alongside the original, moves the original into the hidden sibling folder `.<program-folder>.seekmemory-upgrades` and puts the new version at the original path.
+3. Restart and verify manually. For Gateway, use `--doctor` to check the running version and connection. For the plugin, verify the owner chat in the dashboard. The tool leaves services, host settings and user data alone.
+
+```bash
+python scripts/offline_upgrade.py dist/seekmemory-gateway.zip --installed /path/to/SeekMemory-Gateway
+python scripts/offline_upgrade.py dist/astrbot_plugin_seekmemory.zip --installed /path/to/astrbot_plugin_seekmemory --astrbot-version 4.30.5
+```
+
+The tool attempts to restore the original program if activation fails. After an interruption, a missing target or a decision to roll back, keep the hidden backup folder intact and services stopped. Preview the latest available backup below. For the plugin, substitute the original plugin folder. Append `--confirm-stopped` only after confirming that the old program can still use your current data. Unexpected changes to either program block the switch. Rollback restores program files only. If the previous version cannot use your data, follow the release’s recovery instructions before restarting.
+
+```bash
+python scripts/offline_upgrade.py --rollback --installed /path/to/SeekMemory-Gateway
+```
+
 ### Check setup with one command
 
 The doctor shows the local build separately from the running process version and runtime gate state. Check the launch folder and autostart service if versions differ. A disabled gate alone is valid. The doctor suggests recovery steps for full queues, historical host errors and missing DSH capture or recall activity. Cumulative counts cannot verify the current turn.
@@ -130,6 +149,10 @@ For development, run `pnpm --dir dashboard dev:standalone` and add `--allow-orig
 ## Memory library
 
 After binding an owner in AstrBot, open the unfiltered library and expand “记忆体检”. Each list fetch checks up to 120 facts from the owner’s private chat and shows up to 12 findings. Use “核对来源” to compare the current revision with the dated source before deciding whether a preference changed. Findings with insufficient evidence have no links. The check never edits, merges or forgets records. The library remains available on older hosts, standalone gateways and when the check fails.
+
+Select the record to keep within a group, then choose “复制预览指令”. No item is preselected. The command contains only the action and revision codes. Refresh and select again if a revision changed or left the list. When unsure, leave the group unchanged.
+
+Send the command in the bound owner's private chat. Check the retained record and each proposed removal, then verify every item. Send “取消治理” to cancel before confirmation. After confirmation, send “治理记录” to see the result and restore individual records by code. The dashboard never sends these commands or applies batch changes.
 
 - Filter records by category, state, scope, keyword, and source session. Details can show the Artifact, versions, version-scoped evidence, Sources, and ledger entries.
 - When editing payload, scope, or state, enter a reason and confirm. The server validates the family and checks expectedRevision. If another task changed the record, refresh its detail before deciding whether to retry.

@@ -1,4 +1,4 @@
-"""Run the two frozen Chinese regression corpora against the production pipeline."""
+"""Run the frozen Chinese regression corpora against the production pipeline."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class RecallQualityTest(unittest.TestCase):
     def test_required_evidence_and_exclusions(self) -> None:
-        for suite, count in (("quality", 60), ("holdout", 40)):
+        for suite, count in (("quality", 60), ("holdout", 40), ("work", 24)):
             with self.subTest(suite=suite):
                 result = subprocess.run(
                     [sys.executable, "-m", f"benchmarks.recall_{suite}"], cwd=ROOT,

@@ -13,27 +13,10 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 if __package__:
     from .package_plugin import package_plugin
+    from .release_layout import EXTRA
 else:
     from package_plugin import package_plugin
-
-LAUNCHER = {
-    "scripts/check_upgrade.py", "start-gateway.command", "scripts/launch-python.sh", "scripts/console_http.py",
-    "scripts/start_gateway.py", "scripts/gateway_manager.py", "scripts/gateway_dashboard.py",
-    "scripts/gateway-quickstart.md", "scripts/dashboard_assets.py", "scripts/gateway_doctor.py",
-}
-ADAPTER = {
-    "package.json", "cordis.patch.yml", "dsh.plugin.json", "LICENSE-MIT",
-    "README.md", "PLATFORM-CONTRACT.md", "tools/connect-local.mjs", "tools/install-profile.mjs",
-    "scripts/doctor.mjs", "scripts/postinstall-check.mjs", "scripts/postinstall-check.cmd",
-    "scripts/check-installed.mjs",
-}
-MODULES = {
-    "config", "diagnostics", "extract-bridge", "host-bridge", "host-dsh", "index",
-    "kernel-client", "logger", "loopback", "message", "platform-contract", "runtime-bridge", "safe-mode",
-}
-EXTRA = LAUNCHER | {"adapters/dsh/" + path for path in ADAPTER} | {
-    f"adapters/dsh/src/{name}.js" for name in MODULES
-}
+    from release_layout import EXTRA
 
 
 def check_dashboard(base: ZipFile) -> None:

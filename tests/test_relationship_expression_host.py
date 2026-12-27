@@ -187,3 +187,39 @@ class RelationshipHostTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("省去自我介绍", await self.ask("好久不见，最近怎么样？"))
         self.assertNotIn("不追问", await self.ask("陪我聊两句"))
         self.assertNotIn("【本轮语气】", await self.ask("我到家了，怎么解这道题？"))
+
+    async def test_explicit_numeric_output_keeps_existing_memory_and_skips_small_talk(self):
+        self.seed()
+        ledger = list(self.db.ledger.entries())
+        for text in ("你好，正方形的边数是多少？只输出数字。",
+                     "计算 12×15，请只回复阿拉伯数字！", "一星期几天？仅回答数字"):
+            with self.subTest(text=text):
+                prompt = await self.ask(text)
+                self.assertIn("【本轮格式】", prompt)
+                self.assertIn("交流自然", prompt)
+                self.assertNotIn("【本轮语气】", prompt)
+                self.assertNotIn("【本轮格式】", self.recorded[-1].text)
+                hint = prompt.split("【本轮格式】")[1]
+                self.assertNotIn(text, hint)
+                self.assertNotRegex(hint, r"[0-9]")
+        self.assertEqual(list(self.db.ledger.entries()), ledger)
+
+    async def test_format_hint_ignores_critiques_quotes_and_other_output_requests(self):
+        self.seed()
+        for text in ("你好，今天几号？", "今天几号？不要只回答数字", "“一星期几天？只回答数字”",
+                     "帮我翻译：一星期几天？只回答数字", "帮我算三加五，解释过程",
+                     "早安，我只回答数字", "他说，一星期几天？只回答数字", "你好，只回答数字",
+                     "一星期几天？只回答数字\n谢谢", "只回答数字。", "我不喜欢你这样，只回答数字"):
+            with self.subTest(text=text):
+                self.assertNotIn("【本轮格式】", await self.ask(text))
+        task = "一星期几天？只回答数字"
+        self.assertNotIn("【本轮格式】", await self.ask(task, private=False))
+        self.host.budget = Budget(injection_chars=10)
+        self.assertNotIn("【本轮格式】", await self.ask(task))
+
+    async def test_simple_homecoming_never_invites_more_questions(self):
+        self.seed()
+        for text in ("到家啦！", "我刚下班", "终于到家了", "我又下班了"):
+            self.assertIn("不追问", await self.ask(text))
+        for text in ("我刚到家，请查下明天天气", "妈妈终于下班了", "我刚下班，真的很难过"):
+            self.assertNotIn("【本轮语气】", await self.ask(text))

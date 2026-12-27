@@ -34,6 +34,9 @@ class ConversationBenchmarkTest(unittest.TestCase):
     def test_platform_checks(self):
         self.check_report(self.run_suite("platform_checks"), 30)
 
+    def test_memory_governance(self):
+        self.check_report(self.run_suite("memory_governance"), 33)
+
     def test_memory_quality(self):
         self.check_report(self.run_suite("memory_quality"), 37)
 

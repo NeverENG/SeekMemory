@@ -2,7 +2,11 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { mockClient } from "../src/dev/mock-client.ts"
 import { managementClient } from "../src/infrastructure/management-client.ts"
-import { qualitySchema, reviewTargets } from "../src/features/memory/quality.ts"
+import {
+  previewCommand,
+  qualitySchema,
+  reviewTargets,
+} from "../src/features/memory/quality.ts"
 
 const base = (await mockClient.records())[0]
 assert.ok(base)
@@ -74,4 +78,40 @@ void test("同一次读取返回列表和体检，旧宿主与无效体检保留
     payload = bad
     assert.deepEqual(await client.library(), { records: [row] })
   }
+})
+
+void test("治理预览必须显式选择保留项，仅复制同组版本编号", () => {
+  const second = "a123456789ab"
+  const third = "001122334455"
+  const links = new Map([
+    [code, row],
+    [second, { ...row, id: "second" }],
+    [third, { ...row, id: "third" }],
+  ])
+  const item = {
+    kind: "duplicate",
+    reason: "同文",
+    advice: "核实",
+    codes: [code, second, third] as [string, string, string],
+  } as const
+  assert.equal(previewCommand(item, links, ""), null)
+  assert.equal(previewCommand(item, links, "unrelated"), null)
+  assert.equal(
+    previewCommand(item, links, third),
+    `预览去重 #${third} #${code} #${second}`
+  )
+  assert.equal(
+    previewCommand({ ...item, kind: "conflict" }, links, second),
+    `预览裁决 #${second} #${code} #${third}`
+  )
+  assert.equal(
+    previewCommand({ ...item, kind: "evidence" }, links, second),
+    null
+  )
+  for (const replacement of [row, { ...row, id: "new", session: "other" }]) {
+    links.set(second, replacement)
+    assert.equal(previewCommand(item, links, code), null)
+  }
+  links.delete(second)
+  assert.equal(previewCommand(item, links, code), null)
 })
