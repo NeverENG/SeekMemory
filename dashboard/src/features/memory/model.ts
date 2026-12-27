@@ -84,7 +84,12 @@ export type MemoryCategory = z.infer<typeof memoryCategorySchema>
 export type MemoryState = z.infer<typeof memoryStateSchema>
 export type MemoryRecord = z.infer<typeof memoryRecordSchema>
 
+export interface MemoryLibrary {
+  readonly records: readonly MemoryRecord[]
+  readonly quality?: import("./quality.ts").QualityReport
+}
+
 export type MemorySource =
   | { readonly status: "loading" }
   | { readonly status: "error"; readonly message: string }
-  | { readonly status: "ready"; readonly records: readonly MemoryRecord[] }
+  | ({ readonly status: "ready" } & MemoryLibrary)

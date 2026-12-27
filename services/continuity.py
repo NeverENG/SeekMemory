@@ -1,4 +1,4 @@
-"""Read-only private return cues, built from a closed set of personal plans."""
+"""Read-only private return cues, built from personal plans and recent explicit feelings."""
 
 from __future__ import annotations
 
@@ -21,10 +21,24 @@ _RETURN = re.compile(
     r"(?:呀|啊|吧|啦)?[。！!～~]*"
 )
 _GREETINGS = {"早安": "早安", "早": "早上好", "晚上": "晚上好", "你好": "你好", "好久": "好久不见"}
-_TOPICS = r"面试|考试|答辩|比赛|搬家|入职|演出"
+_QUESTIONS = {
+    "面试": "面试那边还顺利吗？",
+    "考试": "考试感觉怎么样？",
+    "答辩": "答辩那边进展如何？",
+    "比赛": "比赛那边怎么样了？",
+    "搬家": "之前说的搬家怎么样了？",
+    "入职": "入职的事还顺利吗？",
+    "演出": "演出那边还顺利吗？",
+}
+_TOPICS = "|".join(_QUESTIONS)
 _PLAN = re.compile(
     r"我(?P<day>今天|明天|后天|下周)(?:上午|下午|晚上|早上)?(?:有一场|有个|有|要去|要|去|准备参加|参加|得去)?"
-    rf"(?P<topic>{_TOPICS})(?:了|啦)?[。！!]*"
+    rf"(?P<topic>{_TOPICS})(?:了|啦)?"
+    r"(?:[，,](?:我)?(?:有点|有些|挺|很)(?P<feeling>紧张|担心|忐忑|期待)(?:的)?)?[。！!]*"
+)
+_FEELING = re.compile(
+    r"我(?:今天|现在)?(?:(?:有点|有些|挺|很)(?:(?P<listen>累|难过|紧张|失落)|开心|高兴|兴奋)(?:的)?"
+    r"|松了(?:一)?口气)[。！!]*"
 )
 _STOP = re.compile(
     r"别|不用|不要|无需|不想|取消|撤销|改期|延期|推迟|提前|忘掉|忘记|遗忘|删除|删掉|算了|保密|"
@@ -59,6 +73,8 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
     if (current.role != "user" or current.speaker_id != speaker or current.session_id != session
             or not 0 <= (now - current_at).total_seconds() <= 300):
         return ""
+    latest = True
+    greeting = _GREETINGS.get(text[:2], _GREETINGS.get(text[:1], "欢迎回来"))
     for row in rows[1:]:
         when = _time(row, now)
         if row.session_id != session or when < since or when >= current_at:
@@ -72,27 +88,44 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
         line = row.text.strip()
         if _STOP.search(line):
             return ""
+        feeling = _FEELING.fullmatch(line)
         plan = _PLAN.fullmatch(line)
-        if not plan:
+        if not plan and not feeling:
             if re.search(_TOPICS, line) or _RETURN.fullmatch(line):
                 return ""
+            latest = False
             continue
         age = now - when
         days = (now.date() - when.date()).days
-        if last_week and when >= monday:
-            return ""
-        offset = 7 - when.weekday() if plan["day"] == "下周" else _OFFSETS[plan["day"]]
-        if days < 1 or days < offset or age < timedelta(hours=8):
-            return ""
-        if "昨天" in text and days != 1:
+        if days < 1 or age < timedelta(hours=8):
             return ""
         if not set(reader.evidence_entities(row.id)).issubset(disclosed):
             return ""
+        # Only the most recent user turn may set a listening stance. Never
+        # surface the feeling itself or carry it into explicit history requests.
+        if feeling:
+            if not latest or "聊" in text or age > timedelta(hours=36):
+                return ""
+            offer = "想说什么我都愿意听。" if feeling["listen"] else "有想分享的事，随时跟我说。"
+            return ("【跨天续聊】简短回应问候，给对方留出空间，不追问、不猜测心情。"
+                    f"例如“{greeting}！{offer}”")
+        if last_week and when >= monday:
+            return ""
+        offset = 7 - when.weekday() if plan["day"] == "下周" else _OFFSETS[plan["day"]]
+        if days < offset:
+            return ""
+        if "昨天" in text and days != 1:
+            return ""
         topic = plan["topic"]
+        if plan["feeling"]:
+            if not latest or "聊" in text or age > timedelta(hours=72):
+                return ""
+            offer = (f"想分享{topic}的事，随时找我聊。" if plan["feeling"] == "期待"
+                     else f"想聊{topic}的话，我在听。")
+            return (f"【跨天续聊】简短回应问候，给对方选择是否聊{topic}的余地。"
+                    f"不追问、不猜心情或结果。例如“{greeting}！{offer}”")
         if "聊" in text:
             return f"【跨天续聊】本轮只问一个问题。请在问句中明确说出“{topic}”并询问近况，不猜测结果。"
-        # Only use fixed greetings and plan labels, never full Source text.
-        greeting = _GREETINGS.get(text[:2], _GREETINGS.get(text[:1], "欢迎回来"))
         return (f"【跨天续聊】先简短回应对方的问候，再提到“{topic}”问一句近况，不猜测结果。"
-                f"例如“{greeting}！之前说的{topic}怎么样了？”")
+                f"例如“{greeting}！{_QUESTIONS[topic]}”")
     return ""

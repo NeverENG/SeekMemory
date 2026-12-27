@@ -7,13 +7,19 @@ from datetime import datetime
 
 from ...app.runtime.actions import ActionExecutor
 from ...services.private_commands import command_name
-from ...services.private_status import PrivateStatus, recognizes
+from ...services.memory_quality import summary as quality_summary
+from ...services.private_status import PrivateStatus, recognizes as checks_status
 from .actions import AstrBotActionPort
 from .events import event_id
 from .platforms import adapter_name, platform_name, private_route
 from .time import UTC8
 
 PLATFORMS = "查看平台状态"
+QUALITY = "记忆体检"
+
+
+def recognizes(text: str) -> bool:
+    return command_name(text) == QUALITY or checks_status(text)
 
 
 @dataclass
@@ -42,13 +48,21 @@ class ActivityMonitor:
         session, speaker = turn.session_id, turn.speaker_id
         db = host.store
         command = command_name(turn.text)
-        if command == PLATFORMS:
+        if command in (PLATFORMS, QUALITY):
             if session != host.owner_umo:
-                return "仅主人可在已配置的主人私聊中查看平台状态。"
+                return f"仅主人可在已配置的主人私聊中{command}。"
             row = db.sources.sources_by_ids([source_id]).get(source_id)
             if (not row or row.id != source_id or row.role != "user" or row.session_id != session
                     or row.speaker_id != speaker or row.text.strip() != turn.text):
                 return ""
+            if command == QUALITY:
+                try:
+                    if session != host.services.recall_service.owner_umo():
+                        return ""
+                    report = host.services.management_service.memory_quality(host.services.access_service)
+                except Exception:
+                    report = None
+                return quality_summary(report)
             lines = ["AstrBot · 本次启动以来的活动（北京时间）"]
             for name, stats in sorted(self.rows.items()):
                 at = datetime.fromtimestamp(stats.last_seen, UTC8).strftime("%m-%d %H:%M")

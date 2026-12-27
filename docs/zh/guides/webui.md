@@ -47,7 +47,24 @@ AstrBot 入口要求宿主提供已登录管理员请求上下文；独立入口
 
 打包时可追加 `--tag vX.Y.Z` 核对 `metadata.yaml`，版本不符会停止打包并保留已有产物。
 
+### 离线检查安装包和升级差异
+
+从可信源码或已有的可信 Gateway 目录运行以下命令。请使用 Python 3.10 以上版本。将官方原名的 ZIP 与可信校验文件放在一起，插件用 `SHA256SUMS`，Gateway 用 `seekmemory-gateway.zip.sha256`。不要先运行待验证包里的脚本。
+
+```bash
+python scripts/check_upgrade.py dist/astrbot_plugin_seekmemory.zip --astrbot-version 4.30.5
+python scripts/check_upgrade.py dist/seekmemory-gateway.zip --installed /path/to/SeekMemory-Gateway
+```
+
+请替换为实际路径和 AstrBot 版本。两类包都可使用 `--installed` 指向已安装的同类程序根目录，首次安装省略。未提供 `--astrbot-version` 时只显示最低版本要求，无法核对实际宿主。预检不联网、不解压或执行 ZIP 中的代码，不打开用户配置或数据库，也不会安装或升级。
+
+- 退出码 0 表示所选文件检查通过。校验和不能证明来源可信，程序文件一致也不能保证旧数据兼容。
+- 退出码 1 表示校验或文件检查失败、目标类型不匹配、宿主过旧或检测到降级。先停止安装并核对提示。
+- 退出码 3 表示需人工核对，例如建表文件变化、配置定义移除或默认值变化，或已知宿主版本缺少管理页接口。切换前请先阅读迁移与回退说明，停机、保留原包并备份整个数据目录。
+
 ### 一条命令检查接入
+
+自检分别显示当前目录版本与运行中进程报告的版本、运行时门控状态。版本不一致时，核对启动目录和自启服务。门控关闭本身不算失败。若队列已满、宿主曾上报错误，或 DSH 尚未捕获或召回，自检会提示排查方向。累计计数不能确认当前一轮是否成功。
 
 在解压目录或仓库根目录运行 `/bin/sh start-gateway.command --doctor`，Windows 用 `python scripts/start_gateway.py --doctor`。也可从启动菜单选 8。使用自定义目录时附上原来的 `--data-dir`。检查只使用本机网关，不会启动网关、写入测试消息、接入 DSH 或调用模型。
 
@@ -111,6 +128,8 @@ python3 scripts/console_http.py --data-dir ./data/console --port 8766
 开发时运行 `pnpm --dir dashboard dev:standalone`，并给服务增加 `--allow-origin http://127.0.0.1:5176`。在连接页填写 `http://127.0.0.1:8766/api/`。允许来源只接受明确的本机 HTTP origin；默认不开放其他页面来源。退出服务使用 Ctrl+C；重新启动时从环境变量读取令牌，不生成令牌文件。
 
 ## 记忆库
+
+在 AstrBot 绑定主人后，打开未筛选的记忆库，展开「记忆体检」。每次读取列表时会自动检查最多 120 条主人私聊事实，展示最多 12 项疑点。点击「核对来源」查看当前版本，结合原话和日期判断是偏好变化还是记错。证据不足时仅提示，不提供跳转。检查不会改写、合并或遗忘任何记忆。旧宿主、独立网关或检查不可用时仍可浏览列表。
 
 - 使用类别、状态、scope、关键词和来源会话筛选记录；详情可查看当前 Artifact、版本、版本级证据、来源和账本。
 - 编辑 payload、scope 或 state 时填写修改原因并确认。服务端会按 family 校验并检查 expectedRevision；遇到版本冲突时，先保留需要的内容，再重新加载最新版本进行核对。

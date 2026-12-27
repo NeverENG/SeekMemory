@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from ...app.management_limits import request_body_limit
 from ...services.trace_query import query_traces
 from ...services.private_status import PrivateStatus
+from ...services.self_management import memory_code
 from .time import UTC8
 
 if TYPE_CHECKING:
@@ -73,6 +74,38 @@ class WebRoutes:
             return summary
         except Exception:
             return None
+
+    def _records(self) -> dict:
+        """Keep the catalog usable if the optional owner-only review is unavailable."""
+        services = self.plugin.services
+        records = services.management_service.catalog()
+        result = {"records": records}
+        session = getattr(self.plugin, "owner_umo", "")
+        if not session:
+            return result
+        try:
+            if session != services.recall_service.owner_umo():
+                return result
+            report = services.management_service.memory_quality(services.access_service)
+            if report is None:
+                return result
+            codes = {code for row in report["issues"] if row["kind"] != "evidence" for code in row["codes"]}
+            matches = {}
+            speaker = session.rsplit(":", 1)[-1]
+            for record in (records if codes else ()):
+                if (record["state"] != "active" or record["scope"] != "private"
+                        or record["category"] != "fact" or record["session"] != session):
+                    continue
+                revision = record["versions"][0]["revision"]
+                code = memory_code(session, speaker, record["id"], revision)
+                if code in codes:
+                    matches[code] = None if code in matches else {
+                        "id": record["id"], "revision": revision, "code": code,
+                    }
+            result["quality"] = {**report, "targets": [item for item in matches.values() if item]}
+        except Exception:
+            pass
+        return result
 
     def _platform_checks(self) -> dict:
         """Expose only short-lived check results for the authenticated status page."""
@@ -307,7 +340,7 @@ class WebRoutes:
             if action == "pack":
                 return json_response(service.pack_detail(request.query.get("reference", "")))
             if action == "records":
-                return json_response({"records": service.catalog()})
+                return json_response(self._records())
             if action == "detail":
                 return json_response(service.detail(request.query.get("id", "")))
             if len(await request.body()) > request_body_limit(action):

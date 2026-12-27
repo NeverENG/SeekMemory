@@ -32,7 +32,11 @@ export function useControl(
       const version = ++requestVersion.current
       const pending = Promise.allSettled([
         section === "memory"
-          ? Promise.resolve().then(() => client.records())
+          ? Promise.resolve().then(async () =>
+              client.library
+                ? client.library()
+                : { records: await client.records() }
+            )
           : null,
         Promise.resolve().then(() => client.status()),
       ])
@@ -48,7 +52,7 @@ export function useControl(
                   : "记忆读取失败",
             })
           else if (records.value)
-            setSource({ status: "ready", records: records.value })
+            setSource({ status: "ready", ...records.value })
           if (runtime.status === "fulfilled") setStatus(runtime.value)
           else setStatus(null)
           const messages = new Set<string>()

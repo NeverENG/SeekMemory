@@ -89,3 +89,17 @@ Background compensation also delegates the context-inclusion writer, so pending 
 MaintenanceService retains its maintenance writer for exact prepared commits and latest-head cache repairs. Background compensation delegates it even with extraction/speaking disabled and before database shutdown. Pending repairs block derivation of further maintenance plans from a stale view.
 
 Committed-ID cache repair is shared through `app.CacheRepairs`; the composition root injects the same instance into checkpoint, extraction, context and maintenance writers. Business plans remain with each use case, and per-owner counts keep unrelated repairs out of checkpoint pending totals.
+
+### Owner memory quality review
+
+`ManagementService.memory_quality(access)` runs on demand when loading the memory catalog or receiving “记忆体检” or `/sm_quality` in the configured owner's private chat. An absent or invalid owner route or missing memory or recall permission makes the report unavailable. Review never calls a model or writes facts, versions, cache or ledger. The chat command follows ordinary management input capture and delivery.
+
+`services/memory_quality.py` reads at most 120 recent active private fact candidates with current-revision evidence linked to this chat. It checks subject, speaker, validity, evidence and disclosure before counting facts. Derived, mixed-session, foreign, secret, shadow, forgotten and untraceable records are excluded. Only facts eligible for full disclosure enter the report. The service cannot infer ownership without a verifiable current link to this chat.
+
+- Suspected duplicates share text after Unicode NFC normalization, whitespace cleanup and removal of a final Chinese period. Identical wording can describe distinct events, so review sources and dates.
+- Possible conflicts require two facts each supported by a single explicit source. Comparisons cover different values for the same profile field or opposite statements about the same preference. Historical, hypothetical, uncertain, nickname and multi-source revision cases are deferred.
+- Evidence warnings cover differences between lineage and revision links, missing sources or a direct disagreement with a sole explicit source. They supply guidance without actionable codes. A source establishes what was said at the time.
+
+`checked` counts facts that passed screening. `duplicate` and `conflict` count groups, and `evidence` counts facts requiring evidence review. The report returns at most 12 issues with up to four current revision codes each. Chat shows the first three issues. `limited` is true when the candidate window reaches 120 or the displayed report is truncated. This flag does not imply further disclosable results.
+
+In the owner chat, send “查看记忆来源 #编号” or “查看记忆历史 #编号” with the supplied code. A revision change invalidates its previous code. Confirmed duplicates can use the existing “确认遗忘 #编号” flow. Explicit personal corrections remain available. Defer decisions involving dependent memories or changed circumstances. Review never merges, rewrites or reconnects memories automatically.

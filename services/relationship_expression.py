@@ -82,7 +82,17 @@ class RelationshipExpressionService:
             return ""
         if not style:
             return ""
-        return f"【本轮语气】仅在符合既有人格和边界时，{style}。不改变事实、权限或隐私限制。"
+        # An invitation to chat stays open. A sign-off should end the exchange.
+        scene = ""
+        if re.search(r"晚安|明天见|再见|拜拜|回头聊", turn):
+            scene = "简短道别，不追问或另起话题。"
+        elif turn.startswith(("谢谢", "辛苦")):
+            scene = "接住谢意，不追问或要求回报。"
+        elif re.search(r"到家|下班", turn):
+            scene = "关照一句，让对方歇歇，不追问行程。"
+        elif re.fullmatch(rf"{_GREETING}[啊呀哇]?[。！!？?～~]*", turn) or turn.startswith(("我回来", "我又回来")):
+            scene = "自然接一句招呼，省去自我介绍和客服套话。"
+        return f"【本轮语气】仅在符合既有人格和边界时，{style}。{scene}不改变事实、权限或隐私限制。"
 
     def verified_snapshot(self, speaker: str, session: str, now: datetime) -> RelationshipSnapshot | None:
         """Replay a private snapshot only if all its immutable evidence belongs to this session."""

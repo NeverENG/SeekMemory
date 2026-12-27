@@ -125,6 +125,52 @@ class PackageTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Dashboard"):
                 build(self.root, self.output)
 
+    def test_preflight_both_archives_in_an_isolated_installation(self):
+        self._prepare_gateway()
+        entries = [f"assets/{p.name} {hashlib.sha256(p.read_bytes()).hexdigest()}"
+                   for p in sorted((self.view / "assets").iterdir())]
+        encoded = base64.b64encode("\n".join(entries).encode()).decode()
+        index = self.view / "index.html"
+        index.write_text(f'<body data-seekmemory-assets="v1:{encoded}">' + index.read_text())
+        plugin = package_plugin(self.root, self.output)
+        gateway = package_gateway(self.root, self.output)
+        installed = self.output / "SeekMemory-Gateway"
+        old = self.output / "private-directory"
+        with ZipFile(gateway) as archive:
+            archive.extractall(self.output)
+        with ZipFile(plugin) as archive:
+            archive.extractall(old)
+        script = installed / "scripts/check_upgrade.py"
+        sentinel = old / "memory.db"
+        sentinel.write_bytes(b"private-value")
+
+        def check(code, label, *args):
+            result = subprocess.run([sys.executable, "-IBS", "-X", "utf8", str(script), *args],
+                                    cwd=self.output, text=True, encoding="utf-8", capture_output=True, timeout=10)
+            self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+            self.assertIn(label, result.stdout)
+            self.assertNotIn("private-", result.stdout + result.stderr)
+            self.assertFalse(result.stderr)
+            self.assertEqual(sentinel.read_bytes(), b"private-value")
+
+        check(0, "所选预检通过", gateway, "--installed", installed)
+        check(0, "所选预检通过", plugin, "--installed", old, "--astrbot-version", "4.30.5")
+        check(1, "目标类型不一致", plugin, "--installed", installed)
+        check(1, "版本过低", plugin, "--astrbot-version", "4.24.0")
+        check(3, "缺少管理页接口", plugin, "--astrbot-version", "4.24.1")
+        config = old / "_conf_schema.json"
+        config.write_text('{"private-old":{"type":"int"}}')
+        check(3, "配置定义移除", plugin, "--installed", old)
+        (installed / "store/schema.sql").write_text("private-legacy")
+        check(3, "建表文件变化", gateway, "--installed", installed)
+        metadata = old / "metadata.yaml"
+        metadata.write_text(metadata.read_text(encoding="utf-8") + "version: 1.0.0\n", encoding="utf-8")
+        check(1, "元数据", plugin, "--installed", old)
+        plugin.write_bytes(b"broken")
+        check(1, "SHA256 不匹配", plugin)
+        gateway.with_suffix(".zip.sha256").unlink()
+        check(1, "缺少 seekmemory-gateway.zip.sha256", gateway)
+
     def test_gateway_version_and_optional_tag(self):
         self._prepare_gateway()
         (self.root / "metadata.yaml").write_text('version: "1.2.3-rc.1"\n', encoding="utf-8")

@@ -67,3 +67,19 @@ python -m benchmarks.followup_quality > followup-after.json
 Run `--blind` separately for 12 continuations and eight abstentions frozen before prompt changes. All four suites together make 136 requests for 68 cases per version. The original 48 cases keep their scoring. Treat the known moving-day miss as a regression check. Exclude the new set from prompt selection and treat it as regression data after the first comparison.
 
 The offline `followup_quality` suite expects one delivery in each of 14 cases and silence in ten. It runs the plugin on temporary storage and counts simulated sends one second before the deadline, at the deadline and 3,601 seconds later. Checks include recipient, question marks, topic or appointment masking, wording and zero model calls across Chinese durations, postponements, opt-outs and restarts. Compare `passed` with `total`. Platform delivery and subjective quality remain unmeasured.
+
+## 陪伴场景 / Companion scenarios
+
+```sh
+python -m benchmarks.companion_quality --dry-run
+python -m benchmarks.companion_quality --repo "$BASE" > companion-before.json
+python -m benchmarks.companion_quality > companion-after.json
+```
+
+独立 32 例包括 8 次短感受后的回访、7 次带有感受的计划、5 次关系语气收尾和 12 次应克制或优先处理任务的对话。另行报告，原 68 例与评分保持不变。沿用前文的本地模型设置，每版增加 64 次请求。关系案例预置已核验的合成事件，调用真实投影和表达服务，无法验证事件提取或核验准确率。
+
+程序检查末轮提示的续聊、语气、克制要求、主题及原文排除。模型检查独立于程序分，在应留出空间的 20 例中要求简短回应含对应的倾听、分享、计划或收尾措辞，排除问号和常见追问词。其他样本检查禁提主题或精确算术答案。常见的预设结果、过度亲昵、提示或证据泄漏会使样本失败。正则只能近似识别，既可能漏掉自然的同义表达，也可能放过生硬说法。未测真人偏好、线上平台投递或自动关系核验。
+
+The separate 32 cases cover eight returns after short feelings, seven plans with feelings, five social closings and twelve restraint or task cases. They add 64 local requests per version. The original 68 cases and scoring remain unchanged. Synthetic preverified relationship events exercise the real projection and expression paths, without testing event extraction or verifier accuracy.
+
+Program checks cover the final cue, tone, instruction to avoid probing, topic and exclusions. The independent model score checks listening, sharing, plan invitations or social closings without question cues in 20 cases. Other cases exclude an earlier topic or require an exact arithmetic answer. Common presumptions, forced intimacy and signs of prompt or evidence leakage fail the case. Lexical checks can miss good paraphrases or accept awkward replies. They do not measure human preference, live delivery or verifier accuracy.

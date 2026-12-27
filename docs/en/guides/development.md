@@ -59,6 +59,8 @@ A separate human reference comparison exports six private and six group scenes w
 
 ## Offline scripts and artifacts
 
+Run `python -m benchmarks.delivery` for fixed loopback HTTP diagnostics and offline ZIP checks. Add `--repo /path/to/old/checkout` to compare an earlier build. A missing preflight command is reported separately. Scores measure expected advice and exit codes, not real installation success rates.
+
 `scripts/snapshot_db.py` creates a consistent backup including WAL, closes connections before atomic publication and preserves the old backup on failure; the source cannot be the destination. Persona bootstrap, pending migration and relationship rollback scripts close their own stores. The runtime-service creator closes its listener even if endpoint metadata cannot be saved.
 
 Ordinary memory, scale and ablation reports use new ignored run directories without replacing history. Release packaging produces a local artifact and does not authorize release or deployment.

@@ -17,7 +17,7 @@ else:
     from package_plugin import package_plugin
 
 LAUNCHER = {
-    "start-gateway.command", "scripts/launch-python.sh", "scripts/console_http.py",
+    "scripts/check_upgrade.py", "start-gateway.command", "scripts/launch-python.sh", "scripts/console_http.py",
     "scripts/start_gateway.py", "scripts/gateway_manager.py", "scripts/gateway_dashboard.py",
     "scripts/gateway-quickstart.md", "scripts/dashboard_assets.py", "scripts/gateway_doctor.py",
 }

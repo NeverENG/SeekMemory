@@ -205,13 +205,18 @@ class LoopbackServerContractTest(unittest.TestCase):
         return ""
 
     def test_healthz_reports_effective_config_and_version(self) -> None:
-        with self._running_server({"runtime_gate_enabled": True}) as (base, _file):
-            code, health = _request(base, "/healthz", authorized=False)
-            self.assertEqual(code, 200)
-            self.assertIs(health["runtime_gate_enabled"], True)
-            self.assertEqual(health["app_version"], self._metadata_version())
-            self.assertTrue(health["ready"])
-            self.assertEqual(health["host_contract"], 1)
+        for config, enabled in ((None, False), ({"runtime_gate_enabled": True}, True)):
+            with self.subTest(enabled=enabled), self._running_server(config) as (base, _file):
+                code, health = _request(base, "/healthz", authorized=False)
+                self.assertEqual(code, 200)
+                self.assertIs(health["runtime_gate_enabled"], enabled)
+                self.assertEqual(health["app_version"], self._metadata_version())
+                self.assertEqual(health["version"], health["app_version"])
+                self.assertGreater(health["pid"], 0)
+                self.assertGreater(health["started_at"], 0)
+                self.assertIs(health["ready"], True)
+                self.assertEqual(health["host_contract"], 1)
+                self.assertEqual(health["runtime_contract"], 1)
 
     def test_unknown_runtime_field_is_ignored_and_counted(self) -> None:
         with self._running_server() as (base, _file):

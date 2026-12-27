@@ -256,6 +256,7 @@ export interface ManagementClient {
   console?: import("../shell/model.ts").ConsoleClient
   traces(query?: TraceQuery): Promise<TraceSnapshot>
   records(): Promise<readonly MemoryRecord[]>
+  library?(): Promise<import("../memory/model.ts").MemoryLibrary>
   status(): Promise<RuntimeStatus>
   bindOwner?: (code: string) => Promise<ApiResponse<"bindOwner">>
   detail(id: string): Promise<ArtifactDetail>

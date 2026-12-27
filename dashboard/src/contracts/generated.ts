@@ -397,7 +397,43 @@ export interface components {
             ];
             relatedIds: string[];
         };
+        MemoryQuality: {
+            checked: number;
+            limited: boolean;
+            duplicate: number;
+            conflict: number;
+            evidence: number;
+            issues: {
+                /** @enum {string} */
+                kind: "duplicate" | "conflict" | "evidence";
+                reason: string;
+                advice: string;
+                codes: [
+                ] | [
+                    string
+                ] | [
+                    string,
+                    string
+                ] | [
+                    string,
+                    string,
+                    string
+                ] | [
+                    string,
+                    string,
+                    string,
+                    string
+                ];
+            }[];
+            targets: {
+                code: string;
+                id: string;
+                revision: number;
+            }[];
+        };
         RecordsResponse: {
+            /** @description 可选的主人私聊事实体检，关联仅限本次列表中唯一匹配的有效版本。 */
+            quality?: components["schemas"]["MemoryQuality"];
             records: components["schemas"]["MemoryRecord"][];
         };
         ArtifactHeader: {

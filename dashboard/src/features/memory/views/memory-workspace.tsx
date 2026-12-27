@@ -2,6 +2,7 @@ import { useRef, useState } from "react"
 import { Badge, DetailDrawer, Skeleton } from "@/ui"
 import type { MemorySource } from "../model"
 import { useMemoryLibrary } from "../use-memory-library"
+import { QualityReview } from "./quality-review"
 import { MemoryDetail } from "./memory-detail"
 import { MemoryList, type MemoryListFilters } from "./memory-list"
 
@@ -64,6 +65,17 @@ export function MemoryWorkspace({
             刷新时未找到这条记忆。详情已关闭，请重新选择。
           </p>
         )}
+        {source.status === "ready" &&
+          source.quality &&
+          onInspect &&
+          !filters?.selections.length &&
+          !vm.hasFilters && (
+            <QualityReview
+              report={source.quality}
+              records={source.records}
+              onInspect={onInspect}
+            />
+          )}
         <MemoryList
           vm={vm}
           onSelect={onSelect}
