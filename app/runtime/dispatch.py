@@ -196,6 +196,7 @@ class Dispatch:
         base_seconds: float = 2.0,
         guard: RunHandle | None = None,
         before_send: Callable[[], Awaitable[None]] | None = None,
+        exclusive: bool = True,
         send_enabled: Callable[[], bool] | None = None,
     ) -> RunResult:
         """Claim, generate and send; retain a receipt before fallible write-back. Model/send failures retain bounded retries and cancellation propagation.
@@ -279,6 +280,11 @@ class Dispatch:
                 reply, f"deferred:{run_id}", before_send,
             )
             if blocked is not None:
+                if blocked.error == "disabled" and exclusive:
+                    try:
+                        self.states.apply(session_id, transitions.release_disabled_attempt, claimed)
+                    except Exception:
+                        return RunResult(run_id, session_id, False, error="state_unavailable")
                 return blocked
         except (Exception, asyncio.CancelledError) as exc:
             superseded = self._supersession_result(

@@ -93,6 +93,69 @@ class WorkerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((result.delivered, result.error), (False, "disabled"))
         self.assertEqual(self.store.get("s1").next_retry_at, 0)
 
+    async def test_interruption_disabled_on_only_attempt_can_resume(self) -> None:
+        self.worker.max_attempts = lambda: 1
+        first = await self.first_dispatch()
+        self.enabled = False
+        self.release.set()
+        self.assertEqual((await first).error, "disabled")
+        self.enabled = True
+        result = await self.worker.dispatch("s1", 100)
+        self.assertTrue(result.delivered, result.error)
+        self.assertEqual(self.sessions, ["s1", "s1"])
+
+    async def test_interruption_disabled_preserves_previous_failure_budget(self) -> None:
+        self.use_guarded_foreground()
+        state = self.store.get("s1")
+        state.dispatch_attempts = 2
+        state.last_dispatched_source_id = "u1"
+        state.next_retry_at = 100
+        first = await self.first_dispatch()
+        self.enabled = False
+        self.release.set()
+        self.assertEqual((await first).error, "disabled")
+        state = self.store.get("s1")
+        self.assertEqual((state.dispatch_attempts, state.next_retry_at), (2, 100))
+        self.enabled = True
+        self.assertTrue((await self.worker.dispatch("s1", 100)).delivered)
+
+    async def test_interruption_disabled_newer_claim_does_not_revive_old_send(self) -> None:
+        async def complete(*args):
+            if not self.started.is_set():
+                self.started.set()
+                await self.release.wait()
+            return "reply"
+
+        self.runtime.model_gateway.complete = complete
+        old = asyncio.create_task(self.runtime.dispatch_deferred(self.context("s1", 100)))
+        await asyncio.wait_for(self.started.wait(), 1)
+        newer = await self.runtime.dispatch_deferred(self.context("s1", 100), send_enabled=lambda: False)
+        self.assertEqual(newer.error, "disabled")
+        self.release.set()
+        self.assertEqual((await asyncio.wait_for(old, 1)).error, "superseded")
+        self.assertEqual(self.store.get("s1").last_spoke_at, 0)
+
+    async def test_interruption_disabled_does_not_restore_replaced_work(self) -> None:
+        first = await self.first_dispatch()
+        self.runtime.clear_wait("s1")
+        self.enabled = False
+        self.release.set()
+        self.assertEqual((await first).error, "disabled")
+        self.assertEqual(self.store.get("s1").wait_until, 0)
+
+    async def test_interruption_disabled_release_write_failure_stays_unsent(self) -> None:
+        first = await self.first_dispatch()
+        self.enabled = False
+
+        def unavailable(state):
+            raise OSError("offline")
+
+        self.store.put = unavailable
+        self.release.set()
+        self.assertEqual((await first).error, "state_unavailable")
+        state = self.store.get("s1")
+        self.assertEqual((state.dispatch_attempts, state.wait_until, state.last_spoke_at), (1, 100, 0))
+
     async def test_interruption_gate_read_failure_prevents_delivery(self) -> None:
         def enabled():
             if self.release.is_set():

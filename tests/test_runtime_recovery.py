@@ -73,6 +73,25 @@ class RecoveryTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(asyncio.CancelledError):
             await task
 
+    async def test_disabled_last_attempt_remains_due_across_restart(self) -> None:
+        enabled = True
+
+        async def complete(*args):
+            nonlocal enabled
+            enabled = False
+            return "not sent"
+
+        self.runtime.model_gateway.complete = complete
+        result = await self.runtime.dispatch_deferred(
+            self.context, max_attempts=1, send_enabled=lambda: enabled,
+        )
+        self.assertEqual(result.error, "disabled")
+        self.restart()
+        self.assertTrue(Scheduler(self.store).due(["s1"], self.now))
+        result = await self.runtime.dispatch_deferred(self.context, max_attempts=1)
+        self.assertTrue(result.delivered, result.error)
+        self.assertEqual(self.store.get("s1").unread_count, 0)
+
     async def test_cancelled_generation_recovers_after_close_and_reopen(self) -> None:
         await self.cancel_dispatch("model")
         self.restart()
