@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import datetime
+from collections import Counter
 from dataclasses import dataclass, replace
 from typing import Awaitable, Callable
 
@@ -96,6 +97,7 @@ class AgentRuntime:
         self.source_reader = source_reader
         self.context_recorder = context_recorder
         self._writebacks = DeliveryWritebacks()
+        self._active_deferred: Counter[str] = Counter()
         self.foreground = ForegroundScheduler(scheduling_policy)
         if run_control_enabled and recorder is None:
             raise ValueError("run control requires a recorder for Source identity")
@@ -324,8 +326,20 @@ class AgentRuntime:
         if pending is not None:
             return pending
         if self._run_admission is None:
-            return await self._dispatcher().dispatch_deferred(context, now=now, max_attempts=max_attempts,
-                                                               base_seconds=base_seconds, send_enabled=send_enabled)
+            # Unguarded callers may overlap. Reusing an older live attempt number
+            # would let that stale reply pass the send check.
+            # 无准入时可能并发，不能复用仍在执行的旧尝试编号。
+            lane = context.session_id
+            self._active_deferred[lane] += 1
+            try:
+                return await self._dispatcher().dispatch_deferred(
+                    context, now=now, max_attempts=max_attempts, base_seconds=base_seconds,
+                    send_enabled=send_enabled, exclusive=self._active_deferred[lane] == 1,
+                )
+            finally:
+                self._active_deferred[lane] -= 1
+                if not self._active_deferred[lane]:
+                    del self._active_deferred[lane]
         moment = self.clock() if now is None else float(now)
         handle = self.begin_run(context.session_id, RunTrigger(RunKind.DEFERRED, None, moment))
         if handle is None:

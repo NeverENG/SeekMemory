@@ -109,6 +109,14 @@ def claim_dispatch(state: SessionState, source_id: str, moment: float) -> Sessio
     return state
 
 
+def release_disabled_attempt(state: SessionState, claimed: SessionState) -> SessionState:
+    """Return one unused attempt only for unchanged work / 仅归还未变化任务的一次未发送机会。"""
+    if (pending_changed(state, claimed) or state.last_unread_seq != claimed.last_unread_seq
+            or state.read_through_seq != claimed.read_through_seq or state.dispatch_attempts <= 0):
+        return state
+    return replace(state, dispatch_attempts=state.dispatch_attempts - 1)
+
+
 def schedule_retry(state: SessionState, now: float, attempts: int,
                    max_attempts: int = 3, base_seconds: float = 2.0,
                    cap_seconds: float = 60.0, claimed: SessionState | None = None) -> SessionState:
