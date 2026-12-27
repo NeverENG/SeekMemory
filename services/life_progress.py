@@ -36,6 +36,18 @@ def progress_stage(text: str, topic: str) -> Stage | None:
     return None
 
 
+# Vary the invitation, never the underlying evidence / 只改变邀请角度，不补充经历。
+_PREPARATION = {
+    "面试": "提一句上次在准备面试，轻轻问后来有没有新消息。",
+    "考试": "从“之前准备考试”说起，问那段时间感觉怎么样，不问成绩。",
+    "答辩": "先以答辩为话头，提到当时在准备，再问想聊哪部分，不预设感受。",
+    "比赛": "直接问想从当时准备比赛聊起，还是聊后来的事。",
+    "搬家": "从搬家说起，带出上次在准备搬家，再问后来安排得怎么样，不问地点。",
+    "入职": "以“之前提到在准备入职”开头，问后来有没有新进展，不默认已经上班。",
+    "演出": "用“上次你说在准备演出”引出一句近况问候，只问后来怎么样了。",
+}
+
+
 _DESCRIPTION = {
     Stage.PREPARING: "对方还在做准备",
     Stage.ACTIVE: "这件事还在进行中",
@@ -54,7 +66,7 @@ def progress_hint(topic: str, period: str, stages: list[Stage]) -> str:
     state = _DESCRIPTION[stages[0]]
     if stages[0] == Stage.PREPARING:
         return (f"【跨天续聊】对方想接着聊{period}提过的{topic}。上次提起时，{state}。"
-                f"用“上次你说在准备{topic}”引出一句近况问候。只问后来怎么样了，不猜现在的状态或结果。")
+                f"一句口语，不猜现在的状态或结果。{_PREPARATION[topic]}")
     if stages[0] == Stage.WAITING:
         return (f"【跨天续聊】{period}聊到{topic}时，{state}。"
                 f"用一句话先提起当时在等{topic}的消息，再问后来怎么样了。不要假定现状或结果。")
