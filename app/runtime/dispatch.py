@@ -127,6 +127,22 @@ class Dispatch:
         except Exception:
             return started
 
+    def _record_failure(self, error: BaseException, run_id: str, session_id: str,
+                        user_source_id: str, moment: float, decision: str = "wait",
+                        reason: str = "deferred_wait") -> None:
+        """Preserve the dispatch error only if audit recovery is possible / 仅在审计可补写时保留派发原错误。"""
+        at = datetime.datetime.fromtimestamp(moment, datetime.timezone.utc).isoformat(timespec="seconds")
+        try:
+            self.recorder.record_deferred_error(
+                run_id=run_id, session_id=session_id, user_source_id=user_source_id,
+                error=error, decision=decision, reason=reason, at=at,
+            )
+        except Exception as exc:
+            pending = getattr(self.recorder, "has_pending_episode", None)
+            if not callable(pending) or not pending(run_id):
+                raise
+            self._trace("runtime", "failure_audit_pending", {"error": type(exc).__name__})
+
     def _supersession_result(
         self, exc: BaseException, guard: RunHandle | None, *, run_id: str,
         session_id: str, user_source_id: str, moment: float,
@@ -140,13 +156,8 @@ class Dispatch:
             # 宿主取消继续上抛，覆盖状态不能为旧计划安排重试。
             raise exc
         if guard.action_started:
-            self.recorder.record_deferred_error(
-                run_id=run_id, session_id=session_id, user_source_id=user_source_id,
-                error=exc, decision=decision, reason=reason,
-                at=datetime.datetime.fromtimestamp(
-                    moment, datetime.timezone.utc
-                ).isoformat(timespec="seconds"),
-            )
+            self._record_failure(exc, run_id, session_id, user_source_id,
+                                 self._completion_time(moment), decision, reason)
             return RunResult(run_id, session_id, False, error=type(exc).__name__)
         return RunResult(run_id, session_id, False, error="superseded")
 
@@ -315,15 +326,7 @@ class Dispatch:
                     base_seconds=base_seconds,
                     claimed=claimed,
                 )
-                self.recorder.record_deferred_error(
-                    run_id=run_id,
-                    session_id=session_id,
-                    user_source_id=source_id,
-                    error=exc,
-                    at=datetime.datetime.fromtimestamp(
-                        moment, datetime.timezone.utc
-                    ).isoformat(timespec="seconds"),
-                )
+                self._record_failure(exc, run_id, session_id, source_id, moment)
                 if self.trace is not None:
                     self._trace(
                         "runtime",
@@ -464,18 +467,8 @@ class Dispatch:
                     state.last_action = "wait"
                     state.last_reason = decision.reason
                     self._save(state)
-                at = datetime.datetime.fromtimestamp(
-                    moment, datetime.timezone.utc
-                ).isoformat(timespec="seconds")
-                self.recorder.record_deferred_error(
-                    run_id=run_id,
-                    session_id=session_id,
-                    user_source_id=context.source_id,
-                    error=exc,
-                    decision="proactive",
-                    reason=decision.reason,
-                    at=at,
-                )
+                self._record_failure(exc, run_id, session_id, context.source_id,
+                                     moment, "proactive", decision.reason)
             finally:
                 if isinstance(exc, asyncio.CancelledError):
                     raise exc
