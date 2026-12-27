@@ -287,7 +287,7 @@ python scripts/try_memory.py --interactive
 
 从 [GitHub Releases](https://github.com/NeverENG/SeekMemory/releases) 选择版本。AstrBot 用户下载 `astrbot_plugin_seekmemory.zip`，个人 DSH 用户选择附有 `seekmemory-gateway.zip` 和同名 `.zip.sha256` 的版本。独立网关可从干净的 Git 检出[本地构建并校验](docs/zh/guides/webui.md#本地构建独立网关包)，也可向可信构建方取得 ZIP 和配套校验文件。使用源码时直接在仓库根目录启动。使用预构建包时，先按指南校验再解压，进入 `SeekMemory-Gateway` 目录，无需安装 Git 或 pnpm。参见[网关启动与恢复说明](scripts/gateway-quickstart.md)。
 
-macOS 双击 `start-gateway.command` 并按回车，或在解压目录或仓库根目录运行对应系统的命令。首次接入个人 DSH 前，先打开一次宿主创建配置，然后退出宿主。
+先打开管理页检查本地网关。macOS 双击 `start-gateway.command` 后选 7，或在 macOS 和 Linux 上运行 `/bin/sh start-gateway.command --panel`。保留终端，另开窗口运行 `/bin/sh start-gateway.command --doctor --strict` 验收。首次接入个人 DSH 前，先打开一次宿主创建配置，然后退出宿主。
 
 Windows 用户可双击新版程序包的 `start-gateway.cmd`，默认打开管理界面，不修改 DSH 接入。若要自动接入 DSH，再显式使用下方的 `--launch`。
 
@@ -306,7 +306,7 @@ python scripts/start_gateway.py --launch
 
 ### 安装 AstrBot 插件
 
-优先使用 [最新 Release](https://github.com/NeverENG/SeekMemory/releases/latest) 中的 `astrbot_plugin_seekmemory.zip`，在 AstrBot 里通过 ZIP 安装。
+在 [版本列表](https://github.com/NeverENG/SeekMemory/releases) 选择版本，下载 `astrbot_plugin_seekmemory.zip`，通过 AstrBot 的 ZIP 安装入口导入。日常使用可选标注 Latest 的稳定版。要体验下方的主人绑定和收发验收，请确认该版本说明包含这些功能，预发布版标有 Pre-release。插件独立使用时无需启动 Gateway。
 
 源码安装：
 
