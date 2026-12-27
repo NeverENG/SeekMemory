@@ -39,6 +39,10 @@ def goal_step(line: str, topic: str) -> GoalStep | None:
         return GoalStep.INTENT
     if re.fullmatch(rf"我(?:今天|这周|最近)?(?:刚刚|刚)?开始{topic}{_END}", line):
         return GoalStep.STARTED
+    # An emphatic start needs an explicit completed change, not a future plan.
+    # “正式开始”也可用于预告，须有本人已经开始的明确语气。
+    if re.fullmatch(rf"我(?:今天|这周|最近)?(?:终于|总算|正式)开始{topic}(?:了|啦)[。！!]*", line):
+        return GoalStep.STARTED
     # Require an explicit temporary qualifier. Bare “放下” can mean giving up.
     # 单说“放下”也可能是放弃，只接纳明确的临时停顿。
     if re.fullmatch(
@@ -89,9 +93,12 @@ def goal_hint(topic: str, period: str, newest_first: list[GoalStep]) -> str:
         return (f"【跨天续聊】对方想聊{period}的{topic}，当时重新开始了。"
                 f"用一个简短的问句，问对方那时重新开始{topic}的感受。"
                 "不追问原因，不假定现状、感受、成果或持续时长。")
+    if step == GoalStep.STARTED:
+        return (f"【跨天续聊】对方想接着聊{period}的{topic}，当时刚开始{topic}。"
+                "从这件事刚起步时的体验聊起。用自然的口语简短问一次，给对方留出讲述的空间。"
+                "沿用对方的活动名称，不推断是初学者，不补充细节或成果，不推测目前状态。")
     example = {
         GoalStep.INTENT: f"上次你说想开始{topic}，后来有机会试试吗？",
-        GoalStep.STARTED: f"上次你刚开始{topic}，后来感觉怎么样？",
         GoalStep.KEEPING: f"上次你说还在坚持{topic}，后来怎么样了？",
     }[step]
     return (f"【跨天续聊】对方想接着聊{period}的{topic}，{step.value}{topic}。"

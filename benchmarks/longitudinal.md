@@ -51,3 +51,7 @@ The final goal reply must recall the reported effort. The two goal fixtures spec
 单独运行 `python -m benchmarks.life_goals --breaks`，可用 `--repo` 选择待测版本。128 个补充场景覆盖 8 种目标，其中 48 个需要承接，80 个应当克制。原有目标测试集保持独立。测试只核对私聊提示，不生成模型回复。
 
 Run `python -m benchmarks.life_goals --breaks` with an optional `--repo` to check 128 additional pause and restart cases across eight goals. The separate suite expects 48 cues and 80 abstentions. It checks private prompt injection without generating model responses.
+
+运行 `python -m benchmarks.life_goals --milestones`，可用 `--repo` 对比版本。8 种目标共 128 个场景，48 个应承接，80 个应克制。覆盖跨月重启、60 条插话、将来计划、转述、重复开始和撤回。这里只评估提示，不评判模型回答。
+
+Run `python -m benchmarks.life_goals --milestones` with an optional `--repo` to compare revisions. The 128 cases cover eight goals with 48 expected cues and 80 abstentions, including restart across a month, 60 intervening turns, future plans, reported speech, competing starts and withdrawal. This suite evaluates prompts only.

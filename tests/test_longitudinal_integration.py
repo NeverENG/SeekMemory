@@ -81,3 +81,15 @@ class LongitudinalTest(unittest.TestCase):
         self.assertEqual(len({row["id"] for row in result["rows"]}), 160)
         self.assertEqual(sum(row["expected"] for row in result["rows"]), 64)
         self.assertFalse([r["id"] for r in result["rows"] if r["emitted"] != r["expected"]])
+
+    def test_goal_milestones_distinguish_reports_from_plans(self):
+        run = subprocess.run([sys.executable, "-m", "benchmarks.life_goals", "--milestones"],
+                             cwd=Path(__file__).resolve().parents[1], capture_output=True,
+                             check=True, timeout=90)
+        result = json.loads(run.stdout)
+        self.assertEqual(result["corpus_sha256"],
+                         "de0f26d6f7b7106fe3e8cff8def287a14f3fbe1dbdb1861a3d44df72e5616791")
+        self.assertEqual((result["passed"], result["total"]), (128, 128))
+        self.assertEqual(len({row["id"] for row in result["rows"]}), 128)
+        self.assertEqual(sum(row["expected"] for row in result["rows"]), 48)
+        self.assertFalse([r["id"] for r in result["rows"] if r["emitted"] != r["expected"]])
