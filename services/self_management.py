@@ -8,16 +8,19 @@ from typing import Protocol, runtime_checkable
 import hashlib
 import re
 
+from .governance_commands import ReviewedAction, reviewed_action
 from .private_commands import command_name
 from .ports import ArtifactCache, ArtifactStore, SourceStore
 
 try:
+    from ..core.domain.memory.source import Source
     from ..core.domain.memory.artifact import Artifact, revise
     from ..core.domain.memory.disclosure import DEFAULT_PRIVACY_POLICY, PrivacyPolicy, RecallScene
     from ..recall.disclosure import disclose
     from ..recall.profile import profile_subjects
     from ..recall.temporal import valid_at
 except ImportError:
+    from core.domain.memory.source import Source
     from core.domain.memory.artifact import Artifact, revise
     from core.domain.memory.disclosure import DEFAULT_PRIVACY_POLICY, PrivacyPolicy, RecallScene
     from recall.disclosure import disclose
@@ -38,6 +41,18 @@ class PrivateFactReader(Protocol):
     def recent_operations(self, node_id: str) -> list[dict]: ...
     def private_facts(self, session: str, subjects: frozenset[str], state: str) -> list[Artifact]: ...
     def active_dependents(self, node_id: str, limit: int) -> list[str]: ...
+
+
+@runtime_checkable
+class PrivateGovernanceStore(PrivateFactReader, Protocol):
+    """Optional atomic owner reviews. Legacy self-service readers retain their existing contract."""
+
+    def current_evidence_ids(self, node_id: str, limit: int) -> list[str]: ...
+    def tree_snapshot(self, child_id: str) -> tuple: ...
+    def tree_children(self, node_id: str, limit: int) -> list[str]: ...
+    def verified_private_forget(self, art: Artifact, *, restored_revision: int | None = None) -> bool: ...
+    def commit_reviewed_forget(self, observed: tuple[Artifact, ...], updates: tuple[Artifact, ...],
+                               evidence: dict[str, Source]) -> None: ...
 
 
 def recognizes(text: str) -> bool:
@@ -77,22 +92,25 @@ class PrivateMemories:
     owner: str
     policy: PrivacyPolicy | None = None
 
-    def _evidence(self, art: Artifact, session: str, speaker: str) -> list:
+    def evidence(self, art: Artifact, session: str, speaker: str) -> list:
         h = art.header
         if (not simple_private_fact(art, profile_subjects(speaker, self.owner))
                 or not 1 <= len(h.lineage.sources) <= 64):
             return []
         evidence = self.sources.sources_by_ids(list(h.lineage.sources))
-        if any(key not in evidence or evidence[key].session_id != session
+        if any(key not in evidence or evidence[key].id != key or evidence[key].session_id != session
                or evidence[key].speaker_id != speaker or evidence[key].role != "user"
                for key in h.lineage.sources):
             return []
         if h.state == "forgotten":
             # An administrative or automatic retirement must never become user-restorable.
             previous = _DETAIL.fullmatch(evidence[h.lineage.sources[-1]].text.strip())
-            if (not previous or previous[1] != "确认遗忘"
-                    or previous[2].lower() != _code(session, speaker, art, -1)):
-                return []
+            original = _code(session, speaker, art, -1)
+            if not (previous and previous[1] == "确认遗忘" and previous[2].lower() == original):
+                if (self.owner != session or not isinstance(self.artifacts, PrivateGovernanceStore)
+                        or not self.artifacts.verified_private_forget(art)
+                        or not reviewed_action([evidence[key] for key in h.lineage.sources], original)):
+                    return []
             history = self.artifacts.recent_operations(h.id)
             if not history or history[0]["revision"] != h.revision or history[0]["op"] != "forget":
                 return []
@@ -102,6 +120,23 @@ class PrivateMemories:
                  overrides={}, disclosure_info=info,
                  privacy_policy=self.policy if self.policy is not None else DEFAULT_PRIVACY_POLICY)
         return [evidence[key] for key in h.lineage.sources] if info.get(h.id) == "full" else []
+
+    def restored_review(self, art: Artifact, speaker: str, rows: list, *,
+                        cycles_back: int = 0) -> ReviewedAction | None:
+        """Check one consecutive forget/restore pair against its exact versions and approvals."""
+        offset = -2 * cycles_back
+        revision = art.header.revision + offset
+        if not rows or art.header.state != "active" or revision < 3:
+            return None
+        latest = _DETAIL.fullmatch(rows[-1].text.strip())
+        if (not latest or latest[1] != "确认恢复"
+                or latest[2].lower() != _code(self.owner, speaker, art, offset - 1)):
+            return None
+        action = reviewed_action(rows[:-1], _code(self.owner, speaker, art, offset - 2))
+        if (action and isinstance(self.artifacts, PrivateGovernanceStore)
+                and self.artifacts.verified_private_forget(art, restored_revision=revision)):
+            return action
+        return None
 
     def respond(self, text: str, *, session: str, speaker: str, source_id: str) -> str:
         """Require an exact received command before reading or revising anything."""
@@ -124,7 +159,7 @@ class PrivateMemories:
             start = (page - 1) * 5
             lines = []
             for art in candidates:
-                rows = self._evidence(art, session, speaker)
+                rows = self.evidence(art, session, speaker)
                 if not rows:
                     continue
                 label = (f"{_date(rows[-1].at)} 遗忘，原编号 {_code(session, speaker, art, -1)}"
@@ -145,7 +180,7 @@ class PrivateMemories:
         if len(matches) != 1:
             return _UNAVAILABLE
         art = matches[0]
-        rows = self._evidence(art, session, speaker)
+        rows = self.evidence(art, session, speaker)
         if not rows:
             return _UNAVAILABLE
         if detail[1] in ("确认遗忘", "确认恢复"):

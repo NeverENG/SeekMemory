@@ -68,16 +68,19 @@ class ManagementService:
         """Read validated artwork metadata / 读取已验证的插画元数据。"""
         return queries.pack_artwork(self.packs, reference, expected_digest)
 
+    def private_memories(self) -> PrivateMemories:
+        """Resolve current owner and policy on every owner command."""
+        return PrivateMemories(self.artifacts, self.cache, self.sources, self.recall_service.owner_umo(),
+                               self.recall_service.privacy_policy)
+
     def private_message(self, text: str, *, session: str, speaker: str, source_id: str) -> str:
         """Serve an authorized self-service request using the recall privacy policy."""
-        view = PrivateMemories(self.artifacts, self.cache, self.sources, self.recall_service.owner_umo(),
-                               self.recall_service.privacy_policy)
+        view = self.private_memories()
         return view.respond(text, session=session, speaker=speaker, source_id=source_id)
 
     def memory_quality(self, access: AccessService) -> dict | None:
         """Inspect only the configured owner's disclosable private facts. Never write or infer access."""
-        view = PrivateMemories(self.artifacts, self.cache, self.sources, self.recall_service.owner_umo(),
-                               self.recall_service.privacy_policy)
+        view = self.private_memories()
         return review(view, access)
 
     def catalog(self) -> list[dict]:

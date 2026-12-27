@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from ...app.runtime.actions import ActionExecutor
+from ...services.governance_commands import recognizes as governs
+from ...services.memory_governance import PrivateGovernance
 from ...services.private_commands import command_name
 from ...services.memory_quality import summary as quality_summary
 from ...services.private_status import PrivateStatus, recognizes as checks_status
@@ -19,7 +21,7 @@ QUALITY = "记忆体检"
 
 
 def recognizes(text: str) -> bool:
-    return command_name(text) == QUALITY or checks_status(text)
+    return command_name(text) == QUALITY or checks_status(text) or governs(text)
 
 
 @dataclass
@@ -33,13 +35,15 @@ class Activity:
 class ActivityMonitor:
     def __init__(self) -> None:
         self.rows: dict[str, Activity] = {}
+        self.governance = PrivateGovernance()
 
     def receive(self, event, now: float) -> None:
         row = self.rows.setdefault(platform_name(event), Activity())
         row.received += 1
         row.last_seen = now
 
-    def result(self, event, ok: bool) -> None:
+    def result(self, event, ok: bool, source_id: str = "") -> None:
+        self.governance.sent(source_id, ok)
         row = self.rows.setdefault(platform_name(event), Activity())
         row.commands += 1
         row.failed += int(not ok)
@@ -48,6 +52,13 @@ class ActivityMonitor:
         session, speaker = turn.session_id, turn.speaker_id
         db = host.store
         command = command_name(turn.text)
+        if governs(turn.text):
+            if session != host.owner_umo or getattr(event, "role", "") in ("bot", "system"):
+                return "仅主人可在已绑定的私聊中治理记忆。"
+            return self.governance.respond(
+                host.services.management_service.private_memories(), host.services.access_service,
+                turn.text, session=session, speaker=speaker, source_id=source_id, now=now,
+            )
         if command in (PLATFORMS, QUALITY):
             if session != host.owner_umo:
                 return f"仅主人可在已配置的主人私聊中{command}。"
