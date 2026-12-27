@@ -5,6 +5,7 @@ export type ApiResponse<K extends keyof operations> =
   operations[K]["responses"][200]["content"]["application/json"]
 export type ApiRequest<
   K extends
+    | "bindOwner"
     | "update"
     | "diagnose"
     | "task"

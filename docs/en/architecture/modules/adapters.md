@@ -141,3 +141,29 @@ AstrBot's authenticated `GET /manage/status` accepts no query parameters and can
 - `relationship` reuses the private chat verification path. An `available` result includes six descriptive dimensions and a verified observation count. Both are null for `disabled` and `insufficient` results.
 - `usage` counts owner inputs and active days over seven calendar days in UTC+8. At most 200 records are considered. `truncated` indicates whether the cap was reached. Unavailable usage is null.
 - `platforms` contains process-wide totals since startup. Each entry includes a display name, inputs received, management replies attempted, failures and last activity in Unix seconds. Activity does not establish online availability.
+
+## First owner binding in AstrBot
+
+The optional `ownerBindingAvailable` field on `GET /manage/status` is true only when the host supports binding, the engine is ready and no owner is configured. In System → Runtime and tasks, the administrator follows the setup panel. Send “绑定主人” from your own private chat and confirm the eight-digit code within five minutes. Older hosts retain manual setup instructions. The standalone console and gateway do not support binding.
+
+An authenticated AstrBot administrator submits `POST /manage/bindOwner` with a JSON object containing only the string `code`, preserving leading zeros. The endpoint accepts at most 256 bytes and rejects query parameters, user IDs and session identifiers. Binding saves the existing `owner_umo` setting without replacing a configured owner. A successful response contains only `bound` and `reloadRequired`. Reload the plugin when indicated. The form clears the input on submission and errors never echo the code.
+
+Each plugin instance holds up to 64 pending private chats in memory. Duplicate requests within 15 seconds are ignored. A new code replaces the previous one and becomes valid only when sending succeeds. Restarting or completing a binding clears all pending codes. A failed save restores the prior in-memory configuration and permissions. Rolling back the plugin preserves the saved `owner_umo`.
+
+## QQ Official Bot, Telegram and WeChat private chats
+
+Enable the corresponding adapter in AstrBot and send “记忆帮助” or `/sm` in a direct chat with your bot. WeChat accepts the Chinese phrases without a slash. Each slash command also accepts a space, for example `/sm status`. The aliases match whole commands only. Added arguments, quoted phrases and commands addressed to another bot do not trigger management actions.
+
+| Private phrase | Slash command | Purpose |
+| --- | --- | --- |
+| 记忆帮助 | `/sm_help` | Show examples |
+| 绑定主人 | `/sm_bind` | Request a short-lived code for administrator confirmation |
+| 陪伴状态 | `/sm_status` | Show this platform and the companion overview for this chat |
+| 好感度 | `/sm_affinity` | Show relationship status |
+| 使用情况 | `/sm_usage` | Show usage over the last seven days |
+| 我的记忆 | `/sm_list` | List disclosable facts from this chat |
+| 平台状态 | `/sm_platforms` | Show activity since startup to the owner only |
+
+Following [AstrBot's session definition](https://github.com/AstrBotDevs/AstrBot/blob/16734c67a0ce2eab622fe8ec8c12a0f3a460c443/astrbot/core/platform/message_session.py), the plugin distinguishes the configured instance ID from the adapter type. QQ Official (`qq_official`, `qq_official_webhook`), Telegram (`telegram`) and WeChat (`weixin_oc`, `weixin_official_account`) keep their existing sessions. Private routes are checked against the instance, session, sender and available native fields. Conflicts block observation and recall. Switching instances or accounts does not merge identities. Source keeps the original command text. Forget and restore still require explicit confirmation and a revision code.
+
+Management replies prefer the original event, preserving QQ reply references and WeChat passive delivery context. A failed send never retries on a second route. The [WeChat Official Account adapter](https://github.com/AstrBotDevs/AstrBot/blob/16734c67a0ce2eab622fe8ec8c12a0f3a460c443/astrbot/core/platform/sources/weixin_official_account/weixin_offacc_adapter.py) rejects session-based proactive sends, so the plugin skips follow-ups there. Other platforms remain subject to host permissions, delivery windows and quotas.

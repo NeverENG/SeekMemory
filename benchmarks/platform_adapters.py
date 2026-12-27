@@ -1,0 +1,131 @@
+"""Run SDK-shaped events through the selected checkout's real plugin and SQLite."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+from contextlib import AsyncExitStack
+import hashlib
+import inspect
+import json
+from pathlib import Path
+import sys
+from types import SimpleNamespace as Obj
+from unittest.mock import AsyncMock, Mock
+
+from .run import ROOT, production_digest, revision
+
+QQ = "qq_official"
+WEBHOOK = "qq_official_webhook"
+TG = "telegram"
+WX = "weixin_oc"
+ACCOUNT = "weixin_official_account"
+STATUS = "查看陪伴状态"
+CASES = (
+    ("qq_c2c", QQ, STATUS, "QQ 官方机器人"),
+    ("qq_direct", WEBHOOK, STATUS, "QQ 官方机器人"),
+    ("telegram", TG, STATUS, "Telegram"),
+    ("wx_personal", WX, STATUS, "微信"),
+    ("wx_account", ACCOUNT, STATUS, "微信"),
+    ("help", TG, "/sm", "记忆帮助"),
+    ("usage", TG, "/sm usage", "最近 7 天"),
+    ("list", TG, "/sm_list", "查看记忆来源"),
+    ("monitor", WEBHOOK, "/sm platforms", "仅主人"),
+    ("status", QQ, "/sm_status", "好感度"),
+    ("affinity", TG, "/sm_affinity", "证据不足"),
+    ("wx_status", WX, "陪伴状态", "好感度"),
+    ("wx_affinity", WX, "好感度", "证据不足"),
+    ("wx_list", ACCOUNT, "我的记忆", "查看记忆来源"),
+    ("wx_usage", ACCOUNT, "使用情况", "最近 7 天"),
+    ("wx_platforms", WX, "平台状态", "仅主人"),
+    ("other_bot", TG, "/sm@otherbot", ""),
+    ("quoted", WX, "朋友说我的记忆", ""),
+    ("extra", QQ, "/sm status all", ""),
+    ("group", TG, STATUS, ""),
+    ("instance", QQ, STATUS, ""),
+    ("wrong_session", WX, STATUS, ""),
+    ("other_sender", ACCOUNT, STATUS, ""),
+    ("other_type", WEBHOOK, STATUS, ""),
+    ("group_id", QQ, STATUS, ""),
+    ("native_group", TG, STATUS, ""),
+    ("native_sender", TG, STATUS, ""),
+    ("bot_sender", TG, STATUS, ""),
+    ("qq_group", WEBHOOK, STATUS, ""),
+    ("qq_sender", QQ, STATUS, ""),
+    ("wx_sender", WX, STATUS, ""),
+    ("account_sender", ACCOUNT, STATUS, ""),
+    ("replay", QQ, STATUS, "好感度"),
+    ("send_failure", ACCOUNT, STATUS, "好感度"),
+)
+
+
+def sdk_event(fixture, key, name, text, now):
+    """Faithful subset of AstrBot 16734c67, no external transport or SDK required."""
+    peer = "12345" if name == TG else "openid@peer"
+    group = key == "group"
+    event = fixture.Event("101")
+    event.message_str = text
+    event.created_at = now
+    event.get_platform_name = lambda: name
+    event.get_platform_id = lambda: "other" if key == "instance" else "instance"
+    event.get_session_id = lambda: "other" if key == "wrong_session" else peer
+    event.get_group_id = lambda: "room" if group or key == "group_id" else ""
+    event.get_sender_id = lambda: peer
+    event.is_private_chat = lambda: not group
+    event.get_message_type = lambda: Obj(value="GroupMessage" if group or key == "other_type" else "FriendMessage")
+    event.unified_msg_origin = "instance:GroupMessage:room" if group else f"instance:FriendMessage:{peer}"
+    event.stop_event = Mock()
+    event.send = AsyncMock(return_value=False if key == "send_failure" else None)
+    if name == TG:
+        chat = Obj(type="supergroup" if group or key == "native_group" else "private", id=int(peer))
+        sender = Obj(id=67890 if key == "native_sender" else int(peer), is_bot=key == "bot_sender")
+        raw = Obj(message=Obj(chat=chat, from_user=sender))
+    elif name == WX:
+        raw = {"from_user_id": "other" if key == "wx_sender" else peer}
+    elif name == ACCOUNT:
+        raw = {"message": Obj(source="other" if key == "account_sender" else peer), "active_send_mode": False}
+    else:
+        author = Obj(id=peer) if key == "qq_direct" else Obj(user_openid="other" if key == "qq_sender" else peer)
+        raw = Obj(author=author, group_openid="room" if key == "qq_group" else None)
+    event.message_obj = Obj(message_id="101", raw_message=raw, session_id=peer,
+                            sender=Obj(user_id="other" if key == "other_sender" else peer))
+    return event
+
+
+async def evaluate(case, fixture) -> dict:
+    key, platform, text, expected = case
+    async with AsyncExitStack() as stack:
+        host = fixture.FollowupTest()
+        host.addCleanup = stack.callback
+        host.addAsyncCleanup = stack.push_async_callback
+        await host.asyncSetUp()
+        host.plugin.cfg["proactive_enabled"] = False
+        event = sdk_event(fixture, key, platform, text, host.now)
+        await host.plugin.hooks.buffer_message(event)
+        if key == "replay":
+            await host.plugin.hooks.buffer_message(event)
+        replies = [call.args[0] for call in event.send.await_args_list]
+        body = "".join(replies)
+        ok = (len(replies) == int(bool(expected)) and expected in body
+              and not host.sent and not host.provider.await_count
+              and not any(word in body for word in ("instance", "12345", "openid", "FriendMessage")))
+        return {"id": key, "passed": ok, "attempts": len(replies) + len(host.sent)}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--repo", type=Path, default=ROOT)
+    repo = parser.parse_args().repo.resolve()
+    sys.path.insert(0, str(repo / "tests"))
+    import test_proactive_followup_integration as fixture
+    if not Path(inspect.getfile(fixture.AstrBotPlugin.start)).resolve().is_relative_to(repo):
+        raise RuntimeError("mixed host revisions")
+    rows = [asyncio.run(evaluate(case, fixture)) for case in CASES]
+    print(json.dumps({"revision": revision(repo), "production_sha256": production_digest(repo),
+                      "corpus_sha256": hashlib.sha256(json.dumps(CASES).encode()).hexdigest(),
+                      "total": len(rows), "passed": sum(row["passed"] for row in rows),
+                      "rows": rows}, indent=2))
+
+
+if __name__ == "__main__":
+    main()

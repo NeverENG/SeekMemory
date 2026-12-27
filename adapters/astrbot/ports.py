@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from ...webui.trace import Trace
     from .time import AstrBotBuffer
     from .hooks import AstrBotHooks
+    from .owner_binding import OwnerBinding
 
 
 class ProviderHost(Protocol):
@@ -64,9 +65,13 @@ class HookHost(Protocol):
     action_executor: ActionExecutor | None
     clock: Callable[[], float]
     owner_umo: str
+    owner_binding: OwnerBinding
+
     _last_runtime_prune_at: float
     _self_id: str
     hooks: AstrBotHooks
+
+    def can_bind_owner(self) -> bool: ...
 
     def _c(self, key: str, default: Any) -> Any:
         """Read existing plugin configuration with its supplied fallback / 按给定回退读取既有插件配置。"""

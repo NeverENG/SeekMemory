@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from .access_service import AccessService
+from .private_commands import command_name
 from .ports import ArtifactStore, SourceStore
 from .relationship_expression import RelationshipExpressionService
 
@@ -23,6 +24,7 @@ _SUMMARY = "查看陪伴状态"
 _UNKNOWN = "本次私聊的证据不足，暂时无法判断好感度。"
 _GUIDE = (
     "私聊记忆帮助\n"
+    "常用短命令：陪伴状态 /sm_status、我的记忆 /sm_list、使用情况 /sm_usage。\n"
     "发“查看陪伴状态”一起查看好感度和使用情况。\n"
     "发“查看我的好感度”了解相处状态，发“查看我的使用情况”查看近期互动。\n"
     "发“查看我的记忆”获取编号，再发“查看记忆来源 编号”或“查看记忆历史 编号”。\n"
@@ -39,7 +41,7 @@ _LABELS = {
 
 def recognizes(text: str) -> bool:
     """Only whole commands belong to this handler."""
-    return text in (_RELATION, _USAGE, _HELP, _SUMMARY)
+    return command_name(text) in (_RELATION, _USAGE, _HELP, _SUMMARY)
 
 
 def _level(value: float) -> str:
@@ -69,6 +71,7 @@ class PrivateStatus:
         if (not row or row.id != source_id or row.session_id != session or row.speaker_id != speaker
                 or row.role != "user" or row.text.strip() != text):
             return ""
+        text = command_name(text)
         if text == _HELP:
             return _GUIDE
         if text == _RELATION:

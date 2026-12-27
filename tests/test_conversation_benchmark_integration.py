@@ -31,7 +31,11 @@ class ConversationBenchmarkTest(unittest.TestCase):
             with self.subTest(name=name):
                 self.check_report(self.run_suite(name), count)
 
+    def test_owner_binding(self):
+        self.check_report(self.run_suite("owner_binding"), 28)
+
     def test_companion_and_private_commands(self):
-        for name, count in (("continuity", 40), ("self_management", 20), ("bot_status", 16)):
+        for name, count in (("continuity", 40), ("self_management", 20), ("bot_status", 16),
+                            ("platform_adapters", 34)):
             with self.subTest(name=name):
                 self.check_report(self.run_suite(name), count)

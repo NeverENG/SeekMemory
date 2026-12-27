@@ -299,7 +299,7 @@ python scripts/start_gateway.py --launch
 
 启动器会在缺少页面时用 pnpm 构建 Dashboard，备份并接入唯一的 DSH 配置，启动网关并在本机浏览器自动登录管理界面。需要 Python 3.10+，DSH 接入需要 Node.js 22.16+。多个配置请先用 `--status` 核对名称，再用 `--launch --connect-dsh desktop` 接入，将 desktop 换成实际的未接入配置名，无配置也可以使用 Dashboard。重新打开宿主后，在 Dashboard 顶部点“网关在线”查看实际活动。
 
-选 0 仅启动网关，选 7 打开管理界面且不修改 DSH。前台运行时保留窗口，按 Ctrl+C 停止。选 1 查看终端状态，选 6 恢复配置并关闭自启。记忆保存在 `~/.seekmemory/kernel/memory.db`。同一配置的会话共用一个主体，仅供单用户使用。详见 [DSH 接入与恢复](adapters/dsh/README.md)。
+选 8 运行只读自检，或在项目目录执行 `python scripts/start_gateway.py --doctor`，检查安装、鉴权和平台请求活动。选 0 仅启动网关，选 7 打开管理界面且不修改 DSH。前台运行时保留窗口，按 Ctrl+C 停止。选 1 查看终端状态，选 6 恢复配置并关闭自启。记忆保存在 `~/.seekmemory/kernel/memory.db`。同一配置的会话共用一个主体，仅供单用户使用。详见 [DSH 接入与恢复](adapters/dsh/README.md)。
 
 
 ### 安装 AstrBot 插件
@@ -313,7 +313,13 @@ git clone https://github.com/NeverENG/SeekMemory.git \
   AstrBot/data/plugins/astrbot_plugin_seekmemory
 ```
 
-初次使用时，将 AstrBot 插件的 `owner_umo` 设为自己的私聊会话标识，例如 `napcat:FriendMessage:100000000`。换成实际的平台实例和用户编号。默认仅向主人开放。保存并重载后，私聊发送“记忆帮助”。需要约定提醒时再开启运行时与主动发言开关。
+默认仅向主人开放。在 AstrBot 中接好 QQ 官方机器人、Telegram 或微信后，首次使用按以下步骤绑定。
+
+1. 用本人账号私聊机器人发送 **绑定主人** 或 `/sm_bind`。首次发送 **记忆帮助** 也会提示绑定。
+2. 管理员在 SeekMemory 管理页打开 **系统 → 运行与任务**，5 分钟内输入本人私聊收到的 8 位绑定码并确认。请勿使用他人转发的码。重启插件后需重新领码。
+3. 保存成功后，私聊发送 **陪伴状态** 或 `/sm_status` 验证。发送 **记忆帮助** 或 `/sm` 查看更多命令。
+
+已有主人不会被覆盖。旧版或不支持绑定的宿主仍可手动将插件的 `owner_umo` 设为本人私聊标识，例如 `napcat:FriendMessage:100000000`，替换为实际的平台实例和用户编号，保存并重载。需要提醒时再开启运行时与主动发言开关。微信公众号仅支持被动回复。详见[平台与命令表](docs/zh/architecture/modules/adapters.md#qq-官方机器人telegram-与微信私聊)。
 
 ### 状态与平台诊断
 

@@ -14,6 +14,7 @@ from ...app.runtime.contracts import ActionKind, ActionRequest, ActionStatus, Ru
 from ...app.runtime.tools import tool_result_failed
 from ...app.runtime.policy.followup import closed_topics, followup_delay, requested_followup
 from ...perceive.calls import log_call
+from ...services.private_commands import command_name
 from ...services.self_management import recognizes as manages_memory
 from ...services.continuity import continuity_hint
 from .time import UTC8
@@ -21,6 +22,7 @@ from .attention import AttentionHooks
 from .runtime import AstrBotRuntimeAdapter
 from .platform_status import ActivityMonitor, PLATFORMS, command_executor, recognizes as checks_status
 from .ports import HookHost
+from .platforms import private_route, supported_platform, supports_followups, valid_route
 
 
 class AstrBotHooks:
@@ -74,7 +76,7 @@ class AstrBotHooks:
 
     def _may_observe(self, event: AstrMessageEvent) -> bool:
         """Read existing observation permission; unavailable host state denies it / 读取既有观察权限，宿主状态不可用时拒绝。"""
-        if not self._bindings.ready or self._bindings.services is None:
+        if not self._bindings.ready or self._bindings.services is None or not valid_route(event):
             return False
         return self._bindings.services.access_service.may_observe(
             str(getattr(event, "unified_msg_origin", "") or ""),
@@ -83,7 +85,7 @@ class AstrBotHooks:
 
     def _may_recall(self, event: AstrMessageEvent) -> bool:
         """Read existing recall permission after readiness checks / 检查就绪状态后读取既有召回权限。"""
-        if not self._bindings.ready or self._bindings.services is None:
+        if not self._bindings.ready or self._bindings.services is None or not valid_route(event):
             return False
         return self._bindings.services.access_service.may_recall(
             str(getattr(event, "unified_msg_origin", "") or ""),
@@ -237,9 +239,18 @@ class AstrBotHooks:
     async def buffer_message(self, event: AstrMessageEvent) -> None:
         """Map accepted input, save immutable evidence and bind the runtime receipt / 映射已接纳输入，保存不可变证据并绑定运行时回执。"""
         try:
+            text = (event.message_str or "").strip()
+            command = command_name(text)
+            if supported_platform(event) and (command == "绑定主人" or (
+                    command == "记忆帮助" and event.is_private_chat()
+                    and not self._bindings.owner_umo and not self._may_observe(event))):
+                if event.is_private_chat():
+                    await self._bindings.owner_binding.reply(self._bindings, event, command)
+                else:
+                    event.stop_event()
+                return
             if not self._may_observe(event):
                 return
-            text = (event.message_str or "").strip()
             if not text or self._bindings.buffer is None:
                 return
             umo = str(getattr(event, "unified_msg_origin", "") or "")
@@ -281,12 +292,13 @@ class AstrBotHooks:
             AstrBotRuntimeAdapter.apply_decision(event, receipt.decision)
             if receipt.source_id and receipt.decision.reason not in ("stale_event", "replayed_event"):
                 self._activity.receive(event, self.clock())
-            if runtime_input.private and (manages_memory(text) or checks_status(text) or text == PLATFORMS):
+            if runtime_input.private and (manages_memory(command) or checks_status(command) or command == PLATFORMS):
                 await self._manage_memory(event, runtime_input, receipt)
                 return
             if receipt.decision.reason not in ("stale_event", "replayed_event"):
                 self._correct_profile(event, runtime_input, receipt.source_id)
-                self._schedule_proactive(umo, text, sender, private=runtime_input.private, source_id=receipt.source_id)
+                if supports_followups(event):
+                    self._schedule_proactive(umo, text, sender, private=runtime_input.private, source_id=receipt.source_id)
             AstrBotRuntimeAdapter.apply_llm_gate(
                 event,
                 receipt.decision,
@@ -304,7 +316,7 @@ class AstrBotHooks:
         if (not receipt.source_id or decision.reason in ("stale_event", "replayed_event")
                 or not (decision.must_reply or decision.action.value == "reply")
                 or not AstrBotRuntimeAdapter.matches_input(event)
-                or session.startswith(":") or session.split(":")[1:] != ["FriendMessage", speaker]
+                or not private_route(event, session, speaker)
                 or not services.access_service.may_recall(session, speaker)
                 or not services.access_service.may_remember(session, speaker)
                 or self._bindings.action_executor is None):

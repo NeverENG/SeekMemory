@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections import Counter
 from datetime import datetime
+import re
 from typing import TYPE_CHECKING
 
 from ...app.management_limits import request_body_limit
@@ -26,6 +27,7 @@ class WebRoutes:
 
     def __init__(self, plugin: Main) -> None:
         self.plugin = plugin
+        self.registered = False
 
     def register(self) -> None:
         """Register native routes when the host supports plugin Web APIs / 宿主支持插件 Web API 时注册原生路由。"""
@@ -40,12 +42,14 @@ class WebRoutes:
             ["GET", "POST"],
             "SeekMemory 记忆管理",
         )
+        self.registered = True
 
     def close(self) -> None:
         """Remove only routes still owned by this instance, preserving later replacements.
 
         仅移除仍归当前实例所有的路由，保留后续替代。
         """
+        self.registered = False
         routes = self.plugin.context.registered_web_apis
         routes[:] = [route for route in routes if route[1] != self.handle]
 
@@ -69,6 +73,36 @@ class WebRoutes:
             return summary
         except Exception:
             return None
+
+    def _can_bind_owner(self) -> bool:
+        plugin = self.plugin
+        available = getattr(plugin, "can_bind_owner", None)
+        return bool(plugin.ready and not getattr(plugin, "owner_umo", "")
+                    and callable(available) and available())
+
+    async def _bind_owner(self, request, json_response, error_response):
+        """Keep credentials out of query strings, diagnostics and reflected errors."""
+        if request.query:
+            return error_response("绑定只能通过请求正文提交", status_code=400)
+        try:
+            if not self._can_bind_owner():
+                return error_response("主人已配置或当前宿主不支持绑定", status_code=409)
+            if len(await request.body()) > 256:
+                return error_response("请求内容过大", status_code=413)
+            body = await request.json()
+            if (not isinstance(body, dict) or set(body) != {"code"}
+                    or not isinstance(body["code"], str) or not re.fullmatch(r"[0-9]{8}", body["code"])):
+                return error_response("请输入 8 位数字绑定码", status_code=400)
+            result = self.plugin.bind_owner(body["code"])
+            if result["bound"] is not True or type(result["reloadRequired"]) is not bool:
+                raise TypeError("invalid binding result")
+            return json_response({"bound": True, "reloadRequired": result["reloadRequired"]})
+        except ValueError:
+            return error_response("绑定码无效或已过期，请在本人私聊中重新领取", status_code=400)
+        except RuntimeError:
+            return error_response("暂时无法绑定，请刷新页面并检查插件配置", status_code=409)
+        except Exception:
+            return error_response("未能确认绑定结果，请刷新页面核对", status_code=500)
 
     async def _status(self) -> dict:
         """Summarize engine, provider, task and configuration state without model calls; provider lookup failures affect only their checks.
@@ -132,6 +166,7 @@ class WebRoutes:
         companion = self._companion()
         return {
             **({"companion": companion} if companion is not None else {}),
+            "ownerBindingAvailable": self._can_bind_owner(),
             "ready": plugin.ready,
             "checks": checks,
             "activeTask": {
@@ -197,7 +232,7 @@ class WebRoutes:
         if not request.username:
             return error_response("需要管理员登录", status_code=401)
         read_actions = {"status", "records", "detail", "events", "traces", "graph", "impressions", "dream", "packs", "pack", "packArtwork", "packExport", "packLookup"}
-        write_actions = {"update", "rollbackPersona", "diagnose", "task", "cancel", "persona"}
+        write_actions = {"bindOwner", "update", "rollbackPersona", "diagnose", "task", "cancel", "persona"}
         if action not in read_actions | write_actions:
             return error_response("未知操作", status_code=404)
         if request.method != ("GET" if action in read_actions else "POST"):
@@ -233,6 +268,8 @@ class WebRoutes:
                 return error_response(
                     "记忆引擎不可用，请检查运行检测与日志", status_code=503
                 )
+            if action == "bindOwner":
+                return await self._bind_owner(request, json_response, error_response)
             service = plugin.services.management_service
             if action == "graph":
                 return json_response(service.graph())

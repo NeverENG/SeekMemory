@@ -142,3 +142,29 @@ DSH 每个宿主上下文只注册一次；卸载会撤销钩子、取消桥接�
 - `relationship` 与私聊使用同一核验流程。状态为 `available` 时提供六维文字描述及核验条数。关闭时为 `disabled`，证据不足时为 `insufficient`，后两种情况下维度和条数为空。
 - `usage` 统计北京时间最近七个自然日的本人输入与活跃天数。最多检查 200 条记录，`truncated` 标记是否截断，统计不可用时返回空值。
 - `platforms` 是本次进程启动以来各平台的汇总活动。仅提供平台显示名、已接收输入数、管理回复尝试数、失败数和最后活动时间（Unix 秒）。不能据此判断在线状态。
+
+## AstrBot 首次绑定主人
+
+`GET /manage/status` 的可选字段 `ownerBindingAvailable` 仅在当前宿主支持绑定、引擎就绪且尚未配置主人时为真。管理员在“系统 → 运行与任务”按引导操作。本人私聊发送“绑定主人”，在 5 分钟内输入收到的 8 位数字并确认。旧版宿主保留手动配置说明。独立控制台与网关不提供绑定操作。
+
+已登录的 AstrBot 管理员通过 `POST /manage/bindOwner` 提交仅含字符串 `code` 的 JSON 对象，保留开头的零。正文最多 256 字节，不接受查询参数、用户编号或会话标识。有效绑定写入现有 `owner_umo`，不会覆盖已配置的主人。成功响应只含 `bound` 与 `reloadRequired`，后者为真时按提示重载插件。表单在提交时清空输入，错误提示不回显绑定码。
+
+每个插件实例最多暂存 64 个私聊的待确认码，15 秒内重复申请不再发送。再次领码会替换旧码，只有成功发送的码可供确认。重启插件或成功绑定会清空全部待确认码。保存失败时恢复原配置和权限。回退旧版时保留已写入的 `owner_umo`。
+
+## QQ 官方机器人、Telegram 与微信私聊
+
+在 AstrBot 启用对应适配器后，用本人账号私聊机器人发送“记忆帮助”或 `/sm`。微信可直接发下表的中文短语，不需要斜杠。短命令也接受空格形式，例如 `/sm status`。只匹配完整指令，附加参数、转述和带有其他机器人用户名的命令不会触发管理操作。
+
+| 私聊短语 | 斜杠命令 | 用途 |
+| --- | --- | --- |
+| 记忆帮助 | `/sm_help` | 获取用法示例 |
+| 绑定主人 | `/sm_bind` | 请求管理员确认的短期绑定码 |
+| 陪伴状态 | `/sm_status` | 查看当前平台和本次私聊的陪伴状态 |
+| 好感度 | `/sm_affinity` | 查看相处状态 |
+| 使用情况 | `/sm_usage` | 查看最近七天使用情况 |
+| 我的记忆 | `/sm_list` | 列出当前私聊可披露的事实 |
+| 平台状态 | `/sm_platforms` | 仅主人可查看本次运行的活动摘要 |
+
+适配器按 [AstrBot 的会话定义](https://github.com/AstrBotDevs/AstrBot/blob/16734c67a0ce2eab622fe8ec8c12a0f3a460c443/astrbot/core/platform/message_session.py) 区分实例 ID 和平台类型。QQ 官方的 `qq_official`、`qq_official_webhook`，Telegram 的 `telegram`，微信的 `weixin_oc` 和 `weixin_official_account` 均复用原有会话。私聊会核对实例、会话、发送者和可用的原始平台字段。信息冲突时跳过观察与召回。更换实例或账号后不会自动合并身份。命令别名保留输入原文，遗忘、恢复仍需明确的确认指令与版本编号。
+
+管理回复优先使用原事件，保留 QQ 消息引用和微信被动回复上下文。发送失败不会切换到另一条路由重试。[微信公众号适配器](https://github.com/AstrBotDevs/AstrBot/blob/16734c67a0ce2eab622fe8ec8c12a0f3a460c443/astrbot/core/platform/sources/weixin_official_account/weixin_offacc_adapter.py) 不支持按会话主动发送，插件不会为它安排主动关心。其他平台的送达仍受宿主权限、平台时限和主动消息配额约束。

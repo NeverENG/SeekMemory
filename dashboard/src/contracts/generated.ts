@@ -21,6 +21,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/manage/bindOwner": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * AstrBot 管理员首次绑定自己的主人私聊
+         * @description 仅支持未配置主人的 AstrBot 实例。绑定码来自本人私聊，有效期五分钟。独立控制台不提供此操作。
+         */
+        post: operations["bindOwner"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/manage/status": {
         parameters: {
             query?: never;
@@ -527,6 +547,8 @@ export interface components {
             }[];
         };
         RuntimeStatus: {
+            /** @description 仅 AstrBot 首次配置可用。旧版本和独立控制台可省略。 */
+            ownerBindingAvailable?: boolean;
             companion?: components["schemas"]["CompanionStatus"];
             capabilities?: {
                 maintenanceTasks: boolean;
@@ -948,6 +970,99 @@ export interface operations {
                 };
             };
             /** @description 未预期的内部错误 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 记忆引擎不可用 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    bindOwner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    code: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 已保存绑定。reloadRequired 表示需要重载插件。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @constant */
+                        bound: true;
+                        reloadRequired: boolean;
+                    };
+                };
+            };
+            /** @description 请求格式错误、绑定码无效或已过期 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未登录管理员 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 请求方法不支持 */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 已配置主人或当前无法绑定 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 请求体超过 256 字节 */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未能确认绑定结果 */
             500: {
                 headers: {
                     [name: string]: unknown;

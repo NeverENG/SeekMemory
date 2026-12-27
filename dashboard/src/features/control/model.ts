@@ -90,7 +90,13 @@ const companionSchema = z.strictObject({
   ),
 }) satisfies z.ZodType<ApiSchemas["CompanionStatus"]>
 
+export const ownerBindingSchema = z.strictObject({
+  bound: z.literal(true),
+  reloadRequired: z.boolean(),
+}) satisfies z.ZodType<ApiResponse<"bindOwner">>
+
 export const statusSchema = z.object({
+  ownerBindingAvailable: z.boolean().exactOptional(),
   companion: companionSchema.exactOptional(),
   capabilities: z.object({ maintenanceTasks: z.boolean() }).exactOptional(),
   ready: z.boolean(),
@@ -241,6 +247,7 @@ export interface ManagementClient {
   traces(query?: TraceQuery): Promise<TraceSnapshot>
   records(): Promise<readonly MemoryRecord[]>
   status(): Promise<RuntimeStatus>
+  bindOwner?: (code: string) => Promise<ApiResponse<"bindOwner">>
   detail(id: string): Promise<ArtifactDetail>
   events(): Promise<OperationEvent[]>
   update(command: UpdateCommand): Promise<void>

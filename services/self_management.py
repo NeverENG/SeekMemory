@@ -8,6 +8,7 @@ from typing import Protocol, runtime_checkable
 import hashlib
 import re
 
+from .private_commands import command_name
 from .ports import ArtifactCache, ArtifactStore, SourceStore
 
 try:
@@ -41,6 +42,7 @@ class PrivateFactReader(Protocol):
 
 def recognizes(text: str) -> bool:
     """Reserve complete commands only."""
+    text = command_name(text)
     return len(text) <= 48 and bool(_LIST.fullmatch(text) or _DETAIL.fullmatch(text))
 
 
@@ -96,9 +98,10 @@ class PrivateMemories:
         if not (speaker and session and source_id and recognizes(text)):
             return ""
         row = self.sources.sources_by_ids([source_id]).get(source_id)
-        if (not row or row.session_id != session or row.speaker_id != speaker
+        if (not row or row.id != source_id or row.session_id != session or row.speaker_id != speaker
                 or row.role != "user" or row.text.strip() != text):
             return ""
+        text = command_name(text)
         listing = _LIST.fullmatch(text)
         detail = _DETAIL.fullmatch(text)
         if not isinstance(self.artifacts, PrivateFactReader):
