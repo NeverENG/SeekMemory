@@ -19,7 +19,7 @@ else:
 LAUNCHER = {
     "start-gateway.command", "scripts/launch-python.sh", "scripts/console_http.py",
     "scripts/start_gateway.py", "scripts/gateway_manager.py", "scripts/gateway_dashboard.py",
-    "scripts/gateway-quickstart.md", "scripts/dashboard_assets.py",
+    "scripts/gateway-quickstart.md", "scripts/dashboard_assets.py", "scripts/gateway_doctor.py",
 }
 ADAPTER = {
     "package.json", "cordis.patch.yml", "dsh.plugin.json", "LICENSE-MIT",

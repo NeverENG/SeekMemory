@@ -94,8 +94,8 @@ def make_handler(worker: ServiceWorker, token: str, *, health: dict[str, Any],
             self.send_header("x-request-id", self._request_id)
             for key, value in (headers or {}).items():
                 self.send_header(key, value)
-            if payload is None:
-                self.send_header("content-length", "0")
+            if self._sent_status == 204:
+                # HTTP 204 prohibits both a payload and Content-Length.
                 self.end_headers()
                 return
             raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")

@@ -45,6 +45,7 @@ def main() -> int:
     parser.add_argument("--data-dir", type=Path, default=Path.home() / ".seekmemory" / "kernel")
     parser.add_argument("--connect-dsh", nargs="?", const="", metavar="PROFILE", help="接入指定或唯一的 DSH 配置")
     modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--doctor", action="store_true", help="只读检查安装、鉴权、平台活动与接入指引")
     modes.add_argument("--status", action="store_true", help="查看连接状态和适配器")
     modes.add_argument("--panel", action="store_true", help="打开现有 Dashboard 管理界面，不修改 DSH")
     modes.add_argument("--launch", action="store_true", help="启动 Dashboard 并自动接入唯一 DSH 配置")
@@ -54,8 +55,11 @@ def main() -> int:
     modes.add_argument("--uninstall", nargs="?", const="", metavar="PROFILE", help="恢复 DSH 配置并关闭自启，保留记忆")
     args = parser.parse_args(manager.menu() if sys.argv[1:] == ["--menu"] else None)
     folder = args.data_dir.expanduser().resolve()
-    if args.connect_dsh is not None and (args.panel or args.status or args.watch or args.disable_autostart or args.uninstall is not None):
+    if args.connect_dsh is not None and (args.doctor or args.panel or args.status or args.watch or args.disable_autostart or args.uninstall is not None):
         parser.error("接入只能与前台启动或启用自启一起使用。")
+    if args.doctor:
+        from scripts.gateway_doctor import diagnose
+        return diagnose(folder)
     launch = args.panel or args.launch
     if launch:
         manager.ensure_dashboard()

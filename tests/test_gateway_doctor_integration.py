@@ -1,0 +1,119 @@
+"""Exercise read-only checks without user files, installed Node or platform SDKs."""
+
+from __future__ import annotations
+
+from http.client import HTTPConnection
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+CLI = Path(__file__).resolve().parents[1] / "scripts/start_gateway.py"
+
+
+class DoctorTest(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        self.folder = self.home / "private-directory"
+        self.runtime = self.folder / "runtime.json"
+        self.env = {**os.environ, "HOME": tmp.name, "USERPROFILE": tmp.name, "DSH_HOME": tmp.name,
+                    "PATH": tmp.name, "PYTHONUTF8": "1"}
+        self.command = [sys.executable, "-IBS", "-X", "utf8", str(CLI), "--data-dir", str(self.folder)]
+
+    def doctor(self, code: int, *args: str) -> str:
+        result = subprocess.run([*self.command, "--doctor", *args], cwd=self.home, env=self.env,
+                                text=True, encoding="utf8", capture_output=True, timeout=10)
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, code, output)
+        for private in ("private-directory", "private-profile", "private-message", "private-token", "private-user"):
+            self.assertNotIn(private, output)
+        self.assertNotIn("Traceback", output)
+        return output
+
+    def start(self) -> dict:
+        child = subprocess.Popen(self.command, cwd=self.home, env=self.env, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL)
+
+        def stop():
+            child.terminate()
+            child.wait(timeout=8)
+
+        self.addCleanup(stop)
+        deadline = time.monotonic() + 8
+        while not self.runtime.exists():
+            self.assertIsNone(child.poll())
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(0.03)
+        return json.loads(self.runtime.read_bytes())
+
+    def test_missing_runtime_is_read_only_and_node_is_optional(self):
+        profile = self.home / "profiles/private-profile"
+        profile.mkdir(parents=True)
+        (profile / "package.json").write_bytes(b"{}")
+        output = self.doctor(1)
+        for hint in ("未发现 runtime.json", "--panel", "--launch", "Node.js", "QQ 官方机器人",
+                     "Telegram", "微信", "查看平台状态"):
+            self.assertIn(hint, output)
+        self.assertFalse(self.folder.exists())
+        self.assertFalse((profile / "node_modules").exists())
+        self.doctor(2, "--connect-dsh")
+        self.assertFalse(self.folder.exists())
+
+    def test_invalid_discovery_never_echoes_file_or_creates_memory(self):
+        self.folder.mkdir()
+        for value in ('{"private-token"', '{"token":"private-token","port":true}'):
+            self.runtime.write_text(value)
+            self.assertIn("格式无效", self.doctor(1))
+            self.assertEqual(self.runtime.read_text(), value)
+        self.assertFalse((self.folder / "memory.db").exists())
+
+    def test_real_gateway_auth_and_platform_counts(self):
+        info = self.start()
+        output = self.doctor(0)
+        self.assertIn("鉴权  已通过", output)
+        self.assertIn("暂无业务活动", output)
+        self.assertNotIn(info["token"], output)
+        for platform in ("qq_official", "telegram", "wechat", "private-user"):
+            conn = HTTPConnection("127.0.0.1", info["port"], timeout=3)
+            try:
+                conn.request("POST", "/capture", json.dumps({"text": "private-message", "msg_id": platform}),
+                             {"Authorization": "Bearer " + info["token"], "X-SeekMemory-Platform": platform})
+                self.assertEqual(conn.getresponse().status, 200)
+            finally:
+                conn.close()
+        for _ in range(2):
+            output = self.doctor(0)
+            for name in ("QQ 官方机器人", "Telegram", "微信", "其他来源"):
+                self.assertIn(name + "  请求 1 · 失败 0 · 捕获 1", output)
+            self.assertNotIn(info["token"], output)
+            self.assertIn("不能证明账号已绑定或在线", output)
+        conn = HTTPConnection("127.0.0.1", info["port"], timeout=3)
+        try:
+            conn.request("POST", "/recall", json.dumps({"subject_key": "private-user"}),
+                         {"Authorization": "Bearer " + info["token"], "X-SeekMemory-Platform": "dsh"})
+            self.assertEqual(conn.getresponse().status, 403)
+        finally:
+            conn.close()
+        self.assertIn("subjectKey", self.doctor(1))
+        os.utime(self.runtime, (1_000_000_000, 1_000_000_000))
+        self.assertIn("发现文件早于当前服务", self.doctor(1))
+        self.runtime.write_text(json.dumps(dict(info, token="private-token")))
+        self.assertIn("鉴权失败", self.doctor(1))
+
+    def test_empty_extraction_plan_has_no_body_or_length(self):
+        info = self.start()
+        with socket.create_connection(("127.0.0.1", info["port"]), timeout=3) as client:
+            client.sendall(("GET /extract/plan HTTP/1.0\r\nAuthorization: Bearer "
+                            + info["token"] + "\r\n\r\n").encode())
+            with client.makefile("rb") as rx:
+                headers, body = rx.read().split(b"\r\n\r\n", 1)
+        self.assertIn(b" 204 ", headers)
+        self.assertNotIn(b"content-length", headers.lower())
+        self.assertEqual(body, b"")

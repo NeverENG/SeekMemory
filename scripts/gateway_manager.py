@@ -100,8 +100,9 @@ def menu() -> list[str]:
     print("4     仅启用自启       5  关闭自启")
     print("6     卸载接入并关闭自启，保留记忆库")
     print("7     打开 Dashboard 管理界面（不修改 DSH）")
+    print("8     只读接入自检（无需 Node.js）")
     choice = input("选择操作 > ").strip()
-    simple = {"": ["--launch"], "0": [], "7": ["--panel"], "1": ["--watch"], "4": ["--enable-autostart"], "5": ["--disable-autostart"]}
+    simple = {"8": ["--doctor"], "": ["--launch"], "0": [], "7": ["--panel"], "1": ["--watch"], "4": ["--enable-autostart"], "5": ["--disable-autostart"]}
     if choice in simple:
         return simple[choice]
     if choice not in ("2", "3", "6"):
