@@ -13,6 +13,18 @@ class GoalStep(Enum):
     INTENT = "当时想开始"
     STARTED = "当时刚开始"
     KEEPING = "上次聊到时还在坚持"
+    PAUSED = "当时暂停了"
+    RESUMED = "当时重新开始了"
+
+
+# A pause presupposes activity. Only an explicit restart ends a pause.
+_NEXT = {
+    GoalStep.INTENT: (GoalStep.STARTED, GoalStep.KEEPING),
+    GoalStep.STARTED: (GoalStep.KEEPING, GoalStep.PAUSED),
+    GoalStep.KEEPING: (GoalStep.KEEPING, GoalStep.PAUSED),
+    GoalStep.PAUSED: (GoalStep.RESUMED,),
+    GoalStep.RESUMED: (GoalStep.KEEPING, GoalStep.PAUSED),
+}
 
 
 _PERIOD = r"(?:[一二两三四五六七八九十]{1,2}|[1-9][0-9]?)(?:天|周|个月)"
@@ -27,6 +39,10 @@ def goal_step(line: str, topic: str) -> GoalStep | None:
         return GoalStep.INTENT
     if re.fullmatch(rf"我(?:今天|这周|最近)?(?:刚刚|刚)?开始{topic}{_END}", line):
         return GoalStep.STARTED
+    if re.fullmatch(rf"我(?:最近|这周|今天)?(?:暂时|先)?暂停了?{topic}{_END}", line):
+        return GoalStep.PAUSED
+    if re.fullmatch(rf"我(?:最近|这周|今天)?(?:重新|又)开始{topic}{_END}", line):
+        return GoalStep.RESUMED
     if re.fullmatch(
         rf"我(?:(?:最近|现在)?(?:还在坚持|一直在坚持){topic}|"
         rf"(?:已经)?坚持{topic}(?:了)?{_PERIOD}|{topic}坚持了{_PERIOD}){_END}", line
@@ -40,18 +56,20 @@ def goal_hint(topic: str, period: str, newest_first: list[GoalStep]) -> str:
     if topic not in GOALS or period not in ("上周", "上个月") or not newest_first:
         return ""
     steps = list(reversed(newest_first))
-    if steps[0] == GoalStep.KEEPING:
+    if steps[0] not in (GoalStep.INTENT, GoalStep.STARTED):
         return ""
-    rest = steps[1:]
-    if steps[0] == GoalStep.INTENT and rest and rest[0] == GoalStep.STARTED:
-        rest = rest[1:]
-    if any(step != GoalStep.KEEPING for step in rest):
+    if any(new not in _NEXT[old] for old, new in zip(steps, steps[1:])):
         return ""
     step = newest_first[0]
+    if step == GoalStep.PAUSED:
+        return (f"【跨天续聊】对方想聊{period}的{topic}，当时暂停了。"
+                f"轻轻接住当时的停顿，例如“上次你说先暂停{topic}，我听你慢慢说。”"
+                "不追问原因，不催促恢复，不假定现在的状态。")
     example = {
         GoalStep.INTENT: f"上次你说想开始{topic}，后来有机会试试吗？",
         GoalStep.STARTED: f"上次你刚开始{topic}，后来感觉怎么样？",
         GoalStep.KEEPING: f"上次你说还在坚持{topic}，后来怎么样了？",
+        GoalStep.RESUMED: f"上次你说重新开始{topic}了，那时感觉怎么样？",
     }[step]
     return (f"【跨天续聊】对方想接着聊{period}的{topic}，{step.value}{topic}。"
             f"只承接当时的状态，例句：“{example}”"

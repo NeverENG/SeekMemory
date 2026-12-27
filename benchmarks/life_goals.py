@@ -14,7 +14,7 @@ from . import life_progress
 from .life_progress import Case, evaluate
 from .run import ROOT, production_digest, revision
 
-LABELS = ("当时想开始", "当时刚开始", "还在坚持")
+LABELS = ("当时想开始", "当时刚开始", "还在坚持", "当时暂停了", "当时重新开始了")
 
 
 def cases() -> list[Case]:
@@ -47,15 +47,48 @@ def cases() -> list[Case]:
     return result
 
 
+def break_cases() -> list[Case]:
+    result = []
+    for i, topic in enumerate(("画画", "练琴", "读书", "学英语", "游泳", "跑步", "练字", "学车")):
+        start = f"我开始{topic}了"
+        pause = f"我暂停{topic}了"
+        resume = f"我重新开始{topic}了"
+        keeping = f"我还在坚持{topic}"
+        history = ("路上买了花", "下雨了") * 30
+
+        def add(key: str, *lines: str, **options) -> None:
+            result.append(Case(f"{key}_{i}", topic, lines, **options))
+
+        add("paused", start, pause, stage=LABELS[3])
+        add("break_after_effort", start, keeping, f"我最近暂停了{topic}", stage=LABELS[3], monthly=False)
+        add("resumed", start, pause, resume, stage=LABELS[4])
+        add("dense_return", start, pause, *history, f"我又开始{topic}了", stage=LABELS[4], restart=True)
+        add("continued", start, pause, resume, keeping, stage=LABELS[2])
+        add("second_break", start, pause, resume, pause, stage=LABELS[3])
+        add("no_start", pause)
+        add("only_intent", f"我想开始{topic}", pause)
+        add("no_break", start, resume)
+        add("planned", start, f"我打算暂停{topic}")
+        add("question", start, f"我要暂停{topic}吗？")
+        add("other", start, f"我朋友暂停{topic}了")
+        add("missing_resume", start, pause, keeping)
+        add("withdrawn", start, pause, "这件事别再问了", resume)
+        add("private", start, pause, resume, "这件事要保密")
+        add("group", start, pause, resume, group=True)
+    return result
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=ROOT)
-    repo = parser.parse_args().repo.resolve()
+    parser.add_argument("--breaks", action="store_true", help="Evaluate pauses and restarts separately")
+    args = parser.parse_args()
+    repo = args.repo.resolve()
     sys.path.insert(0, str(repo / "tests"))
     import test_dialogue_correction_integration as fixture
     if not Path(inspect.getfile(fixture.fixture.AstrBotPlugin.start)).resolve().is_relative_to(repo):
         raise RuntimeError("mixed host revisions")
-    corpus = cases()
+    corpus = break_cases() if args.breaks else cases()
     digest = hashlib.sha256(json.dumps([asdict(c) for c in corpus], sort_keys=True).encode()).hexdigest()
     rows = [asyncio.run(evaluate(c, fixture, labels=LABELS)) for c in corpus]
     print(json.dumps({"revision": revision(repo), "production_sha256": production_digest(repo),
