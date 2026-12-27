@@ -16,7 +16,24 @@
 
 若提示 Dashboard 资源不完整，请核对 ZIP 校验和并重新完整解压。无需清空记忆库。
 
+### 离线检查安装包和升级差异
+
+从可信源码或已有的可信 Gateway 目录运行以下命令。请使用 Python 3.10 以上版本。将官方原名的 ZIP 与可信校验文件放在一起，插件用 `SHA256SUMS`，Gateway 用 `seekmemory-gateway.zip.sha256`。不要先运行待验证包里的脚本。
+
+```bash
+python scripts/check_upgrade.py dist/astrbot_plugin_seekmemory.zip --astrbot-version 4.30.5
+python scripts/check_upgrade.py dist/seekmemory-gateway.zip --installed /path/to/SeekMemory-Gateway
+```
+
+请替换为实际路径和 AstrBot 版本。两类包都可使用 `--installed` 指向已安装的同类程序根目录，首次安装省略。未提供 `--astrbot-version` 时只显示最低版本要求，无法核对实际宿主。预检不联网、不解压或执行 ZIP 中的代码，不打开用户配置或数据库，也不会安装或升级。
+
+- 退出码 0 表示所选文件检查通过。校验和不能证明来源可信，程序文件一致也不能保证旧数据兼容。
+- 退出码 1 表示校验或文件检查失败、目标类型不匹配、宿主过旧或检测到降级。先停止安装并核对提示。
+- 退出码 3 表示需人工核对，例如建表文件变化、配置定义移除或默认值变化，或已知宿主版本缺少管理页接口。切换前请先阅读迁移与回退说明，停机、保留原包并备份整个数据目录。
+
 ### 一条命令检查接入
+
+自检分别显示当前目录版本与运行中进程报告的版本、运行时门控状态。版本不一致时，核对启动目录和自启服务。门控关闭本身不算失败。若队列已满、宿主曾上报错误，或 DSH 尚未捕获或召回，自检会提示排查方向。累计计数不能确认当前一轮是否成功。
 
 在解压目录或仓库根目录运行 `/bin/sh start-gateway.command --doctor`，Windows 用 `python scripts/start_gateway.py --doctor`。也可从启动菜单选 8。使用自定义目录时附上原来的 `--data-dir`。检查只使用本机网关，不会启动网关、写入测试消息、接入 DSH 或调用模型。
 
@@ -49,7 +66,24 @@ Keep this folder in a stable location. Use Python 3.10+ and, for DeepSeek Harnes
 
 If the launcher reports incomplete Dashboard assets, verify the ZIP checksum and extract the complete bundle again. Keep your memory directory intact.
 
+### Check packages and upgrades offline
+
+Run the following commands with Python 3.10+ from a trusted source checkout or an existing trusted Gateway folder. Keep the original ZIP filename and place its trusted checksum alongside it. Use `SHA256SUMS` for the plugin or `seekmemory-gateway.zip.sha256` for Gateway. Do not run scripts from the candidate ZIP before verification.
+
+```bash
+python scripts/check_upgrade.py dist/astrbot_plugin_seekmemory.zip --astrbot-version 4.30.5
+python scripts/check_upgrade.py dist/seekmemory-gateway.zip --installed /path/to/SeekMemory-Gateway
+```
+
+Substitute the actual paths and AstrBot version. Either package accepts `--installed` pointing to an existing program folder of the same kind. Omit it for first installation. Without `--astrbot-version`, the check only displays the minimum host requirement. It makes no network requests, never extracts or runs ZIP contents, leaves user settings and databases unopened and makes no installation changes.
+
+- Exit 0 means the selected file checks passed. A checksum alone cannot establish provenance. Matching program files cannot guarantee compatibility with existing data.
+- Exit 1 indicates an integrity or package failure, mismatched product, unsupported host version or downgrade. Stop and resolve the reported issue first.
+- Exit 3 requires manual review. Examples include changed schema files, removed settings, changed setting types or defaults and known missing management APIs. Review migration and rollback notes, stop the host, retain the old package and back up the entire data directory before switching.
+
 ### Check setup with one command
+
+The doctor shows the local build separately from the running process version and runtime gate state. Check the launch folder and autostart service if versions differ. A disabled gate alone is valid. The doctor suggests recovery steps for full queues, historical host errors and missing DSH capture or recall activity. Cumulative counts cannot verify the current turn.
 
 From the extracted directory or checkout, run `/bin/sh start-gateway.command --doctor` or use `python scripts/start_gateway.py --doctor` on Windows. Menu option 8 runs the same check. Keep the original `--data-dir` for custom locations. The check does not start a server, write test messages, connect DSH or call a model.
 

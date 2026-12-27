@@ -74,10 +74,21 @@ class DoctorTest(unittest.TestCase):
             self.assertEqual(self.runtime.read_text(), value)
         self.assertFalse((self.folder / "memory.db").exists())
 
+    def test_stopped_service_preserves_discovery_and_explains_recovery(self):
+        self.folder.mkdir()
+        with socket.socket() as held:
+            held.bind(("127.0.0.1", 0))
+            value = json.dumps({"port": held.getsockname()[1], "token": "private-token", "host_contract": 1})
+        self.runtime.write_text(value)
+        self.assertIn("网关是否已退出", self.doctor(1))
+        self.assertEqual(self.runtime.read_text(), value)
+
     def test_real_gateway_auth_and_platform_counts(self):
         info = self.start()
         output = self.doctor(0)
         self.assertIn("鉴权  已通过", output)
+        self.assertIn("运行时门控 关闭", output)
+        self.assertNotIn("运行版本与当前目录版本不一致", output)
         self.assertIn("暂无业务活动", output)
         self.assertNotIn(info["token"], output)
         for platform in ("qq_official", "telegram", "wechat", "private-user"):

@@ -83,7 +83,10 @@ def _activity(report: dict) -> bool:
     if gateway["ready"] is not True or not isinstance(rows, list):
         raise ValueError
     queue = gateway["queue"]
-    print(f"请求队列  {_count(queue['depth'])}/{_count(queue['max'])}")
+    depth, limit = _count(queue["depth"]), _count(queue["max"])
+    print(f"请求队列  {depth}/{limit}")
+    if limit and depth >= limit:
+        print("请求队列已满。请降低并发，稍后重试。")
     if not rows:
         print("本次启动后暂无业务活动。请在已接入的宿主发送测试消息，再执行 --doctor。")
     ok = True
@@ -98,6 +101,13 @@ def _activity(report: dict) -> bool:
               f"捕获 {_count(row['captures'])} · 召回 {_count(row['recalls'])} · "
               f"交付记录 {_count(row['deliveries'])} · 宿主报错 {_count(row['host_errors'])} · "
               f"抽取提交 {_count(row['extractions'])} · 最近 {at} HTTP {code}")
+        if row["host_errors"]:
+            print("本次启动后宿主曾上报错误，HTTP 成功仅代表网关接受请求。请核对宿主日志和模型配置。")
+        if label == "DSH" and 200 <= code < 300:
+            if not row["captures"]:
+                print("尚未观察到 DSH 捕获。请在宿主发送消息，核对适配器加载和网关目录。")
+            elif not row["recalls"]:
+                print("DSH 已捕获但尚无召回请求。请在宿主继续对话，检查适配器接入。")
         if not 200 <= code < 300:
             ok = False
             print({403: "请核对宿主 subjectKey 与网关 owner_umo 是否一致。",
@@ -132,8 +142,21 @@ def _gateway(folder: Path) -> bool:
     if type(started) not in (int, float) or not 0 < started <= meta.st_mtime + 2:
         raise _CheckFailed("发现文件早于当前服务。请检查目录和进程，重启网关。")
     print("网关  本机可达，协议匹配。")
-    if manager.GATEWAY_VERSION and health.get("app_version") != manager.GATEWAY_VERSION:
-        print("运行版本与当前目录版本不一致或无法确认，请核对实际启动的目录。")
+    version = health.get("app_version")
+    if not isinstance(version, str) or len(version) > 64 or not re.fullmatch(
+        r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?", version
+    ):
+        version = "未知"
+    gate = health.get("runtime_gate_enabled")
+    state = "未知"
+    if isinstance(gate, bool):
+        state = "开启" if gate else "关闭"
+    print(f"运行中  SeekMemory {version} · 运行时门控 {state}")
+    if manager.GATEWAY_VERSION and version != manager.GATEWAY_VERSION:
+        print("运行版本与当前目录版本不一致或无法确认。请核对启动目录和自启服务，停机备份后再切换版本。")
+    runtime = health.get("runtime_contract")
+    if runtime is not None and (type(runtime) is not int or runtime != 1):
+        raise _CheckFailed("运行时协议不兼容。请核对 DSH 适配器和网关版本。")
     status = _get(port, "/status", token)
     pending = _count(status["progress"]["pending"])
     print(f"鉴权  已通过 · 待抽取 {pending} 条。捕获后还需抽取提交才能形成可召回记忆。")
@@ -158,8 +181,10 @@ def diagnose(folder: Path) -> int:
         return 0 if _gateway(folder) else 1
     except _CheckFailed as exc:
         print(f"检查未通过  {exc}")
+    except ConnectionRefusedError:
+        print("检查未通过  发现文件指向的端口未监听。请核对网关是否已退出及 --data-dir，不要手动改写 runtime.json。")
     except TimeoutError:
-        print("检查未通过  本机请求超时。请检查网关启动窗口和系统负载。")
+        print("检查未通过  本机请求超时。请核对网关是否已退出、启动窗口和系统负载。")
     except (OSError, KeyError, ValueError, HTTPException, TypeError, RecursionError, OverflowError):
         print("检查未通过  无法读取网关状态。请检查服务是否运行、目录权限和安装包版本。")
     return 1
