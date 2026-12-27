@@ -65,7 +65,7 @@ def cases() -> list[Case]:
 
 
 async def evaluate(case: Case, fixture, *, labels: tuple[str, ...] = ("准备", "进行", "等消息"),
-                   ordered: tuple[str, ...] = ()) -> dict:
+                   ordered: tuple[str, ...] = (), excluded: tuple[str, ...] = ()) -> dict:
     async with AsyncExitStack() as stack:
         host = fixture.fixture.FollowupTest()
         host.addCleanup = stack.callback
@@ -90,6 +90,7 @@ async def evaluate(case: Case, fixture, *, labels: tuple[str, ...] = ("准备", 
             valid = (case.topic in cue and period in cue and stages == [case.stage]
                      and not any(s in cue for s in ("通过了", "恭喜", "成功了", "SOURCE_ONLY"))
                      and all(line not in cue for line in case.lines if len(line) > 4))
+        valid = valid and not any(word in cue for word in excluded)
         remaining = cue
         for marker in ordered:
             _, match, remaining = remaining.partition(marker)

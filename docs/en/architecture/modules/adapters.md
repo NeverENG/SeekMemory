@@ -124,6 +124,8 @@ When the user names a pending event, acknowledge that they were waiting for news
 
 When revisiting a paused goal, the cue may mention the immediately preceding report of ongoing effort or a restart. It omits durations, counts and inferred reasons. A request to listen suppresses both stages.
 
+When a short feeling accompanies a report of starting a goal, only the stage contributes to a named follow-up. The cue omits the old feeling. If the current request adds “我想分享一下” or “我有点紧张”, the cue invites listening without a progress question.
+
 An explicit first-person report such as “我终于开始练琴了” establishes a start. “我终于要开始练琴了” remains a plan. Ask about the experience of starting without assuming novice status or progress.
 
 After a documented start, an explicit first-person report of regular practice can establish ongoing effort. Putting a goal aside needs a temporary qualifier to count as a pause. Picking it back up requires a prior pause. The restart cue asks only about the experience at that time.

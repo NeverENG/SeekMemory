@@ -47,7 +47,8 @@ _NAMED = re.compile(
     r"(?:吧|呀|好吗|吗)?[。！!？?～~]*"
 )
 _LISTEN = re.compile(
-    r"[，,。](?:你)?(?:先听我(?:说说?|讲讲?)|听我说就好|让我先说|我只想说说)"
+    r"[，,。](?:(?:你)?(?:先听我(?:说说?|讲讲?)|听我说就好|让我先说|我只想说说)"
+    r"|(?P<share>我想(?:分享一下|说说看))|我(?:现在)?(?:有点|有些|有一点)(?:紧张|忐忑))"
     r"(?:[，,](?:先)?(?:不用|不要|别)(?:给建议|追问|问我))?[。！!～~]*$"
 )
 _PLAN = re.compile(
@@ -79,7 +80,7 @@ def _time(source: Source, now: datetime) -> datetime:
 
 def _named_hint(reader: ContinuityReader, *, session: str, speaker: str, source_id: str,
                 text: str, now: datetime, since: datetime, until: datetime, target: str,
-                period: str, limit: int, disclosed: set[str], listen: bool) -> str:
+                period: str, limit: int, disclosed: set[str], listen: re.Match[str] | None) -> str:
     """Inspect a complete named window newest first. Keep only authorized stage labels."""
     # Respect installations that explicitly narrowed the original history budget.
     max_rows = limit - 1 if limit <= 48 else 8192
@@ -142,6 +143,9 @@ def _named_hint(reader: ContinuityReader, *, session: str, speaker: str, source_
         return ""
     if (stages or steps) and not progress:
         return ""
+    if listen and listen["share"]:
+        return (f"【跨天续聊】对方想自己讲{period}的{target}。只表达你愿意听对方讲{target}的事，"
+                "让对方慢慢说。用口语陈述句，不追问、不给建议、不复述细节，不猜测结果。")
     if listen:
         return (f"【跨天续聊】对方想自己讲{period}的{target}。简短回应你在听，让对方慢慢讲。"
                 "不追问、不给建议、不复述细节，不猜测结果。")
@@ -187,7 +191,7 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
         return _named_hint(reader, session=session, speaker=speaker, source_id=source_id, text=text,
                            now=now, since=since, until=until, target=target,
                            period="上个月" if month else "上周", limit=limit, disclosed=disclosed,
-                           listen=bool(listen))
+                           listen=listen)
     bound = min(limit, 48)
     rows = reader.session_sources(session, since=since.isoformat(), limit=bound)
     if not rows or rows[0].id != source_id or rows[0].text.strip() != text:

@@ -291,6 +291,22 @@ class ContinuityTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("重新开始", cue)
         self.assertNotIn("捡起来", cue)
 
+    async def test_current_hesitation_takes_priority_over_goal_recap(self):
+        await fixture.FollowupTest.accept(self, "我终于开始练琴了，挺开心的")
+        prompt = await self.return_prompt("接着聊上个月的练琴吧，我有点紧张", seconds=30 * 86400)
+        cue = prompt.partition("【跨天续聊】")[2]
+        self.assertIn("不追问", cue)
+        self.assertNotIn("开心", cue)
+        self.assertNotIn("开始", cue)
+
+    async def test_current_sharing_request_invites_speaker_without_a_question(self):
+        await fixture.FollowupTest.accept(self, "我开始游泳了，有点紧张")
+        prompt = await self.return_prompt("接着聊上个月的游泳，我想分享一下", seconds=30 * 86400)
+        cue = prompt.partition("【跨天续聊】")[2]
+        self.assertIn("不追问", cue)
+        self.assertNotIn("紧张", cue)
+        self.assertNotIn("？", cue)
+
     async def test_first_step_yields_to_listening_request(self):
         await fixture.FollowupTest.accept(self, "我终于开始练琴了")
         prompt = await self.return_prompt("接着聊上个月的练琴，先听我说", seconds=30 * 86400)

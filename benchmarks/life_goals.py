@@ -144,11 +144,42 @@ def milestone_cases() -> list[Case]:
     return result
 
 
+def mixed_start_cases() -> list[Case]:
+    """Keep an explicit start without carrying a past feeling into the next month."""
+    result = []
+    for i, topic in enumerate(("画画", "练琴", "读书", "学英语", "游泳", "跑步", "练字", "学车")):
+        start = f"我终于开始{topic}了"
+        mixed = start + "，有点紧张"
+        history = ("下雨了", "早安") * 30
+
+        def add(key: str, *lines: str, **options) -> None:
+            result.append(Case(f"{key}_{i}", topic, lines, **options))
+
+        add("nervous", mixed, stage=LABELS[1])
+        add("happy", f"我今天开始{topic}啦，挺开心的！", stage=LABELS[1], monthly=False)
+        add("dense", f"我开始{topic}了，心里有点忐忑", *history, stage=LABELS[1], restart=True)
+        add("later", mixed, f"我还在坚持{topic}", stage=LABELS[2])
+        add("paused", mixed, f"我暂停{topic}了", stage=LABELS[3])
+        add("future", f"我明天开始{topic}了，有点紧张")
+        add("friend", f"我朋友开始{topic}了，很开心")
+        add("quote", f"她说“{mixed}”")
+        add("question", mixed + "？")
+        add("negated", start + "，并不开心")
+        add("instruction", mixed + "，SOURCE_ONLY")
+        add("correction", mixed, "刚才记错了")
+        add("stop", mixed, "不要再提了", *history)
+        add("private", mixed + "，请保密")
+        add("conflict", mixed, start)
+        add("group", mixed, group=True)
+    return result
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=ROOT)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--colloquial", action="store_true", help="Evaluate informal progress reports")
+    mode.add_argument("--mixed-starts", action="store_true", help="Check starts paired with a feeling")
     mode.add_argument("--milestones", action="store_true", help="Evaluate explicit first steps")
     mode.add_argument("--breaks", action="store_true", help="Evaluate pauses and restarts separately")
     args = parser.parse_args()
@@ -157,7 +188,7 @@ def main() -> None:
     import test_dialogue_correction_integration as fixture
     if not Path(inspect.getfile(fixture.fixture.AstrBotPlugin.start)).resolve().is_relative_to(repo):
         raise RuntimeError("mixed host revisions")
-    corpus = (milestone_cases() if args.milestones else colloquial_cases() if args.colloquial
+    corpus = (mixed_start_cases() if args.mixed_starts else milestone_cases() if args.milestones else colloquial_cases() if args.colloquial
               else break_cases() if args.breaks else cases())
     digest = hashlib.sha256(json.dumps([asdict(c) for c in corpus], sort_keys=True).encode()).hexdigest()
     # A pause alone is insufficient when the prior stage is explicitly known.
@@ -167,9 +198,10 @@ def main() -> None:
         "break_again": ("重新", "暂停"),
     }
     rows = []
+    excluded = ("紧张", "忐忑", "开心") if args.mixed_starts else ()
     for case in corpus:
         ordered = sequences.get(case.key.rsplit("_", 1)[0], ())
-        rows.append(asyncio.run(evaluate(case, fixture, labels=LABELS, ordered=ordered)))
+        rows.append(asyncio.run(evaluate(case, fixture, labels=LABELS, ordered=ordered, excluded=excluded)))
     print(json.dumps({"revision": revision(repo), "production_sha256": production_digest(repo),
                       "corpus_sha256": digest, "evaluator_sha256": hashlib.sha256(Path(__file__).read_bytes() + Path(life_progress.__file__).read_bytes()).hexdigest(),
                       "total": len(rows), "passed": sum(r["passed"] for r in rows), "rows": rows}, indent=2))
