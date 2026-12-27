@@ -144,8 +144,14 @@ class RuntimeIngress:
                 event_id = str(body.get("event_id") or event.event_id or "")
             except (TypeError, ValueError, OverflowError):
                 return 400, {"error": "invalid_runtime_input"}
+            # The fixed subject can label a whole group. Only bind private owner
+            # events with stable IDs, preserving legacy content-derived Source IDs.
+            speaker = self.owner if (
+                event_id and body.get("subject_key") == self.owner and event.speaker_id == self.owner
+                and event.private and event.scene == "private"
+            ) else ""
             status, saved = self.capture({
-                "subject_key": self.owner, "session": event.session_id, "role": "user",
+                "subject_key": self.owner, "session": event.session_id, "role": "user", "speaker": speaker,
                 "text": event.text, "msg_id": event_id, "at": _event_at(event.event_time),
             })
             if status != 200:

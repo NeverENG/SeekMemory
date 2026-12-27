@@ -115,3 +115,18 @@ test('legacy 204 with a JSON body is treated as an empty plan and the next call 
   assert.deepEqual(await client.plan('owner'), { ok: true, data: null });
   assert.equal((await client.health()).ok, true);
 });
+
+test('diagnostic snapshots return only validated states and aggregates', async t => {
+  const { snapshot } = await import('../src/diagnostics.js');
+  for (const [options, expected] of [[{}, 'ok'], [{ rows: [] }, 'idle'], [{ status: 401 }, 'http_401'],
+    [{ platformStatus: 404 }, 'legacy'], [{ rows: [{ ...row, health: 'error', last_status: 403 }] }, 'error']]) {
+    const ctx = await fixture(t, options);
+    const data = await snapshot(ctx.file);
+    assert.equal(data.state, expected);
+    assert.ok(!JSON.stringify(data).includes(token));
+    if (expected === 'ok') {
+      assert.equal(data.captures, 2);
+      assert.equal(data.pending, 3);
+    }
+  }
+});

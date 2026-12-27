@@ -87,15 +87,21 @@ export function selectLibrary(
     return searchText.includes(query)
   })
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize))
-  const currentPage = Math.max(0, Math.min(state.page, pageCount - 1))
+  // A refresh can move an open detail across pages. Never substitute another ID.
+  const index =
+    state.selectedId === null
+      ? -1
+      : filtered.findIndex((record) => record.id === state.selectedId)
+  const currentPage =
+    index < 0
+      ? Math.max(0, Math.min(state.page, pageCount - 1))
+      : Math.floor(index / pageSize)
   const pageRecords = filtered.slice(
     currentPage * pageSize,
     (currentPage + 1) * pageSize
   )
   const selected =
-    pageRecords.find((record) => record.id === state.selectedId) ??
-    pageRecords[0] ??
-    null
+    (state.selectedId === null ? pageRecords[0] : filtered[index]) ?? null
   const categoryCounts: Record<MemoryCategory, number> = {
     fact: 0,
     scene: 0,

@@ -1,3 +1,5 @@
+import { useId, useRef } from "react"
+import { CopyButton } from "@/ui/copy-button"
 import {
   ArrowUpRight,
   Clock3,
@@ -24,6 +26,8 @@ export function MemoryDetail({
   onNavigate,
   onInspect,
 }: MemoryDetailProps) {
+  const idField = useId()
+  const identifier = useRef<HTMLTextAreaElement>(null)
   const { currentVersion, version, previous, related, setRevision } =
     useMemoryDetail(memory, records)
   return (
@@ -139,11 +143,32 @@ export function MemoryDetail({
                   <dd className="text-right font-mono text-[11px] wrap-anywhere">
                     {memory.session}
                   </dd>
-                  <dt className="text-muted-foreground">记忆 ID</dt>
-                  <dd className="text-right font-mono text-[11px] wrap-anywhere">
-                    {memory.id}
-                  </dd>
                 </dl>
+                <div className="space-y-2">
+                  <label
+                    htmlFor={idField}
+                    className="block text-xs text-muted-foreground"
+                  >
+                    记忆 ID
+                  </label>
+                  <textarea
+                    id={idField}
+                    ref={identifier}
+                    readOnly
+                    rows={2}
+                    spellCheck={false}
+                    className="mt-2 block w-full resize-y rounded-lg border bg-muted/40 p-2 font-mono text-xs break-all focus-visible:ring-2 focus-visible:ring-ring"
+                    value={memory.id}
+                    onFocus={(event) => event.currentTarget.select()}
+                  />
+                  <CopyButton
+                    text={memory.id}
+                    label="复制记忆 ID"
+                    success="已复制记忆 ID，可在召回诊断结果中核对。"
+                    failure="无法自动复制，请选中上方 ID 手动复制。"
+                    onManualCopy={() => identifier.current?.focus()}
+                  />
+                </div>
               </div>
             ),
           },

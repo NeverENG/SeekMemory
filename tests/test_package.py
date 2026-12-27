@@ -2,18 +2,24 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
+import json
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+from http.client import HTTPConnection
 from pathlib import Path
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from scripts.package_gateway import EXTRA, package_gateway  # noqa: E402
 from scripts.package_plugin import package_plugin  # noqa: E402
 from platform_support import symlink_or_skip  # noqa: E402
 
@@ -91,6 +97,178 @@ class PackageTests(unittest.TestCase):
         (self.root / "core/untracked.py").write_text(
             "local_only = True", encoding="utf-8"
         )
+
+    def _prepare_gateway(self) -> None:
+        for name in EXTRA:
+            target = self.root / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / name, target)
+        subprocess.run(["git", "add", "scripts", "adapters/dsh", "start-gateway.command"],
+                       check=True, cwd=self.root)
+        (self.root / "adapters/dsh/src/local-only.js").touch()
+        self.output.mkdir()
+
+    def test_both_packages_reject_missing_deferred_page(self):
+        self._prepare_gateway()
+        assets = self.view / "assets"
+        page = assets / "secondary.js"
+        page.write_bytes(b"page")
+        (assets / "app.js").write_text('import("./secondary.js")')
+        entries = [f"assets/{p.name} {hashlib.sha256(p.read_bytes()).hexdigest()}"
+                   for p in sorted(assets.iterdir())]
+        encoded = base64.b64encode("\n".join(entries).encode()).decode()
+        index = self.view / "index.html"
+        index.write_text(f'<body data-seekmemory-assets="v1:{encoded}">' + index.read_text())
+        package_gateway(self.root, self.output)
+        page.unlink()
+        for build in (package_plugin, package_gateway):
+            with self.assertRaisesRegex(ValueError, "Dashboard"):
+                build(self.root, self.output)
+
+    def test_gateway_version_and_optional_tag(self):
+        self._prepare_gateway()
+        (self.root / "metadata.yaml").write_text('version: "1.2.3-rc.1"\n', encoding="utf-8")
+        archive = package_gateway(self.root, self.output)
+        checksum = archive.with_suffix(".zip.sha256")
+        expected = archive.read_bytes(), checksum.read_bytes()
+        package_gateway(self.root, self.output, tag="v1.2.3-rc.1")
+        self.assertEqual((archive.read_bytes(), checksum.read_bytes()), expected)
+        with self.assertRaisesRegex(ValueError, "不匹配"):
+            package_gateway(self.root, self.output, tag="v1.2.3")
+        self.assertEqual((archive.read_bytes(), checksum.read_bytes()), expected)
+        with ZipFile(archive) as bundle:
+            bundle.extractall(self.output)
+        home = self.output / "empty"
+        home.mkdir()
+        cli = self.output / "SeekMemory-Gateway/scripts/start_gateway.py"
+        result = subprocess.run([sys.executable, "-IBS", str(cli), "--version"], cwd=home,
+                                env={**os.environ, "HOME": str(home), "USERPROFILE": str(home),
+                                     "DSH_HOME": str(home), "PATH": ""},
+                                capture_output=True, check=True, timeout=10)
+        self.assertIn(b"1.2.3-rc.1", result.stdout)
+        self.assertEqual(list(home.iterdir()), [])
+
+    def test_gateway_is_separate_reproducible_and_boots_without_checkout(self):
+        self._prepare_gateway()
+        checksum = self.output / "SHA256SUMS"
+        checksum.write_text("plugin")
+        archive = package_gateway(self.root, self.output)
+        first = archive.read_bytes()
+        self.assertEqual(first, package_gateway(self.root, self.output).read_bytes())
+        self.assertEqual(checksum.read_text(), "plugin")
+        self.assertEqual(archive.with_suffix(".zip.sha256").read_text(),
+                         f"{hashlib.sha256(first).hexdigest()}  {archive.name}\n")
+        with ZipFile(archive) as bundle:
+            names = bundle.namelist()
+            self.assertEqual(len(names), len(set(names)))
+            self.assertTrue(all(p.startswith("SeekMemory-Gateway/") for p in names))
+            self.assertFalse(any(p.endswith(("/main.py", ".db", ".env", "local-only.js"))
+                                 or "/node_modules/" in p or "/test/" in p for p in names))
+            self.assertEqual(bundle.getinfo("SeekMemory-Gateway/start-gateway.command").external_attr >> 16, 0o100755)
+            bundle.extractall(self.output / "space here")
+        gateway = self.output / "space here/SeekMemory-Gateway"
+        home = self.output / "isolated"
+        home.mkdir()
+        code = """
+import pathlib, runpy, sys, threading, webbrowser
+def opened(url):
+    (pathlib.Path.home() / "opened").touch()
+    threading.Event().wait()
+webbrowser.open = opened
+sys.argv = [sys.argv[1], "--panel"]
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+        env = {**os.environ, "HOME": str(home), "USERPROFILE": str(home),
+               "DSH_HOME": str(home), "PATH": ""}
+        args = [sys.executable, "-IBS", "-c", code, str(gateway / "scripts/start_gateway.py")]
+        with subprocess.Popen(args, env=env, cwd=home, stdout=subprocess.DEVNULL) as child:
+            try:
+                deadline = time.monotonic() + 15
+                while not (home / "opened").exists():
+                    self.assertIsNone(child.poll())
+                    self.assertLess(time.monotonic(), deadline)
+                    time.sleep(0.05)
+                # A foreground browser must not block kernel startup or shutdown.
+                folder = home / ".seekmemory/kernel"
+                port = json.loads((folder / "runtime.json").read_text())["port"]
+                conn = HTTPConnection("127.0.0.1", port, timeout=3)
+                try:
+                    conn.request("GET", "/healthz")
+                    self.assertTrue(json.loads(conn.getresponse().read())["ok"])
+                finally:
+                    conn.close()
+            finally:
+                child.terminate()
+                try:
+                    child.wait(timeout=8)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    raise
+        if os.name == "posix":
+            self.assertFalse((folder / "runtime.json").exists())
+            self.assertFalse((folder / ".dashboard.json").exists())
+        self.assertTrue((home / ".seekmemory/kernel/memory.db").is_file())
+        stale = self.view / "assets/obsolete.js"
+        stale.write_text("old version")
+        with self.assertRaisesRegex(ValueError, "未引用"):
+            package_gateway(self.root, self.output)
+        self.assertEqual(first, archive.read_bytes())
+        stale.unlink()
+        (self.root / "adapters/dsh/tools/connect-local.mjs").unlink()
+        with self.assertRaises(ValueError):
+            package_gateway(self.root, self.output)
+
+    def test_gateway_zip_launch_capture_and_uninstall(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("Gateway DSH integration requires Node.js 22.16+")
+        version = subprocess.check_output([node, "-p", "process.versions.node"], text=True)
+        if tuple(map(int, version.split(".")[:2])) < (22, 16):
+            self.skipTest("Gateway DSH integration requires Node.js 22.16+")
+        self._prepare_gateway()
+        with ZipFile(package_gateway(self.root, self.output)) as bundle:
+            bundle.extractall(self.output / "space here")
+        gateway = self.output / "space here/SeekMemory-Gateway"
+        home = self.output / "home"
+        profile = home / "profiles/web"
+        profile.mkdir(parents=True)
+        pkg = profile / "package.json"
+        patch = profile / "cordis.patch.yml"
+        pkg.write_bytes(b"{}")
+        patch.write_bytes(b"# original\n[]\n")
+        env = {**os.environ, **dict.fromkeys(
+            ("HOME", "USERPROFILE", "DSH_HOME", "XDG_CONFIG_HOME"), str(home))}
+        cli = str(gateway / "scripts/start_gateway.py")
+        # Pipe the single-use URL directly to the probe.
+        launch = """
+import contextlib, runpy, sys, webbrowser
+def opened(url):
+    print(url, file=sys.__stdout__, flush=True)
+    return True
+webbrowser.open = opened
+sys.argv = sys.argv[1:]
+with contextlib.redirect_stdout(sys.stderr):
+    runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+        with subprocess.Popen([sys.executable, "-IBS", "-c", launch, cli, "--launch"],
+                              env=env, cwd=home, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL) as child:
+            try:
+                subprocess.run([node, str(ROOT / "tests/fixtures/gateway_probe.mjs"), str(gateway)],
+                               env=env, cwd=home, stdin=child.stdout, check=True, timeout=25)
+            finally:
+                child.terminate()
+                try:
+                    child.wait(timeout=8)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    raise
+        subprocess.run([sys.executable, "-IBS", cli, "--uninstall", "web"], env=env,
+                       cwd=home, check=True, timeout=10, stdout=subprocess.DEVNULL)
+        self.assertEqual(pkg.read_bytes(), b"{}")
+        self.assertEqual(patch.read_bytes(), b"# original\n[]\n")
+        self.assertFalse(os.path.lexists(profile / "node_modules/dsh-seekmemory"))
+        self.assertTrue((home / ".seekmemory/kernel/memory.db").is_file())
 
     def test_runtime_allowlist_and_reproducible_checksum(self) -> None:
         """排除开发及本地文件，保留运行资源。"""

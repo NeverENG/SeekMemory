@@ -12,7 +12,8 @@ from types import ModuleType
 package = ModuleType("_seekmemory_standalone")
 package.__path__ = [str(Path(__file__).resolve().parents[1])]
 sys.modules[package.__name__] = package
-main = importlib.import_module(f"{package.__name__}.adapters.console.server").main
+console = importlib.import_module(f"{package.__name__}.adapters.console.server")
+main = console.main
 
 if __name__ == "__main__":
     raise SystemExit(main())

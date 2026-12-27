@@ -1,15 +1,22 @@
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Button, Input } from "@/ui"
 
 export function ConnectionForm({
   defaultUrl,
   notice,
   onConnect,
+  onReturn,
 }: {
   defaultUrl: string
   notice: string
+  onReturn?: (() => void) | undefined
   onConnect: (url: string, token: string) => Promise<void>
 }) {
+  const address = useRef<HTMLInputElement>(null)
+  const fromGateway = !!onReturn
+  useEffect(() => {
+    if (fromGateway) address.current?.focus()
+  }, [fromGateway])
   const [url, setUrl] = useState(defaultUrl)
   const [token, setToken] = useState("")
   const [error, setError] = useState("")
@@ -35,7 +42,9 @@ export function ConnectionForm({
           <p className="text-sm text-muted-foreground">SeekMemory</p>
           <h1 className="mt-2 text-2xl font-semibold">连接记忆控制台</h1>
           <p className="mt-3 text-sm leading-6 text-muted-foreground">
-            输入本机服务地址和管理员令牌，查看与管理记忆。
+            {fromGateway
+              ? "请填写其他本机控制台的 API 地址和管理员令牌。要重新打开网关，无需填写令牌。"
+              : "输入本机服务地址和管理员令牌，查看与管理记忆。"}
           </p>
         </div>
         <div className="space-y-2">
@@ -43,8 +52,10 @@ export function ConnectionForm({
             API 地址
           </label>
           <Input
+            ref={address}
             id="console-api"
             type="url"
+            placeholder={fromGateway ? "http://127.0.0.1:8766/api/" : undefined}
             required
             value={url}
             disabled={busy}
@@ -81,6 +92,17 @@ export function ConnectionForm({
         <Button className="w-full" type="submit" disabled={busy}>
           {busy ? "正在连接…" : "连接控制台"}
         </Button>
+        {onReturn && (
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full"
+            disabled={busy}
+            onClick={onReturn}
+          >
+            返回网关启动指引
+          </Button>
+        )}
       </form>
     </main>
   )

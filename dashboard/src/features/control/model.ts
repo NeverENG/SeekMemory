@@ -221,9 +221,22 @@ export type RuntimeStatus = z.infer<typeof statusSchema>
 export type OperationEvent = z.infer<typeof eventSchema>
 export type Diagnostic = z.infer<typeof diagnosticSchema>
 export type UpdateCommand = z.infer<typeof updateSchema>
+export class DiagnosticUnavailable extends Error {
+  constructor(reason: "busy" | "timeout" | "network") {
+    super(
+      {
+        busy: "网关繁忙，未接收本次诊断。请稍后重试。",
+        timeout: "诊断超时，网关可能仍在处理。请稍后重试。",
+        network: "未能收到诊断结果。请检查网关连接后重试。",
+      }[reason]
+    )
+  }
+}
+
 export type DiagnosticQuery = ApiRequest<"diagnose">
 
 export interface ManagementClient {
+  traceSource?: "snapshot" | "gateway"
   console?: import("../shell/model.ts").ConsoleClient
   traces(query?: TraceQuery): Promise<TraceSnapshot>
   records(): Promise<readonly MemoryRecord[]>
@@ -257,4 +270,19 @@ export function selectDisclosure(result: Diagnostic) {
     .safeParse(result.info["disclosure"])
   if (!parsed.success) return []
   return Object.entries(parsed.data).map(([id, level]) => ({ id, level }))
+}
+
+/** Candidate eligibility and disclosure are independent observations, not proof of injection. */
+export function lookupCandidate(result: Diagnostic, input: string) {
+  const id = input.trim()
+  if (!id) return null
+  const visible = result.visible.includes(id)
+  const excluded = result.excluded.includes(id)
+  let candidate: "eligible" | "excluded" | "unlisted" | "conflict" = "unlisted"
+  if (visible && excluded) candidate = "conflict"
+  else if (visible) candidate = "eligible"
+  else if (excluded) candidate = "excluded"
+  const level =
+    selectDisclosure(result).find((item) => item.id === id)?.level ?? null
+  return { candidate, level }
 }

@@ -12,6 +12,11 @@ import subprocess
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
+if __package__:
+    from .dashboard_assets import verify_assets
+else:
+    from dashboard_assets import verify_assets
+
 RUNTIME_FILES = {
     "main.py",
     "metadata.yaml",
@@ -120,6 +125,7 @@ def package_plugin(root: Path, output: Path, tag: str = "") -> Path:
         for ref in references
     ):
         raise ValueError("入口 HTML 必须通过相对路径引用已打包的生产资源")
+    verify_assets(view, html, references)
     for name in files:
         path = root / name
         if path.suffix not in {".css", ".js"}:

@@ -8,14 +8,18 @@ export function PersonaFields({
   onChange,
   errors = {},
   disabled = false,
+  pendingStyle,
 }: {
   value: PersonaSettings
   onChange: (value: PersonaSettings) => void
   errors?: FieldErrors
   disabled?: boolean
+  pendingStyle?: { name: string; change: (name: string) => void }
 }) {
   const id = useId()
-  const [newKey, setNewKey] = useState("")
+  const [localName, setLocalName] = useState("")
+  const newKey = pendingStyle?.name ?? localName
+  const setNewKey = pendingStyle?.change ?? setLocalName
   const [styleError, setStyleError] = useState("")
   const updateStyle = (key: string, next: PersonaSettings["style"][string]) =>
     onChange({ ...value, style: { ...value.style, [key]: next } })
@@ -126,6 +130,11 @@ export function PersonaFields({
             添加风格
           </Button>
         </div>
+        {pendingStyle && newKey.trim() && (
+          <p className="text-xs text-muted-foreground">
+            保存前请添加这项风格，或清空风格名称。
+          </p>
+        )}
         {(styleError || errors["style"]) && (
           <p role="alert" className="text-sm text-destructive">
             {styleError || errors["style"]}

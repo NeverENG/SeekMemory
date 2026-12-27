@@ -263,6 +263,47 @@ webui/                宿主无关 API / journal / trace
 
 ## Quick Start
 
+### 先在本机试一次
+
+有源码和 Python 3.10+ 即可，不需要 AstrBot、模型密钥或额外依赖。macOS 可双击仓库根目录的 `try-memory.command` 直接进入交互模式。也可以在仓库根目录运行以下命令。
+
+```bash
+python scripts/try_memory.py
+python scripts/try_memory.py --interactive
+```
+
+第一条命令演示写入、重新打开记忆库、召回和未命中。第二条从空库开始，逐行输入以下内容即可自己试。
+
+```text
+记住 我周六去西湖骑车
+重开
+问 周六去哪里骑车？
+退出
+```
+
+这里由你直接指定要保存的事实，看到的是实际召回片段。程序不生成聊天回复，不读取已有记忆库，正常退出后清理临时库。请用虚构内容体验。
+
+### 启动持久网关并接入 DeepSeek Harness
+
+GitHub Release 目前提供 AstrBot 插件。独立网关可从干净的 Git 检出[本地构建并校验](docs/zh/guides/webui.md#本地构建独立网关包)，也可向可信构建方取得 ZIP 和配套校验文件。使用源码时直接在仓库根目录启动。使用预构建包时，先按指南校验再解压，进入 `SeekMemory-Gateway` 目录，无需安装 Git 或 pnpm。参见[网关启动与恢复说明](scripts/gateway-quickstart.md)。
+
+macOS 双击 `start-gateway.command` 并按回车，或在解压目录或仓库根目录运行对应系统的命令。首次接入个人 DSH 前，先打开一次宿主创建配置，然后退出宿主。
+
+```bash
+# macOS / Linux
+/bin/sh start-gateway.command --launch
+
+# Windows
+python scripts/start_gateway.py --launch
+```
+
+启动器会在缺少页面时用 pnpm 构建 Dashboard，备份并接入唯一的 DSH 配置，启动网关并在本机浏览器自动登录管理界面。需要 Python 3.10+，DSH 接入需要 Node.js 22.16+。多个配置请先用 `--status` 核对名称，再用 `--launch --connect-dsh desktop` 接入，将 desktop 换成实际的未接入配置名，无配置也可以使用 Dashboard。重新打开宿主后，在 Dashboard 顶部点“网关在线”查看实际活动。
+
+选 0 仅启动网关，选 7 打开管理界面且不修改 DSH。前台运行时保留窗口，按 Ctrl+C 停止。选 1 查看终端状态，选 6 恢复配置并关闭自启。记忆保存在 `~/.seekmemory/kernel/memory.db`。同一配置的会话共用一个主体，仅供单用户使用。详见 [DSH 接入与恢复](adapters/dsh/README.md)。
+
+
+### 安装 AstrBot 插件
+
 优先使用 [最新 Release](https://github.com/NeverENG/SeekMemory/releases/latest) 中的 `astrbot_plugin_seekmemory.zip`，在 AstrBot 里通过 ZIP 安装。
 
 源码安装：

@@ -1,19 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { MemoryRecord, MemorySource } from "../memory/model.ts"
-import type {
-  ManagementClient,
-  RuntimeStatus,
-  OperationEvent,
-} from "./model.ts"
+import type { ManagementClient, RuntimeStatus } from "./model.ts"
+
+import type { systemSections } from "./sections.ts"
 
 type PendingAction =
   | { kind: "extract" | "weekly" }
   | { kind: "cancel"; taskId: string }
 
-export function useControl(client: ManagementClient) {
+export function useControl(
+  client: ManagementClient,
+  section: (typeof systemSections)[number]["id"]
+) {
   const [source, setSource] = useState<MemorySource>({ status: "loading" })
   const [status, setStatus] = useState<RuntimeStatus | null>(null)
-  const [events, setEvents] = useState<OperationEvent[]>([])
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
   const [scope, setScope] = useState<MemoryRecord["scope"] | "all">("all")
@@ -26,19 +26,20 @@ export function useControl(client: ManagementClient) {
   const acting = useRef(false)
   const refresh = useCallback(
     (force = false): Promise<void> => {
+      if (section !== "memory" && section !== "runtime")
+        return Promise.resolve()
       if (loading.current && !force) return loading.current
       const version = ++requestVersion.current
       const pending = Promise.allSettled([
-        Promise.resolve().then(() => client.records()),
+        section === "memory"
+          ? Promise.resolve().then(() => client.records())
+          : null,
         Promise.resolve().then(() => client.status()),
-        Promise.resolve().then(() => client.events()),
       ])
-        .then(([records, runtime, log]) => {
+        .then(([records, runtime]) => {
           // 写入后的刷新取代先前读取，旧请求的错误也应失效。
           if (!mounted.current || version !== requestVersion.current) return
-          if (records.status === "fulfilled")
-            setSource({ status: "ready", records: records.value })
-          else
+          if (records.status === "rejected")
             setSource({
               status: "error",
               message:
@@ -46,11 +47,12 @@ export function useControl(client: ManagementClient) {
                   ? records.reason.message
                   : "记忆读取失败",
             })
+          else if (records.value)
+            setSource({ status: "ready", records: records.value })
           if (runtime.status === "fulfilled") setStatus(runtime.value)
           else setStatus(null)
-          if (log.status === "fulfilled") setEvents(log.value)
           const messages = new Set<string>()
-          for (const result of [records, runtime, log]) {
+          for (const result of [records, runtime]) {
             if (result.status !== "rejected") continue
             messages.add(
               result.reason instanceof Error
@@ -66,11 +68,14 @@ export function useControl(client: ManagementClient) {
       loading.current = pending
       return pending
     },
-    [client]
+    [client, section]
   )
   useEffect(() => {
     mounted.current = true
-    void refresh()
+    const initial = requestVersion.current
+    void Promise.resolve().then(() => {
+      if (initial === requestVersion.current) void refresh()
+    })
     return () => {
       mounted.current = false
       requestVersion.current += 1
@@ -123,7 +128,6 @@ export function useControl(client: ManagementClient) {
   return {
     source: filteredSource,
     status,
-    events,
     error,
     busy,
     scope,

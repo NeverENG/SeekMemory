@@ -209,6 +209,15 @@ void test("pack form labels fields, preserves structured settings, and hides con
       /包标识需为 2–64 位/
     )
     assert.ok(button("保存新包").disabled)
+    const beforeCopy = cancelled
+    await act(async () => button("另存为新包").click())
+    await act(async () => button("取消").click())
+    assert.equal(cancelled, beforeCopy)
+    await act(async () => button("保留草稿").click())
+    assert.ok(node.querySelector("form")?.hidden === false)
+    await act(async () => button("取消").click())
+    await act(async () => button("放弃并关闭").click())
+    assert.equal(cancelled, beforeCopy + 1)
     assert.equal((await client.packs("mine")).total, 1)
   } finally {
     await act(async () => root.unmount())

@@ -1,6 +1,7 @@
 import {
   selectAttribution,
   selectDisclosure,
+  lookupCandidate,
 } from "../src/features/control/model.ts"
 import assert from "node:assert/strict"
 import test from "node:test"
@@ -235,4 +236,40 @@ void test("披露展示保留静默和未知级别，不把缺失或损坏结果
     selectDisclosure({ ...result, info: { disclosure: { a: 1 } } }),
     []
   )
+})
+
+void test("按完整记忆 ID 独立核对候选资格和披露，不从正文或相似 ID 推断", () => {
+  const result = {
+    block: "missing",
+    visible: ["A", "AB", "other"],
+    excluded: ["a", "other"],
+    info: { disclosure: { A: "silence", future: "custom" } },
+  }
+  assert.equal(lookupCandidate(result, "  "), null)
+  assert.deepEqual(lookupCandidate(result, " A "), {
+    candidate: "eligible",
+    level: "silence",
+  })
+  assert.deepEqual(lookupCandidate(result, "AB"), {
+    candidate: "eligible",
+    level: null,
+  })
+  assert.deepEqual(lookupCandidate(result, "a"), {
+    candidate: "excluded",
+    level: null,
+  })
+  assert.deepEqual(lookupCandidate(result, "other"), {
+    candidate: "conflict",
+    level: null,
+  })
+  assert.deepEqual(lookupCandidate(result, "future"), {
+    candidate: "unlisted",
+    level: "custom",
+  })
+  for (const id of ["missing", "toString", "__proto__", "B"]) {
+    assert.deepEqual(lookupCandidate(result, id), {
+      candidate: "unlisted",
+      level: null,
+    })
+  }
 })

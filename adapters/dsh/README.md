@@ -4,6 +4,42 @@
 
 内核留在 Python 侧、以本机 loopback 契约对外；这个包只做协议桥：**捕获 → 召回 → 人格**，内核不可达时整体 fail-open（对话不受影响）。
 
+## 从源码接入个人 DSH
+
+在同一台机器上准备 Python 3.10+ 和 Node.js 22.16+，启动一次 DSH 创建配置后退出宿主。在 SeekMemory 仓库根目录执行以下命令。使用其他配置时将 `desktop` 换成实际名称，例如 `web`。
+
+```bash
+python scripts/start_gateway.py --connect-dsh desktop
+```
+
+- 工具在 `$DSH_HOME/profiles`（默认 `~/.dsh/profiles`）查找已有配置，将原始清单和已有补丁备份到 `seekmemory-backups`，链接当前源码，并写入发现文件的绝对路径。请保留源码目录。自定义补丁或冲突安装需手动合并。
+- 所有会话共用 `loopback:default`，请勿用于多人宿主。工具不配置模型或自动开启抽取。保留网关窗口，重启宿主，发一条消息，再在仓库根目录运行 `node adapters/dsh/scripts/doctor.mjs` 检查连接及活动。
+- 以后运行 `python scripts/start_gateway.py` 即可。默认数据目录为 `~/.seekmemory/kernel`。若首次指定 `--data-dir`，之后启动也要使用同一目录。请勿分享含令牌的 `runtime.json`。
+- 自动卸载遇到手工修改会停止。需要手动恢复时先退出宿主，核对安装后是否有其他修改。从打印的备份目录恢复 `package.json` 和原有 `cordis.patch.yml`，原先没有补丁时移除工具生成的补丁。仅移除配置下的 `node_modules/dsh-seekmemory` 链接，保留源码和记忆库。
+
+### 用户自启与连接面板
+
+macOS 双击仓库根目录的 `start-gateway.command` 打开菜单。命令行也可以在仓库根目录运行以下操作。首次启用前先停止前台网关。
+
+| 操作 | 命令 |
+| --- | --- |
+| 自动选择唯一的 DSH 配置并启用自启 | `python scripts/start_gateway.py --connect-dsh --enable-autostart` |
+| 只安装并启动网关服务 | `python scripts/start_gateway.py --enable-autostart` |
+| 查看自启、已发现的配置、鉴权、队列和本次启动以来的 DSH 活动 | `python scripts/start_gateway.py --status` |
+| 构建缺失页面、接入唯一 DSH 并打开 Dashboard | `python scripts/start_gateway.py --launch` |
+| 打开 Dashboard 管理界面，保持现有 DSH 配置 | `python scripts/start_gateway.py --panel` |
+| 每 3 秒刷新终端面板，按 Ctrl+C 退出查看 | `python scripts/start_gateway.py --watch` |
+| 停止服务并关闭自启 | `python scripts/start_gateway.py --disable-autostart` |
+| 退出宿主后恢复指定配置，移除链接并关闭网关自启 | `python scripts/start_gateway.py --uninstall desktop` |
+
+从源码运行时，`--launch` 和 `--panel` 会检查 Dashboard 入口资源和源码修改时间。缺少资源或源码较新时需要 Node.js 和 pnpm。启动器在临时目录构建，通过检查后再替换入口，并为已打开的页面保留旧资源。构建失败会在接入 DSH 前停止。如果更新时保留了文件时间，或要清理旧资源，请先关闭管理页面，再运行 `pnpm --dir dashboard build`。只有一个 DSH 配置时，`--launch` 尝试自动接入。没有配置、存在多个配置或自定义补丁冲突时，仍可打开 Dashboard。多个配置可用 `--launch --connect-dsh web` 显式选择。接入后请重启宿主。
+
+菜单 7 和 `--panel` 现在打开具有管理权限的原 Dashboard。顶部的网关状态按钮可展开诊断详情，每 3 秒刷新。点击“重新检查”可立即读取状态。网关在线时，请在宿主发一条消息验证 DSH 接入。最近请求成功只表示该次请求通过，失败次数按本次启动累计，待抽取数量覆盖整个网关。关闭标签页不停止网关。登录票据一次有效，45 秒后过期。刷新、断开或链接失效时，页面会提示如何重新打开。默认目录可选菜单 7，自定义目录请用 `--panel` 并带上原来的 `--data-dir` 参数。无需手填令牌。请勿分享打开链接、`.dashboard.json` 或 `runtime.json`。仅查看终端状态请用 `--status`。
+
+有多个配置时请在 `--connect-dsh` 或 `--uninstall` 后写明名称。已接入源码表示发现插件链接，实际活动以业务请求计数为准。卸载保留数据库和备份，关闭自启会影响共用此服务的其他配置。前台网关需单独按 Ctrl+C 停止。
+
+macOS 使用当前用户的 LaunchAgent，Linux 使用 systemd 用户服务。默认在用户登录后启动，Linux 已启用 linger 时可随用户管理器在开机时启动。工具不会更改 linger。请保持解释器、源码路径和数据目录不变，移动前先关闭自启。服务只运行 Python 网关，DSH 宿主和模型由用户单独启动与配置。
+
 ## 归属（ownership）
 
 本适配器**随本仓库维护**，位于 `adapters/dsh/`，与 `adapters/` 下的 AstrBot 适配器并列，是同一个内核的第二个宿主；不是仓库之外的第三方包。

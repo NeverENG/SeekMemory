@@ -42,6 +42,7 @@ class RuntimeGateHostTest(unittest.IsolatedAsyncioTestCase):
         event = SimpleNamespace(
             call_llm=initial_stop, _has_send_oper=False,
             is_at_or_wake_command=awake, get_result=lambda: None,
+            get_ui_interaction=lambda: None,
             get_extra=lambda key, default=None: extras.get(key, default),
             set_extra=lambda key, value: extras.__setitem__(key, value),
         )

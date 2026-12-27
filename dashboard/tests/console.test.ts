@@ -3,13 +3,17 @@ import { detailSchema } from "../src/features/control/model.ts"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { Window } from "happy-dom"
-import { act, createElement, useEffect } from "react"
+import { act, createElement, useEffect, StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { parseRoute, seedSchema } from "../src/features/shell/model.ts"
 import { filterGraph, layoutGraph } from "../src/features/memory-graph/model.ts"
 import { loadGraph } from "../src/dev/load-fixtures.ts"
 import { useResource } from "../src/features/shell/use-resource.ts"
-import { useRoute } from "../src/features/shell/routing.ts"
+import {
+  useRoute,
+  type Guard,
+  type RouteChange,
+} from "../src/features/shell/routing.ts"
 
 void test("hash links validate pages and preserve encoded node identities", () => {
   assert.deepEqual(parseRoute("#/memory?node=a%2Fb%20c"), {
@@ -94,9 +98,16 @@ void test("stale async results, unmount and hash back/forward do not leak old pa
   const fast = () => Promise.resolve("fresh")
   let vm: ReturnType<typeof useResource<string>> | undefined
   let route: ReturnType<typeof useRoute> | undefined
-  function Probe({ read }: { read: () => Promise<string> }) {
-    const state = useResource(read),
-      page = useRoute()
+  const guard: { current: Guard | null } = { current: null }
+  function Probe({
+    read,
+    initial,
+  }: {
+    read: () => Promise<string>
+    initial?: string
+  }) {
+    const state = useResource(read, initial),
+      page = useRoute(guard)
     useEffect(() => {
       vm = state
       route = page
@@ -105,12 +116,72 @@ void test("stale async results, unmount and hash back/forward do not leak old pa
   }
   const root = createRoot(document.createElement("div"))
   try {
+    let calls = 0
+    const session = async () => "live-" + String(++calls)
+    const mountSession = async (read: () => Promise<string>) =>
+      act(async () =>
+        root.render(
+          createElement(
+            StrictMode,
+            null,
+            createElement(Probe, { read, initial: "handshake" })
+          )
+        )
+      )
+    await mountSession(session)
+    assert.equal(calls, 0)
+    assert.equal(vm?.data, "handshake")
+    assert.equal(vm?.loading, false)
+    await act(async () => vm?.reload())
+    assert.equal(vm?.data, "live-1")
+    await mountSession(fast)
+    assert.equal(vm?.data, "fresh")
+    await mountSession(session)
+    assert.equal(vm?.data, "live-2")
     await act(async () => root.render(createElement(Probe, { read: slow })))
     assert.equal(vm?.loading, true)
     await act(async () => root.render(createElement(Probe, { read: fast })))
     assert.equal(vm?.data, "fresh")
     await act(async () => finish("stale"))
     assert.equal(vm?.data, "fresh")
+    let reject: (reason: Error) => void = () => {
+      throw Error("not started")
+    }
+    const controlled = () =>
+      new Promise<string>((resolve, fail) => {
+        finish = resolve
+        reject = fail
+      })
+    await act(async () =>
+      root.render(createElement(Probe, { read: controlled }))
+    )
+    assert.ok(vm)
+    assert.equal(await vm.refreshIf(() => true), false)
+    await act(async () => finish("baseline"))
+    let accepted = true
+    const pendingRefresh = vm.refreshIf(() => accepted)
+    accepted = false
+    await act(async () => finish("late"))
+    assert.equal(await pendingRefresh, false)
+    assert.equal(vm.data, "baseline")
+    const failed = vm.refreshIf(() => true)
+    reject(Error("offline"))
+    await assert.rejects(failed, /offline/)
+    assert.equal(vm.data, "baseline")
+    assert.equal(vm.error, "")
+    const staleRefresh = vm.refreshIf(() => true)
+    const finishOld = finish
+    await act(async () => {
+      void vm?.reload()
+    })
+    await act(async () => finish("after save"))
+    await act(async () => finishOld("obsolete"))
+    assert.equal(await staleRefresh, false)
+    assert.equal(vm.data, "after save")
+    const retry = vm.refreshIf(() => true)
+    await act(async () => finish("recovered"))
+    assert.equal(await retry, true)
+    assert.equal(vm.data, "recovered")
     for (const hash of [
       "#/memory?node=load-2",
       "#/home",
@@ -124,6 +195,29 @@ void test("stale async results, unmount and hash back/forward do not leak old pa
       assert.equal(route?.node, parseRoute(hash).node)
     }
     await act(async () => root.render(createElement(Probe, { read: slow })))
+    const pending: RouteChange[] = []
+    guard.current = (change) => {
+      if (change) pending.push(change)
+    }
+    const navigate = async (hash: string) => {
+      await act(async () => {
+        dom.location.hash = hash
+        dom.dispatchEvent(new dom.HashChangeEvent("hashchange"))
+      })
+    }
+    await navigate("#/home")
+    assert.equal(route?.page, "memory")
+    await act(async () => pending.at(-1)?.stay())
+    assert.equal(dom.location.hash, "#/memory?node=load-2")
+    await navigate("#/studio")
+    const stale = pending.at(-1)
+    await navigate("#/persona?revision=7")
+    assert.equal(stale?.leave(), false)
+    assert.equal(route?.page, "memory")
+    await act(async () => {
+      assert.equal(pending.at(-1)?.leave(), true)
+    })
+    assert.equal(route?.revision, 7)
     await act(async () => root.unmount())
     await act(async () => finish("after-unmount"))
   } finally {

@@ -4,6 +4,8 @@ SeekMemory 为长期对话提供可追溯、可修订的记忆。文档描述当
 
 ## 从这里开始
 
+从源码运行 `python scripts/try_memory.py` 可离线体验写入、重开和召回。加 `--interactive` 可从空库开始输入「记住 一句话」「重开」「问 一个问题」「退出」。需要 Python 3.10+。体验使用临时库，由用户明确指定事实，不调用模型。正常退出后删除临时库。
+
 - [架构总览](architecture/overview.md)：核心数据模型、分层边界和写入/召回流程。
 - [模块设计](architecture/modules/core.md)：按代码模块查看职责与协作方式。
 - [开发环境与验证](guides/development.md)：后端、控制台、接口和测试层的常用操作。

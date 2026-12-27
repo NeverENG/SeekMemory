@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState } from "react"
+import { useDraftGuard } from "@/features/shell/draft-guard"
+import {
+  type Ref,
+  useImperativeHandle,
+  useEffect,
+  useRef,
+  useState,
+} from "react"
 import { Button, JsonView } from "@/ui"
 import type { ConsoleClient, PersonaBundle } from "@/features/shell/model"
 import { PersonaFields } from "@/features/persona/views/persona-fields"
@@ -15,12 +22,14 @@ import { useArtworkImport } from "../use-artwork-import"
 import { PackMetadataFields } from "./pack-metadata-fields"
 
 export function PackEditor({
+  ref,
   initial,
   client,
   blocked,
   onSaved,
   onCancel,
 }: {
+  ref?: Ref<() => void>
   initial: PackDraft
   client: ConsoleClient
   blocked: boolean
@@ -28,6 +37,8 @@ export function PackEditor({
   onCancel: () => void
 }) {
   const [pack, setPack] = useState<PersonaBundle>(initial.pack)
+  const [baseline, setBaseline] = useState(initial.pack)
+  const [styleName, setStyleName] = useState("")
   const [target, setTarget] = useState<{
     reference: string
     result: PackLookup
@@ -70,6 +81,8 @@ export function PackEditor({
   const save = async () => {
     if (
       acting.current ||
+      prompt ||
+      !!styleName.trim() ||
       blocked ||
       !lookup ||
       reviewRequired ||
@@ -120,14 +133,18 @@ export function PackEditor({
     try {
       const result = await client.packLookup(reference)
       setTarget({ reference, result })
-      if (reviewRequired && result.pack)
-        setPack({
+      if (reviewRequired && result.pack) {
+        const fresh = {
           ...result.pack,
           seed: {
             ...result.pack.seed,
             version: nextVersion(result.pack.seed.version),
           },
-        })
+        }
+        setPack(fresh)
+        setBaseline(fresh)
+        setStyleName("")
+      }
       setReviewRequired(false)
       setError("")
       setErrors({})
@@ -138,22 +155,46 @@ export function PackEditor({
       setReloading(false)
     }
   }
+  // Compare artwork separately so typing never serializes a multi-megabyte PNG.
+  const dirty = Boolean(
+    reviewRequired ||
+    styleName ||
+    pack.artwork !== baseline.artwork ||
+    pack.licenseText !== baseline.licenseText ||
+    JSON.stringify(pack.seed) !== JSON.stringify(baseline.seed)
+  )
+  const { prompt, requestClose, requestReload } = useDraftGuard({
+    dirty,
+    busy: busy || upload.reading,
+    acting,
+    reloading,
+    onClose: onCancel,
+    onReload: reload,
+    subject: "当前人格包草稿（含封面）",
+  })
+  useImperativeHandle(ref, () => requestClose, [requestClose])
   let saveLabel = "保存新包"
   if (lookup?.pack) saveLabel = "保存包更新"
   if (busy) saveLabel = "保存中…"
   return (
-    <section
-      className="console-panel my-5 min-w-0 p-5 sm:p-6"
-      aria-label="人格包编辑器"
-    >
+    <section className="min-w-0" aria-label="人格包编辑器">
+      {prompt}
       <form
-        className="mx-auto max-w-2xl space-y-5"
+        hidden={!!prompt}
+        className="space-y-5 p-6"
         onSubmit={(e) => {
           e.preventDefault()
           void save()
         }}
       >
-        <h2 className="text-xl font-semibold">{initial.title}</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-xl font-semibold">{initial.title}</h2>
+          {dirty && (
+            <span role="status" className="text-xs text-muted-foreground">
+              有未保存的修改
+            </span>
+          )}
+        </div>
         <p className="text-sm text-muted-foreground">
           保存的是可重复使用的蓝图。保存后可到预览中应用到当前人格。
         </p>
@@ -163,6 +204,7 @@ export function PackEditor({
         >
           <legend className="sr-only">人格包内容</legend>
           <PersonaFields
+            pendingStyle={{ name: styleName, change: setStyleName }}
             value={{
               name: pack.seed.name,
               persona: pack.seed.persona,
@@ -259,8 +301,9 @@ export function PackEditor({
             type="button"
             variant="outline"
             disabled={reloading}
-            onClick={() => {
-              void reload()
+            onClick={(event) => {
+              if (reviewRequired) requestReload(event.currentTarget)
+              else void reload()
             }}
           >
             {reviewRequired
@@ -277,6 +320,7 @@ export function PackEditor({
               reloading ||
               reviewRequired ||
               upload.reading ||
+              !!styleName.trim() ||
               !lookup
             }
           >
@@ -299,8 +343,8 @@ export function PackEditor({
           <Button
             type="button"
             variant="ghost"
-            disabled={busy || reloading}
-            onClick={onCancel}
+            disabled={busy || reloading || upload.reading}
+            onClick={requestClose}
           >
             取消
           </Button>

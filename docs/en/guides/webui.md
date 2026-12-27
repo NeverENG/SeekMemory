@@ -5,6 +5,65 @@
 Install the SeekMemory Release plugin and reload it in AstrBot. Open the management interface from the SeekMemory plugin card's plugin-view entry. Plugin configuration remains in the AstrBot configuration page. Opening a static HTML page or running pnpm dev:host does not connect to the production plugin; use dashboard Mock mode for local previews.
 
 The AstrBot entry requires the host's authenticated administrator context; the standalone entry uses a separate administrator token. The interface can read the complete memory catalog and original evidence, so use it only in a trusted admin session.
+The plugin and its Dashboard have separate host requirements. The AstrBot 4.24.1 Python package lacks `astrbot.api.web`, so SeekMemory skips management route registration. If the log reports “宿主不支持插件 Web API”, use a host with that API. The management API integration tests passed on 4.30.5.
+
+The standalone home page uses the status returned when you connect. It offers initial persona selection only when the engine is ready and has no current persona. If the engine is starting, refresh from the sidebar later. If reading status fails, choose “重试连接”.
+
+The console loads additional page scripts when you open those pages. If a page fails to load, select “重试” or switch pages from the sidebar without disconnecting.
+
+The console loads the editor when you first open “编辑与审计”. If loading fails, retry in the drawer or press Esc to cancel. A late response will not reopen a cancelled editor.
+
+The sidebar refresh button reads the console status again. Switching pages, opening an editor or entering text while waiting discards the late refresh. If the read fails, the current page stays open and you can select “重试刷新”. Expired sessions still disconnect.
+
+## Build the local gateway bundle
+
+Before opening the Dashboard, the launcher checks the scripts, styles, fonts and images for this build. In a source checkout it attempts a rebuild when files are missing or damaged. If the launcher reports incomplete Dashboard assets, verify the ZIP checksum and extract the complete bundle again. Keep your memory directory intact.
+
+In a clean checkout run `pnpm --dir dashboard install --frozen-lockfile`, `pnpm --dir dashboard build` and `python3 scripts/package_gateway.py`. This builds `dist/seekmemory-gateway.zip` and its `.zip.sha256` checksum locally. GitHub Releases currently distribute only the AstrBot plugin and its checksum. Build the standalone gateway from a Git checkout or obtain it from a trusted builder.
+
+Before extracting, put `seekmemory-gateway.zip` and a trusted builder’s `seekmemory-gateway.zip.sha256` in the same directory. Run the appropriate command there (use `cd dist` first after a local build).
+
+- macOS: `shasum -a 256 -c seekmemory-gateway.zip.sha256`
+- Linux: `sha256sum -c seekmemory-gateway.zip.sha256`
+- Windows PowerShell: `Get-FileHash .\seekmemory-gateway.zip -Algorithm SHA256`. Compare the Hash value with the first field in the checksum file, ignoring case.
+
+A checksum verifies file integrity only. If the source is unknown, the trusted checksum is missing or verification fails, stop and obtain a fresh copy from a trusted source. After verification, extract the entire bundle and enter `SeekMemory-Gateway`.
+
+Optionally pass `--tag vX.Y.Z` to the packaging command to check `metadata.yaml`. A mismatch leaves previous artifacts untouched.
+
+Before upgrading, run `/bin/sh start-gateway.command --version` (Windows: `python scripts/start_gateway.py --version`) to check the extracted folder. Gateway details show the version loaded at process startup, which may be unknown for older gateways. Opening the Dashboard from a new folder may reuse the old process. Compare ZIP checksums to distinguish builds sharing a version. After shutdown, keep the old package and back up the entire data directory. Check data compatibility before rollback. Avoid opening upgraded data directly with an older program.
+
+Extract the entire folder and read the bundled `README.md`. With Python 3.10 or later, run `/bin/sh start-gateway.command --panel` on macOS or Linux, or `python scripts/start_gateway.py --panel` on Windows from the extracted folder. No Git or pnpm installation is needed. DSH integration also needs Node.js 22.16 or later. Both the adapter and autostart reference the extracted path. Uninstall the integration and disable autostart from the original location before moving it.
+
+## Verify DSH on first launch
+
+Open the gateway details when the top bar reads “网关在线 · 待验证”. Discovery reflects the gateway process environment and omits profile names and paths. If no profile appears, start DeepSeek Harness once, check `DSH_HOME` and select “重新检查”.
+
+To connect a new profile, quit the host and select the gateway operating system under “如何接入 DSH 配置”. Copy the command and run it from the extracted folder or repository root. For multiple profiles, run the status command (`--status`) first. Find the active profile in the terminal’s DSH list. Only for an unconnected entry (未接入), enter its case-sensitive name in the page and copy the generated connection command. The page checks the format locally without sending the name to the gateway. Use the gateway’s `DSH_HOME` for both steps. For each command, include the original `--data-dir` option for a custom directory. The launcher backs up and modifies the selected profile. Check any existing custom installation first.
+
+A source link alone cannot confirm activity. Restart the corresponding host, send a message and check that the capture count increases. Once a request arrives, gateway details show actual activity and stop scanning profiles.
+
+Background requests also count as activity. The top bar keeps its pending label until the first capture. Open gateway details and wait for the capture counter to appear before sending a message. Manual checks keep the baseline. Closing the drawer, losing the connection or observing a counter rollback resets it. Captures may include other sessions, assistant replies and retries. They cannot confirm storage of a particular message. New DSH HTTP failures and host error reports appear separately even if another request succeeds before the next check. Missing host error counters on older gateways mean the count is unknown. Resetting the observation leaves gateway totals intact.
+
+To test another turn, select “重新计数” and wait for the new counters before sending a message. This sets a new baseline in the current view and preserves gateway totals. Successful DSH recall and runtime context requests include misses, retries and other sessions. Open the read-only recall diagnostic to preview what a query would inject. This does not count as a DSH request.
+
+### Check extraction progress
+
+Gateway details show successful DSH extraction submissions during this observation separately from pending messages across the gateway. The arrow compares the starting count with the latest reading. An unknown value prevents comparison. Other hosts may process messages, and a successful submission can write zero memories.
+
+Automatic extraction defaults to off in the DSH adapter. One-click setup leaves it off for new profiles. Check `extractEnabled`, `llmProvider` and `llmModel` in the host. Enabling extraction can incur model charges. The loop checks about once a minute when idle and backs off after failures. Rechecking Dashboard status never triggers extraction.
+
+## Reopen the local gateway
+
+If the top bar shows “状态读取失败”, keep the page open. Open gateway details to wait for an automatic retry or select “重新检查”. A temporary read failure does not require refreshing or disconnecting. If failures persist, expand “多次失败后如何重新打开”, select the gateway operating system and copy the command. A new page will not inherit unsaved input. Expired sessions require a new sign-in.
+
+If the default browser fails to open or keeps waiting, leave the gateway terminal open. In another terminal in the same folder, run `/bin/sh start-gateway.command --status` or use `--watch` for live checks (Node.js 22.16+ required). Once the local browser is available, reopen with `--panel`. On Windows, use `python scripts/start_gateway.py` with the same flags. Always include the original `--data-dir` for a custom directory.
+
+If the gateway accepts the launch link but the status request times out or the queue is full, keep the page open and select **重试读取状态** (Retry status). This only reads status. It never reuses the launch link or repeats a write.
+
+After refreshing, disconnecting or letting a launch link expire, choose option 7 in the launcher menu. Alternatively, expand the terminal instructions on the recovery page, select the gateway operating system, copy the command ending in `--panel` and run it from the extracted folder or repository root. Include your original `--data-dir` argument for a custom directory. This keeps the DSH configuration and requires no administrator token.
+
+Manual connection is for another running local service. Enter its API URL and administrator token. If you entered by mistake or the connection fails, select “返回网关启动指引” to clear the form and return to the gateway instructions. Refreshing the manual form opens the regular standalone entry.
 
 ## Local standalone console
 
@@ -23,20 +82,36 @@ The data directory contains the existing `memory.db`, `persona_packs/`, and `run
 
 The standalone console supports the memory list, details, manual revisions, persona packs, and recall diagnostics. It starts no chat host, model, extraction queue, or maintenance scheduler; maintenance buttons are unavailable. Lifecycle logs are empty. Run traces load an allowlisted offline snapshot from the selected directory read-only at startup. The trace API filters its in-memory view to seven days and at most 5,000 events by default. Starting, reading, and closing never rewrite the original file; the producer owns persisted retention. Restart after replacing an offline snapshot. Import-task status still awaits a real memory-import API; persona-pack import does not provide that task status.
 
+The home page shows up to 50 recent runs and the last successful read time. The standalone console and gateway use a read-only snapshot without polling. An empty snapshot gives no indication of host connectivity. In launcher sessions, check the gateway status at the top for DSH activity. AstrBot refreshes the feed 15 seconds after each read finishes. Automatic reads stop in background tabs and while manually paused. Returning to the tab preserves a manual pause. Failed reads keep the last successful result for the same connection and offer a retry.
+
 For development, run `pnpm --dir dashboard dev:standalone` and add `--allow-origin http://127.0.0.1:5176` to the service command. Enter `http://127.0.0.1:8766/api/` on the connection page. Allowed origins must be explicit local HTTP origins; other page origins are rejected by default. Stop with Ctrl+C. Restart reads the token from the environment and creates no token file.
 
 ## Memory library
 
 - Filter records by category, state, scope, keyword, and source session. Details can show the Artifact, versions, version-scoped evidence, Sources, and ledger entries.
 - When editing payload, scope, or state, enter a reason and confirm. The server validates the family and checks expectedRevision. If another task changed the record, refresh its detail before deciding whether to retry.
+- With unsaved edits in “编辑与审计”, closing, reloading or switching pages prompts for confirmation. Choose “保留草稿” or press Escape at the prompt to keep editing. Reloading replaces the draft only after a successful read. Drafts live only in the open page. Save before disconnecting.
+- During automatic refresh, details follow the same memory across pages. If it leaves the results, the drawer closes and asks you to select again.
+- For a regular memory with a text field, select “编辑与审计” in the library to edit the text directly. The text cannot be blank. Other fields stay intact. “高级 JSON” uses the same draft. Loading history shows the full JSON. If other payload fields change, review and save in advanced mode or revert those fields before switching back.
+- Enter a reason. In advanced mode, check that the draft is a JSON object. Review scope and state changes above the checkbox. Changing the content, scope, state or reason clears confirmation, even if you undo the change. The server still validates the content and revision on save.
+- Under “版本与来源”, expand an older revision to preview its content before loading it. Loading replaces only the draft payload and clears the confirmation checkbox. The reason, selected scope and state stay in place. Review the sharing scope before confirming and saving. Missing or malformed snapshots remain available for inspection only.
+- If the revision was saved but the detail read failed, use “重新加载” to review the latest version without resubmitting.
 - Forgotten items can be restored to active by creating a revision. Merged records cannot be restored independently or edited into a fabricated merge relation.
 - The persona timeline shows historical revisions and supports rollback. Rollback creates a new revision on the same Persona ID; history is not deleted.
 
 ## Recall diagnostics
 
+If the local gateway is busy, times out or loses connection, the page keeps all three inputs. Check the connection and select “重试只读诊断” to retry. A timed-out request may still be running. The page never retries automatically.
+
+Open read-only recall diagnostics from the gateway drawer. In fixed single-user DSH mode, use the actual `subjectKey` for both session and speaker. When both are empty, the DSH shortcut fills in `loopback:default` without submitting a request. This default previews a non-private session. The host’s private flag, recall count and character budget may change the result. Editing or clearing the form removes previous results and errors, including late responses.
+
 Enter the query, full session UMO, and actual speaker ID to preview the assembled block, candidates, and disclosure decisions. Diagnostics use the real recall path but do not call a model, write memory, or consume designated one-time delivery state. They preview memory context, not the full model answer; random exploration may change candidates between runs.
 
+In memory details, select “复制记忆 ID” on the content tab. If clipboard access fails, copy manually from the read-only field. Paste the full ID into the diagnostic lookup and press Enter. The case-sensitive lookup runs locally on this result. Eligibility includes visibility and designated delivery conditions. Exclusions have no per-item reason. An unlisted ID does not prove absence, and a missing disclosure record does not imply silence. Expand the raw data section to inspect decision metrics and full candidate lists.
+
 ## Status and maintenance tasks
+
+The runtime page shows the configured recall count, the runtime character budget and the scope of recent source retrieval. It shows a differing configured budget separately. Requests, relevance and privacy rules can further limit what is used. After adjusting the character budget or source retrieval in AstrBot, reload the plugin and verify the reported values. The collapsed read-only configuration can contain session identifiers. The standalone console does not supply recall preferences. Its link opens the persona store or studio.
 
 - The status page shows engine state, ledger verification, provider configuration, pending sessions/topics, capacity, Dream, and checkpoint data. The provider check sends no model request and does not guarantee network access, quota, or a successful generation.
 - **Extract now** processes queued topics and may call the configured extraction model. Check written, skipped, warning, and remaining pending counts, not only task completion.
@@ -58,8 +133,15 @@ See [development setup](development.md) for the dashboard mock and build workflo
 ## Persona console and memory map
 
 The sidebar groups home, persona studio, memories, impressions, persona packs and Dream. Run traces have a single entry under System.
+
+If you have unsaved persona edits, the Dashboard asks for confirmation before closing the editor or switching pages, including with Back and Forward. Keep the draft or press Escape in the confirmation to return to editing. Add or clear a pending style name before saving. After a revision conflict, the draft and edit reason are replaced only after you confirm and the latest version loads successfully. Drafts live only in the open editor. Save before navigating away or disconnecting.
+
 The studio compares historical revisions and requires a reason and confirmation before rollback. The store separates bundled seeds from local blueprints; installing creates a new active-persona revision without creating Sources or calling a model. Exporting the current persona retains only blueprint allowlisted fields, excluding raw dialogue, source evidence, ledger and revision history. Import and update only save files; installation requires a separate confirmation.
 
+The pack editor opens one draft at a time. Once edited, closing it, navigating away within the Dashboard or replacing it after a conflict requires confirmation. Press Escape at the prompt to keep editing. Unsaved edits and cover images live only in the page and are lost when the session expires.
+
 The memory map uses Canvas perspective projection. It filters first, then displays the 80 most recently updated memories, with 40/80/120 choices. The surface mesh is decorative geometry, not semantic evidence; dashed links on selection represent associations supplied by the API. Drag to rotate, zoom, hover to preview and select to expand. Motion respects reduced-motion preferences. Protected nodes stay masked until an explicit protected-detail action.
+
+Only the memory library loads the full list of memories in the System section. Pausing logs or moving the tab to the background stops new log requests. A manual pause remains in effect when you return.
 
 Lifecycle logs refresh every three seconds and support pause, follow-latest and expandable details. Attention log states allow-reply and skip-reply indicate whether policy allowed or blocked this turn, not whether a message was delivered. Both states are available under More filters.

@@ -55,6 +55,19 @@ class RecallContextTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(info["designated_ids"], (self.art.header.id,))
         self.assertEqual(self.db.artifacts.get(self.art.header.id), self.art)
 
+    def test_warm_preview_rechecks_viewer_privacy_and_trigger(self):
+        for session, private, text, allowed in (
+            (self.session, True, "清单", True),
+            ("other", True, "清单", False),
+            (self.session, False, "清单", False),
+            (self.session, True, "其他", False),
+            (self.session, True, "清单", True),
+        ):
+            preview = self.service.preview(text, session, private, "u")
+            self.assertEqual(self.art.header.id in preview["visible"], allowed)
+            self.assertEqual(self.art.header.id in preview["excluded"], not allowed)
+            self.assertEqual(self.art.payload["text"] in preview["block"], allowed)
+
     def test_legacy_build_keeps_default_recording_behavior(self):
         block, _info = build_block(*self.args())
         self.assertIn(self.art.payload["text"], block)

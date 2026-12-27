@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import { resolve } from "node:path"
 import { readFileSync } from "node:fs"
 import tailwindcss from "@tailwindcss/vite"
@@ -8,6 +9,41 @@ import { defineConfig } from "vite"
 export default defineConfig({
   base: "./",
   plugins: [
+    {
+      name: "dashboard-asset-index",
+      apply: "build",
+      enforce: "post",
+      generateBundle: {
+        order: "post",
+        handler(_, bundle) {
+          const html = bundle["index.html"]
+          if (
+            html?.type !== "asset" ||
+            typeof html.source !== "string" ||
+            !html.source.includes("<body>")
+          )
+            throw new Error("Dashboard 入口不可用")
+          // Publish the list atomically with index.html. Base64 keeps the ZIP
+          // reachability check independent of the filenames in this list.
+          const entries = Object.values(bundle)
+            .filter((item) => item.fileName.startsWith("assets/"))
+            .map((item) => {
+              const content = item.type === "chunk" ? item.code : item.source
+              return (
+                item.fileName +
+                " " +
+                createHash("sha256").update(content).digest("hex")
+              )
+            })
+            .sort()
+          const index = Buffer.from(entries.join("\n")).toString("base64")
+          html.source = html.source.replace(
+            "<body>",
+            '<body data-seekmemory-assets="v1:' + index + '">'
+          )
+        },
+      },
+    },
     react(),
     tailwindcss(),
     {

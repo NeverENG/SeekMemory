@@ -1,6 +1,7 @@
 import { useCallback, useId, useRef, useState } from "react"
 import { Button, DetailDrawer, Input } from "@/ui"
 import type { ManagementClient } from "@/features/control/model"
+import { useDraftGuard } from "@/features/shell/draft-guard"
 import { useResource } from "@/features/shell/use-resource"
 import { ResourceState } from "@/features/shell/page-parts"
 import {
@@ -27,7 +28,7 @@ export function PersonaEditor({
   onSaved: () => Promise<void>
 }) {
   const reasonId = useId()
-  const [draft, setDraft] = useState<PersonaSettings | null>(null)
+  const [changes, setChanges] = useState<PersonaSettings | null>(null)
   const [errors, setErrors] = useState<FieldErrors>({})
   const [reason, setReason] = useState("")
   const [error, setError] = useState("")
@@ -36,28 +37,72 @@ export function PersonaEditor({
   const acting = useRef(false)
   const read = useCallback(async () => {
     const detail = await client.detail(id)
-    setDraft(settingsFromDetail(detail))
-    setErrors({})
-    setError("")
-    setReviewRequired(false)
-    return detail
+    return { detail, settings: settingsFromDetail(detail) }
   }, [client, id])
   const vm = useResource(read)
+  type LoadedPersona = Awaited<ReturnType<typeof read>>
+  const [replacement, setReplacement] = useState<LoadedPersona | null>(null)
+  const current = replacement ?? vm.data
+  const draft = changes ?? current?.settings
+  const [styleName, setStyleName] = useState("")
+  const [reloading, setReloading] = useState(false)
+  const dirty = Boolean(
+    reason ||
+    styleName ||
+    (changes && JSON.stringify(changes) !== JSON.stringify(current?.settings))
+  )
+  const reload = async () => {
+    if (acting.current) return
+    acting.current = true
+    setReloading(true)
+    try {
+      const fresh = await read()
+      setReplacement(fresh)
+      setChanges(null)
+      setReason("")
+      setStyleName("")
+      setErrors({})
+      setError("")
+      setReviewRequired(false)
+    } catch {
+      setError("重新加载失败，草稿已保留。请检查连接后重试。")
+    } finally {
+      acting.current = false
+      setReloading(false)
+    }
+  }
+  const { prompt, requestClose, requestReload } = useDraftGuard({
+    dirty,
+    busy,
+    acting,
+    reloading,
+    onClose,
+    onReload: reload,
+    subject: "当前草稿和修改原因",
+  })
   const save = async () => {
-    if (!draft || !vm.data || acting.current || blocked || reviewRequired)
+    if (
+      !draft ||
+      !current ||
+      acting.current ||
+      blocked ||
+      reviewRequired ||
+      prompt ||
+      styleName.trim()
+    )
       return
-    const result = editSettingsSchema(vm.data).safeParse(draft)
+    const result = editSettingsSchema(current.detail).safeParse(draft)
     setErrors(result.success ? {} : fieldErrors(result.error))
     if (!result.success || !reason.trim()) return
     acting.current = true
     setBusy(true)
     setError("")
     try {
-      const { header } = vm.data.artifact
+      const { header } = current.detail.artifact
       await client.update({
         id,
         expectedRevision: header.revision,
-        payload: editedPayload(vm.data, result.data),
+        payload: editedPayload(current.detail, result.data),
         scope: header.scope,
         state: header.state,
         reason,
@@ -72,9 +117,10 @@ export function PersonaEditor({
           : "保存失败，草稿已保留，请检查输入或连接后重试"
       )
       try {
-        const current = await client.detail(id)
+        const latest = await client.detail(id)
         setReviewRequired(
-          current.artifact.header.revision !== vm.data.artifact.header.revision
+          latest.artifact.header.revision !==
+            current.detail.artifact.header.revision
         )
       } catch {
         // Keep the draft editable; the next write still carries its original CAS revision.
@@ -88,19 +134,28 @@ export function PersonaEditor({
     <DetailDrawer
       open
       onOpenChange={(open) => {
-        if (!open && !busy) onClose()
+        if (!open) requestClose()
       }}
       title="编辑当前人格"
       description="修改当前人格设定并保留历史"
     >
+      {prompt}
       <form
+        hidden={!!prompt}
         className="space-y-5 p-6"
         onSubmit={(e) => {
           e.preventDefault()
           void save()
         }}
       >
-        <h2 className="text-xl font-semibold">编辑当前人格</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-xl font-semibold">编辑当前人格</h2>
+          {dirty && (
+            <span role="status" className="text-xs text-muted-foreground">
+              有未保存的修改
+            </span>
+          )}
+        </div>
         <ResourceState
           loading={vm.loading}
           error={vm.error}
@@ -108,8 +163,10 @@ export function PersonaEditor({
         />
         {!vm.loading && draft && (
           <PersonaFields
+            key={current?.detail.artifact.header.revision}
+            pendingStyle={{ name: styleName, change: setStyleName }}
             value={draft}
-            onChange={setDraft}
+            onChange={setChanges}
             errors={errors}
             disabled={busy || reviewRequired}
           />
@@ -136,8 +193,8 @@ export function PersonaEditor({
           <Button
             type="button"
             variant="outline"
-            onClick={() => {
-              void vm.reload()
+            onClick={(event) => {
+              requestReload(event.currentTarget)
             }}
           >
             重新加载当前人格并核对（替换草稿）
@@ -152,6 +209,7 @@ export function PersonaEditor({
               reviewRequired ||
               vm.loading ||
               !draft ||
+              !!styleName.trim() ||
               !reason.trim()
             }
           >
@@ -161,7 +219,7 @@ export function PersonaEditor({
             type="button"
             variant="ghost"
             disabled={busy}
-            onClick={onClose}
+            onClick={requestClose}
           >
             取消
           </Button>
