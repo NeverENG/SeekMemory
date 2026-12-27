@@ -41,6 +41,7 @@ class RuntimeWorker:
         proactive_max_fanout: int = 5,
         topic_source: TopicSource | None = None,
         foreground: ForegroundScheduler | None = None,
+        proactive_enabled: Callable[[], bool] | None = None,
     ) -> None:
         self.runtime = runtime
         self.scheduler = scheduler
@@ -54,6 +55,7 @@ class RuntimeWorker:
         self.max_concurrency = max(1, int(max_concurrency))
         self.clock = clock
         self.proactive_policy = proactive_policy
+        self.proactive_enabled = proactive_enabled
         self.proactive_max_fanout = max(0, int(proactive_max_fanout))
         self.topic_source = topic_source
         self.foreground = foreground
@@ -106,27 +108,31 @@ class RuntimeWorker:
             yield True, None
             return
         task = foreground.submit("runtime-worker", session_id, TaskPriority.BACKGROUND)
-        claimed = False
+        generation = task.generation
 
         async def before_send() -> None:
+            nonlocal generation
             current = foreground.current()
-            if current is None or current.task_id != task.task_id:
+            if current is None or current.task_id != task.task_id or current.generation != generation:
                 raise RuntimeError("foreground task lost admission")
-            if foreground.yield_at_checkpoint(task.task_id):
-                if not foreground.resume(task.task_id):
+            if foreground.yield_at_checkpoint(task.task_id, generation=generation):
+                handle = self.runtime.current_run(session_id)
+                if handle is None or not foreground.resume(task.task_id, generation=generation):
                     raise RuntimeError("foreground task cannot resume")
-                if await foreground.claim_when_ready(task.task_id) is None:
+                resumed = await foreground.claim_when_ready(task.task_id, invalidated=handle.superseded)
+                if resumed is None:
+                    handle.raise_if_invalid()
                     raise RuntimeError("foreground task no longer ready")
+                generation = resumed.generation
 
         try:
-            claimed = await foreground.claim_when_ready(task.task_id) is not None
-            yield claimed, before_send
+            ticket = await foreground.claim_when_ready(task.task_id)
+            if ticket is not None:
+                generation = ticket.generation
+            yield ticket is not None, before_send
         finally:
-            current = foreground.current()
-            if current is not None and current.task_id == task.task_id:
-                foreground.finish(task.task_id)
-            else:
-                foreground.abandon(task.task_id)
+            if not foreground.finish(task.task_id, generation=generation):
+                foreground.abandon(task.task_id, generation=generation)
 
     async def dispatch(self, session_id: str, now: float | None = None) -> RunResult | None:
         """Claim a concurrency slot, recheck due state and dispatch one session / 领取并发名额、复查到期状态并执行一个会话。"""
@@ -135,10 +141,11 @@ class RuntimeWorker:
         moment = self._moment(now)
         self._dispatching.add(session_id)
         try:
-            async with self._foreground_slot(session_id) as (admitted, before_send):
-                if not admitted:
-                    return None
-                async with self._semaphore():
+            # A yielded worker retains its permit. Never hold foreground while waiting for it.
+            async with self._semaphore():
+                async with self._foreground_slot(session_id) as (admitted, before_send):
+                    if not admitted:
+                        return None
                     if not self.enabled():
                         return None
                     # Recheck time and due state after waiting for a slot.
@@ -152,7 +159,7 @@ class RuntimeWorker:
                         now=moment,
                         max_attempts=max(1, int(self.max_attempts())),
                         base_seconds=max(0.1, float(self.base_seconds())),
-                        before_send=before_send,
+                        before_send=before_send, send_enabled=self.enabled,
                     )
         finally:
             self._dispatching.discard(session_id)
@@ -163,6 +170,9 @@ class RuntimeWorker:
         candidates = self.topic_source.candidates(session_id, now=now, limit=1)
         return candidates[0] if candidates else None
 
+    def _may_send_proactive(self) -> bool:
+        return self.enabled() and (self.proactive_enabled is None or self.proactive_enabled())
+
     async def dispatch_proactive(
         self,
         session_id: str,
@@ -171,16 +181,17 @@ class RuntimeWorker:
         topic: TopicCandidate | None = None,
     ) -> RunResult | None:
         """Use the same concurrency and session guard for proactive work / 主动任务复用相同并发及会话保护。"""
-        if not self.enabled() or session_id in self._dispatching:
+        if not self._may_send_proactive() or session_id in self._dispatching:
             return None
         moment = self._moment(now)
         self._dispatching.add(session_id)
         try:
-            async with self._foreground_slot(session_id) as (admitted, before_send):
-                if not admitted:
-                    return None
-                async with self._semaphore():
-                    if not self.enabled():
+            # A yielded worker retains its permit. Never hold foreground while waiting for it.
+            async with self._semaphore():
+                async with self._foreground_slot(session_id) as (admitted, before_send):
+                    if not admitted:
+                        return None
+                    if not self._may_send_proactive():
                         return None
                     if self.clock is not None:
                         moment = max(moment, self._moment(None))
@@ -202,7 +213,7 @@ class RuntimeWorker:
                         decision,
                         topic=topic,
                         now=moment,
-                        before_send=before_send,
+                        before_send=before_send, send_enabled=self._may_send_proactive,
                     )
         finally:
             self._dispatching.discard(session_id)

@@ -17,6 +17,25 @@ class ForegroundSchedulingTest(unittest.TestCase):
         self.runtime = AgentRuntime(InMemoryStateStore())
         self.scheduler = self.runtime.foreground
 
+    def test_interruption_stale_callbacks_cannot_release_a_resumed_task(self) -> None:
+        fg = self.scheduler
+        task = fg.submit("worker", "one", TaskPriority.BACKGROUND)
+        first = fg.claim_next()
+        for _ in range(2):
+            current = fg.current()
+            fg.submit("chat", "two", TaskPriority.INTERACTIVE)
+            if current.generation != first.generation:
+                self.assertFalse(fg.finish(task.task_id, generation=first.generation))
+                self.assertFalse(fg.yield_at_checkpoint(task.task_id, generation=first.generation))
+            self.assertTrue(fg.yield_at_checkpoint(task.task_id, generation=current.generation))
+            self.assertFalse(fg.resume(task.task_id, generation=task.generation))
+            self.assertTrue(fg.resume(task.task_id, generation=current.generation))
+            self.assertFalse(fg.abandon(task.task_id, generation=task.generation))
+            self.assertTrue(fg.finish(fg.claim_next().task_id))
+            self.assertGreater(fg.claim_next().generation, current.generation)
+        self.assertTrue(fg.finish(task.task_id, generation=fg.current().generation))
+        self.assertIsNone(fg.claim_next())
+
     def test_priority_and_fifo_within_a_priority_class(self) -> None:
         first = self.scheduler.submit("conversation", "host-a/lane-a", TaskPriority.INTERACTIVE)
         second = self.scheduler.submit("conversation", "host-a/lane-b", TaskPriority.INTERACTIVE)

@@ -196,6 +196,7 @@ class Dispatch:
         base_seconds: float = 2.0,
         guard: RunHandle | None = None,
         before_send: Callable[[], Awaitable[None]] | None = None,
+        send_enabled: Callable[[], bool] | None = None,
     ) -> RunResult:
         """Claim, generate and send; retain a receipt before fallible write-back. Model/send failures retain bounded retries and cancellation propagation.
 
@@ -273,7 +274,8 @@ class Dispatch:
             if not str(reply or "").strip():
                 raise RuntimeError("empty_response")
             blocked = await self._send_claimed(
-                SendClaim(self.store, self.writebacks, session_id, claimed, run_id, guard, read_through_seq),
+                SendClaim(self.store, self.writebacks, session_id, claimed, run_id, guard,
+                          through=read_through_seq, enabled=send_enabled),
                 reply, f"deferred:{run_id}", before_send,
             )
             if blocked is not None:
@@ -348,6 +350,7 @@ class Dispatch:
         now: float | None = None,
         guard: RunHandle | None = None,
         before_send: Callable[[], Awaitable[None]] | None = None,
+        send_enabled: Callable[[], bool] | None = None,
     ) -> RunResult:
         """Generate a due proactive reply using its own prompt; retain confirmed delivery for write-back.
 
@@ -417,7 +420,7 @@ class Dispatch:
                 if not str(reply or "").strip():
                     raise RuntimeError("empty_response")
             blocked = await self._send_claimed(
-                SendClaim(self.store, self.writebacks, session_id, claimed, run_id, guard),
+                SendClaim(self.store, self.writebacks, session_id, claimed, run_id, guard, enabled=send_enabled),
                 reply, f"proactive:{run_id}", before_send,
             )
             if blocked is not None:
