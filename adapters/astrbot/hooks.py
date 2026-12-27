@@ -556,6 +556,11 @@ class AstrBotHooks:
             pass
         if role != "err":
             return
+        # Close the send before fallible audit I/O. RunRecorder owns pending writes.
+        # 先结束发送，再写审计。待补写记录由 RunRecorder 管理。
+        AstrBotRuntimeAdapter.set_extra(event, "_seekmemory_failed_run", run_id)
+        AstrBotRuntimeAdapter.set_extra(event, "_seekmemory_delivery", None)
+        self._finish_send_action(event, ActionStatus.FAILED, "agent_error")
         self._bindings.services.runtime.record_error(
             run_id=run_id,
             session_id=str(getattr(event, "unified_msg_origin", "") or ""),
@@ -564,11 +569,6 @@ class AstrBotHooks:
             error="agent_error",
             user_source_id=AstrBotRuntimeAdapter.user_source_id(event),
         )
-        self._finish_send_action(event, ActionStatus.FAILED, "agent_error")
-        AstrBotRuntimeAdapter.set_extra(event, "_seekmemory_failed_run", run_id)
-        # Retire only the send receipt, retaining Source identities for audit.
-        # 仅撤销发送回执，保留原始消息标识供审计。
-        AstrBotRuntimeAdapter.set_extra(event, "_seekmemory_delivery", None)
         self._maybe_prune_runtime_episodes()
 
     def _tool_action_key(self, event, tool) -> str:
