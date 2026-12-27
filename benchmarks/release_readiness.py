@@ -16,6 +16,17 @@ from .delivery import ROOT, plugin_files
 from scripts.release_layout import RUNTIME_PACKAGES
 
 
+# Synthetic counters since startup. None of these prove receipt or a memory hit.
+_ACTIVITY = {
+    "capture_only": ({"captures": 1}, "injectRecall"),
+    "recall_only": ({"recalls": 1}, "普通文字消息"),
+    "mixed_turns": ({"captures": 1, "recalls": 1}, "重新计数"),
+    "later_success": ({"errors": 1, "captures": 1}, "此前有 HTTP 请求失败"),
+    "host_error": ({"host_errors": 1}, "宿主曾上报错误"),
+    "latest_failure": ({"errors": 1, "last_status": 403}, "subjectKey"),
+}
+
+
 def _fixture(repo: Path, program: Path) -> Path:
     for folder in RUNTIME_PACKAGES | {"scripts"}:
         for source in (repo / folder).rglob("*.py"):
@@ -80,6 +91,7 @@ def evaluate(repo: Path, home: Path) -> tuple[bool, dict[str, bool]]:
                 ("ledger_invalid", False, {}),
                 ("saturated", False, {}),
                 ("queue_invalid", False, {}),
+                *((name, name != "latest_failure", {}) for name in _ACTIVITY),
                 ("damaged_lazy_chunk", False, {}),
             ):
                 responses["/healthz"] = {
@@ -92,6 +104,13 @@ def evaluate(repo: Path, home: Path) -> tuple[bool, dict[str, bool]]:
                 depth = {"saturated": 8, "queue_invalid": 9}.get(case, 0)
                 responses["/platforms"] = {"gateway": {"ready": True, "queue": {"depth": depth, "max": 8}},
                                           "platforms": []}
+                if case in _ACTIVITY:
+                    fields, _ = _ACTIVITY[case]
+                    responses["/platforms"]["platforms"] = [{
+                        "platform": "dsh", "requests": 2, "errors": 0, "last_status": 200,
+                        "captures": 0, "recalls": 0, "host_errors": 0, "deliveries": 0,
+                        "extractions": 0, "last_seen_at": 100, **fields,
+                    }]
                 if case == "damaged_lazy_chunk":
                     (program / "pages/memory/assets/lazy.js").write_bytes(b"corrupt")
                 result = subprocess.run(command, env=env, cwd=home, capture_output=True, timeout=10)
@@ -99,6 +118,9 @@ def evaluate(repo: Path, home: Path) -> tuple[bool, dict[str, bool]]:
                 if strict:
                     report = json.loads(result.stdout)
                     passed = passed and report["ok"] is accepted and report["strict"] is True
+                    if case in _ACTIVITY:
+                        messages = " ".join(report["messages"])
+                        passed = passed and _ACTIVITY[case][1] in messages and "验证完成" not in messages
                 results[case] = passed and b"private-fixture" not in result.stdout
         finally:
             server.shutdown()

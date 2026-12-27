@@ -87,6 +87,8 @@ python scripts/offline_upgrade.py --rollback --installed /path/to/SeekMemory-Gat
 
 自检分别显示当前目录版本与运行中进程报告的版本、运行时门控状态。版本不一致时，核对启动目录和自启服务。门控关闭本身不算失败。若队列已满、宿主曾上报错误，或 DSH 尚未捕获或召回，自检会提示排查方向。累计计数不能确认当前一轮是否成功。
 
+DSH 只捕获时无需反复试发。需要召回时，请核对适配器的 `injectRecall`。只有召回请求时，试发一条普通文字消息并检查捕获日志。自检会区分历史 HTTP 失败、宿主报错和最近一次请求的结果。历史异常不会单独改变退出码。验证新一轮对话请到「网关连接详情」点「重新计数」，再试聊并在 DSH 确认收到回复。
+
 在解压目录或仓库根目录运行 `/bin/sh start-gateway.command --doctor`，Windows 用 `python scripts/start_gateway.py --doctor`。也可从启动菜单选 8。使用自定义目录时附上原来的 `--data-dir`。检查只使用本机网关，不会启动网关、写入测试消息、接入 DSH 或调用模型。
 
 - 先检查 Python、Dashboard 资源、可选 Node.js 和 DSH 链接。首次使用没有 `runtime.json` 时，先用 `--panel` 启动网关，并在另一个终端重试。只有明确要修改 DSH 配置时才使用 `--launch`。

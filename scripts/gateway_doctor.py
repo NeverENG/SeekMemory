@@ -100,6 +100,22 @@ def _count(value: object) -> int:
     return value
 
 
+def _dsh_advice(row: dict) -> str:
+    """Guide the next local check without treating cumulative counts as a single turn."""
+    if row["errors"] or row["host_errors"]:
+        return "排查后，请在管理页的「网关连接详情」点「重新计数」，验证新一轮 DSH 对话。"
+    if row["captures"] and row["recalls"]:
+        return ("DSH 已有捕获和召回请求，可能来自不同对话，不能证明记忆命中或回复送达。"
+                "请在管理页的「网关连接详情」点「重新计数」，试聊并在 DSH 确认收到回复。")
+    if row["captures"]:
+        return ("DSH 已有捕获，尚无召回请求。只捕获模式无需继续试发。"
+                "若对话结束后仍需排查召回，请检查适配器是否启用了 injectRecall。")
+    if row["recalls"]:
+        return ("DSH 已有召回请求，尚未观察到捕获。请在宿主发一条普通文字消息。"
+                "若捕获仍为零，请检查宿主日志中的捕获错误。")
+    return "尚未观察到 DSH 捕获。请在宿主发送消息，核对适配器加载和网关目录。"
+
+
 def _activity(report: dict, result: _Report) -> bool:
     gateway, rows = report["gateway"], report["platforms"]
     if gateway["ready"] is not True or not isinstance(rows, list):
@@ -128,12 +144,12 @@ def _activity(report: dict, result: _Report) -> bool:
               f"抽取提交 {_count(row['extractions'])} · 最近 {at} HTTP {code}")
         if row["host_errors"]:
             result.messages.append("本次启动后宿主曾上报错误，HTTP 成功仅代表网关接受请求。请核对宿主日志和模型配置。")
-        if label == "DSH" and 200 <= code < 300:
-            if not row["captures"]:
-                result.messages.append("尚未观察到 DSH 捕获。请在宿主发送消息，核对适配器加载和网关目录。")
-            elif not row["recalls"]:
-                result.messages.append("DSH 已捕获但尚无召回请求。请在宿主继续对话，检查适配器接入。")
-        if not 200 <= code < 300:
+        if 200 <= code < 300:
+            if row["errors"]:
+                result.messages.append(f"{label} 最近请求成功，但此前有 HTTP 请求失败。请核对宿主日志。")
+            if row["platform"] == "dsh":
+                result.messages.append(_dsh_advice(row))
+        else:
             ok = False
             result.messages.append({403: "请核对宿主 subjectKey 与网关 owner_umo 是否一致。",
                    429: "网关队列已满，请降低请求频率后重试。",
