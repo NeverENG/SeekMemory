@@ -458,6 +458,54 @@ class WorkerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.store.get("s2").proactive_due_at, 0.0)
         self.assertEqual(queries, ["s2", "s2"])
 
+    async def _queued_topic(self, replacement):
+        self.worker.session_ids = lambda limit: ["s2"]
+        self.worker.proactive_policy = DefaultProactivePolicy(enabled=True)
+        state = self.store.get("s2")
+        state.wait_until = 0
+        state.proactive_due_at = 100
+        self.store.put(state)
+        selected = asyncio.Event()
+        topics = [TopicCandidate("old", kind="unfinished_topic", memory_ids=("source-a",))]
+
+        def candidates(session_id, *, now, limit):
+            selected.set()
+            return list(topics)
+
+        self.worker.topic_source = SimpleNamespace(candidates=candidates)
+        first = await self.first_dispatch()
+        queued = asyncio.create_task(self.worker.tick(now=100))
+        await asyncio.wait_for(selected.wait(), 1)
+        self.assertFalse(queued.done())
+        topics[:] = replacement
+        self.release.set()
+        await asyncio.wait_for(first, 1)
+        return await asyncio.wait_for(queued, 1)
+
+    async def test_queued_topic_replaced_without_changing_deadline(self):
+        latest = TopicCandidate("new", kind="unfinished_topic", memory_ids=("source-b",))
+        self.assertEqual(await self._queued_topic([latest]), 0)
+        self.assertEqual(self.sessions, ["s1"])
+        self.assertEqual(self.store.get("s2").proactive_due_at, 100)
+        self.assertEqual(await self.worker.tick(now=100), 1)
+        self.assertEqual(self.sessions, ["s1", "s2"])
+        self.assertEqual(self.store.get("s2").proactive_due_at, 0)
+
+    async def test_queued_topic_removed_before_generation(self):
+        self.assertEqual(await self._queued_topic([]), 0)
+        self.assertEqual(self.sessions, ["s1"])
+        self.assertEqual(self.store.get("s2").proactive_attempts, 0)
+
+    async def test_queued_topic_same_text_with_other_evidence_is_stale(self):
+        other = TopicCandidate("old", kind="unfinished_topic", memory_ids=("source-b",))
+        self.assertEqual(await self._queued_topic([other]), 0)
+        self.assertEqual(self.sessions, ["s1"])
+
+    async def test_queued_unchanged_topic_still_dispatches(self):
+        same = TopicCandidate("old", kind="unfinished_topic", memory_ids=("source-a",))
+        self.assertEqual(await self._queued_topic([same]), 1)
+        self.assertEqual(self.sessions, ["s1", "s2"])
+
     async def test_queued_proactive_rechecks_due_after_new_input_reschedules_it(self) -> None:
         policy = DefaultProactivePolicy(enabled=True)
         self.worker.proactive_policy = policy
