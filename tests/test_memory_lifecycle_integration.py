@@ -139,3 +139,24 @@ class LifecycleTest(unittest.IsolatedAsyncioTestCase):
             clock.return_value = datetime(2025, 5, 3, 0, 0, tzinfo=timezone.utc)
             report = lifecycle(self.manager.private_memories(), self.services.access_service)
             self.assertEqual((report["checked"], report["expired"]), (4, 1))
+
+    async def test_less_enthusiasm_is_neither_rejection_nor_a_new_favorite(self):
+        self.add("before", "我喜欢听民谣", 2)
+        self.add("weaker", "我现在不太喜欢听民谣了", 3)
+        self.add("other", "我喜欢听摇滚", 4)
+        self.add("question", "我不怎么喜欢听摇滚吗", 6)
+        self.add("guess", "我不喜欢听摇滚", 5, source="我不太喜欢听摇滚了")
+        report = self.read()
+        self.assertEqual(report["preference"], 1)
+        self.assertEqual([p["date"] for p in report["issues"][0]["timeline"]],
+                         ["2025-05-02", "2025-05-03"])
+        self.assertNotIn("民谣", str(report))
+
+    async def test_rekindled_preference_does_not_replace_other_interests(self):
+        self.add("before", "我不喜欢看电影", 2)
+        self.add("other", "我喜欢看话剧", 3)
+        self.add("return", "用户喜欢看电影", 4, source="我重新喜欢看电影了")
+        report = self.read()
+        self.assertEqual(report["preference"], 1)
+        self.assertEqual([p["date"] for p in report["issues"][0]["timeline"]],
+                         ["2025-05-02", "2025-05-04"])

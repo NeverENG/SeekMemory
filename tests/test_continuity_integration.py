@@ -200,3 +200,23 @@ class ContinuityTest(unittest.IsolatedAsyncioTestCase):
         self.now += 300
         await fixture.FollowupTest.accept(self, "今天先聊到这吧")
         self.assertNotIn("【跨天续聊】", await self.return_prompt())
+
+    async def test_named_previous_month_crosses_year_and_never_replays_feeling(self):
+        from datetime import datetime, timezone
+        self.now = datetime(2025, 12, 1, 4, tzinfo=timezone.utc).timestamp()
+        await fixture.FollowupTest.accept(self, "我后天搬家，有些担心")
+        prompt = await self.return_prompt("上个月聊过的搬家，咱们接着聊吧", seconds=60 * 86400)
+        self.assertIn("【跨天续聊】", prompt)
+        self.assertIn("上个月的搬家", prompt)
+        self.assertNotIn("担心", prompt)
+
+    async def test_calendar_request_does_not_choose_between_similarly_named_plans(self):
+        await fixture.FollowupTest.accept(self, "我明天去面试")
+        self.now += 86400
+        await fixture.FollowupTest.accept(self, "我后天有个面试")
+        self.assertNotIn("【跨天续聊】", await self.return_prompt("接着聊上个月的面试", seconds=28 * 86400))
+
+    async def test_incomplete_history_is_not_proof_of_a_unique_plan(self):
+        self.plugin.cfg["source_recall_max_candidates"] = 2
+        await fixture.FollowupTest.accept(self, "我明天比赛")
+        self.assertNotIn("【跨天续聊】", await self.return_prompt("接着聊上个月的比赛", seconds=30 * 86400))
