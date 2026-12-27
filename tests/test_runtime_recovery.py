@@ -106,6 +106,55 @@ class RecoveryTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result.delivered, result.error)
         self.assertEqual(self.store.get("s1").unread_count, 0)
 
+    async def test_private_cancel_survives_restart_without_acknowledging_or_losing_input(self):
+        self.runtime.schedule_retry("s1", 100, attempts=1)
+        stop = self.runtime.accept_user(RuntimeInput("s1", "取消回复", private=True),
+                                        event_id="stop", now=101)
+        self.restart()
+        self.assertIn(stop.source_id, self.db.sources.sources_by_ids([stop.source_id]))
+        self.assertFalse(Scheduler(self.store).due(["s1"], 200))
+        result = await self.runtime.dispatch_deferred(self.context, now=200)
+        self.assertEqual(result.error, "not_due")
+        state = self.store.get("s1")
+        self.assertEqual((state.unread_count, state.read_through_seq), (2, 0))
+        self.runtime.accept_user(RuntimeInput("s1", "等我说完", private=True), event_id="new", now=201)
+        fresh = RunContext("s1", "等我说完", source_id="new")
+        self.assertTrue((await self.runtime.dispatch_deferred(fresh, now=206)).delivered)
+
+    async def test_stale_cancel_cannot_disarm_newer_retry(self):
+        self.runtime.observe(RuntimeInput("s1", "新消息", private=True, event_time=100), now=100)
+        self.runtime.schedule_retry("s1", 100, attempts=1)
+        self.runtime.observe(RuntimeInput("s1", "取消回复", private=True, event_time=99), now=101)
+        self.assertTrue(Scheduler(self.store).due(["s1"], 102))
+
+    async def test_private_cancel_after_host_entry_only_acknowledges_sent_batch(self):
+        self.runtime.schedule_retry("s1", 98, attempts=1)
+
+        async def send(*args):
+            self.runtime.observe(RuntimeInput("s1", "停止回复", private=True), now=101)
+            return True
+
+        self.runtime.message_sender.send = send
+        self.assertTrue((await self.runtime.dispatch_deferred(self.context)).delivered)
+        self.restart()
+        state = self.store.get("s1")
+        self.assertEqual((state.read_through_seq, state.unread_count, state.next_retry_at), (1, 1, 0))
+
+    async def test_private_cancel_during_retry_stops_old_send_even_after_new_wait(self):
+        self.runtime.schedule_retry("s1", 98, attempts=1)
+
+        async def complete(*args):
+            self.runtime.observe(RuntimeInput("s1", "不用再回复了", private=True), now=101)
+            self.runtime.observe(RuntimeInput("s1", "另一件事"), now=102)
+            return "obsolete"
+
+        self.runtime.model_gateway.complete = complete
+        result = await self.runtime.dispatch_deferred(self.context)
+        self.assertEqual(result.error, "superseded")
+        self.restart()
+        state = self.store.get("s1")
+        self.assertEqual((state.wait_until, state.next_retry_at, state.unread_count), (107, 0, 3))
+
     async def test_unfinished_turn_replaces_retry_and_resumes_after_restart(self):
         self.runtime.schedule_retry("s1", 98, attempts=1)
         sent = []

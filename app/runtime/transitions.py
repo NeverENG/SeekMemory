@@ -56,10 +56,15 @@ def apply_attention(state: SessionState, policy_decision: AttentionDecision,
         state.ignored_streak = 0
     elif decision.action is WakeAction.IGNORE:
         state.ignored_streak += 1
-        # Only a private opt-out can disarm an ordinary wait. Retry deadlines are independent.
-        if (decision.reason == "no_reply_requested" and decision.attention is AttentionLevel.PRIVATE
-                and not state.next_retry_at):
-            state.wait_until = 0.0
+        # A private cancellation also disarms retries. Neither decision acknowledges input.
+        # 私聊明确撤销回复时连同重试一起撤销，两种静默请求都不确认已读。
+        if decision.attention is AttentionLevel.PRIVATE:
+            if decision.reason == "reply_cancelled":
+                state.wait_until = state.next_retry_at = 0.0
+                if not state.followup_due:
+                    state.proactive_due_at = 0.0
+            elif decision.reason == "no_reply_requested" and not state.next_retry_at:
+                state.wait_until = 0.0
     if wait_seconds > 0 and decision.action in (
         WakeAction.OBSERVE,
         WakeAction.WAIT,

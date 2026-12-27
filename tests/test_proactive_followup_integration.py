@@ -176,6 +176,30 @@ class FollowupTest(unittest.IsolatedAsyncioTestCase):
         await self.tick(7200)
         self.assertEqual(self.sent, [])
 
+    async def test_cancel_reply_cannot_rearm_idle_chat_in_buffer(self):
+        runtime = self.plugin.services.runtime
+        runtime.schedule_proactive(self.session, 1800, now=self.now)
+        await self.accept("停止回答")
+        self.assertEqual(runtime.store.get(self.session).proactive_due_at, 0)
+
+    async def test_cancel_pending_reply_keeps_explicit_reminder(self):
+        await self.accept("30分钟后提醒我喝水")
+        runtime = self.plugin.services.runtime
+        runtime.schedule_retry(self.session, self.now, attempts=1)
+        self.now += 1
+        event = Event(str(self.now))
+        event.created_at = self.now
+        event.unified_msg_origin = self.session
+        event.message_str = "取消回复"
+        stopped = []
+        event.stop_event = lambda: stopped.append(True)
+        await self.plugin.attention.attention_gate(event)
+        self.assertEqual(stopped, [True])
+        self.assertEqual(runtime.store.get(self.session).next_retry_at, 0)
+        await self.tick(1800)
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn("喝水", self.sent[0][1])
+
     async def test_no_group_or_expired_or_unknown_request(self):
         await self.accept("明天问问我考试怎么样", private=False)
         await self.tick(86401)
