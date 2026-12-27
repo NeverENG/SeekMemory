@@ -5,8 +5,8 @@
 
 from __future__ import annotations
 
+import asyncio
 import datetime
-from collections import Counter
 from dataclasses import dataclass, replace
 from typing import Awaitable, Callable
 
@@ -23,6 +23,7 @@ from .contracts import (
     ModelGateway,
     RunContext,
     AttentionDecision,
+    AttentionLevel,
     RunDecision,
     RunPolicy,
     RunResult,
@@ -97,7 +98,7 @@ class AgentRuntime:
         self.source_reader = source_reader
         self.context_recorder = context_recorder
         self._writebacks = DeliveryWritebacks()
-        self._active_deferred: Counter[str] = Counter()
+        self._active_deferred: dict[str, set[asyncio.Event]] = {}
         self.foreground = ForegroundScheduler(scheduling_policy)
         if run_control_enabled and recorder is None:
             raise ValueError("run control requires a recorder for Source identity")
@@ -172,6 +173,13 @@ class AgentRuntime:
         decision = self.policy.evaluate(event, state, moment)
         state = transitions.apply_attention(state, decision, moment, self.wait_seconds)
         self._save(state)
+        # Later segments can replace last_reason, but cannot revive a cancelled send.
+        # 后续分段可以改变最近原因，不能让已失效的旧回复重新生效。
+        if decision.reason == "unfinished_turn" or (
+            decision.reason == "no_reply_requested" and decision.attention is AttentionLevel.PRIVATE
+            and not state.next_retry_at
+        ):
+            self._interrupt_deferred(event.session_id)
         result = decision.runtime_decision()
         if self.trace is not None:
             self._trace("runtime", result.action.value, {
@@ -325,32 +333,36 @@ class AgentRuntime:
         pending = self._retry_before_dispatch(context)
         if pending is not None:
             return pending
-        if self._run_admission is None:
-            # Unguarded callers may overlap. Reusing an older live attempt number
-            # would let that stale reply pass the send check.
-            # 无准入时可能并发，不能复用仍在执行的旧尝试编号。
-            lane = context.session_id
-            self._active_deferred[lane] += 1
-            try:
-                return await self._dispatcher().dispatch_deferred(
-                    context, now=now, max_attempts=max_attempts, base_seconds=base_seconds,
-                    send_enabled=send_enabled, exclusive=self._active_deferred[lane] == 1,
-                )
-            finally:
-                self._active_deferred[lane] -= 1
-                if not self._active_deferred[lane]:
-                    del self._active_deferred[lane]
-        moment = self.clock() if now is None else float(now)
-        handle = self.begin_run(context.session_id, RunTrigger(RunKind.DEFERRED, None, moment))
-        if handle is None:
-            return RunResult(context.run_id, context.session_id, False, error="run_busy")
+        lane = context.session_id
+        handle = None
+        if self._run_admission is not None:
+            now = self.clock() if now is None else float(now)
+            handle = self.begin_run(lane, RunTrigger(RunKind.DEFERRED, None, now))
+            if handle is None:
+                return RunResult(context.run_id, lane, False, error="run_busy")
+        active = self._active_deferred.setdefault(lane, set())
+        interrupted = asyncio.Event()
+        active.add(interrupted)
         try:
+            # Without admission, reusing an older live attempt number revives a stale reply.
+            # 无准入时复用并发旧任务的尝试编号，会让它重新通过发送检查。
             return await self._dispatcher().dispatch_deferred(
-                replace(context, run_id=handle.run_id), now=moment, max_attempts=max_attempts,
-                base_seconds=base_seconds, guard=handle, before_send=before_send, send_enabled=send_enabled,
+                replace(context, run_id=handle.run_id) if handle else context,
+                now=now, max_attempts=max_attempts, base_seconds=base_seconds,
+                guard=handle, before_send=before_send, send_enabled=send_enabled,
+                exclusive=handle is not None or len(active) == 1, interrupted=interrupted,
             )
         finally:
-            self.finish_run(handle)
+            active.remove(interrupted)
+            if not active:
+                del self._active_deferred[lane]
+            if handle is not None:
+                self.finish_run(handle)
+
+    def _interrupt_deferred(self, session_id: str) -> None:
+        """Disarm only runs already in flight / 仅撤销当前正在执行的发送资格。"""
+        for interrupted in self._active_deferred.get(session_id, ()):
+            interrupted.set()
 
     async def dispatch_proactive(self, context: RunContext, decision: ProactiveDecision, *,
                                  topic: TopicCandidate | None = None, now: float | None = None,
@@ -405,7 +417,9 @@ class AgentRuntime:
     def clear_wait(self, session_id: str, now: float | None = None) -> SessionState:
         """Clear wait/retry deadlines / 清理等待和重试期限。"""
         moment = self.clock() if now is None else now
-        return StateOperations(self.store).apply(session_id, transitions.clear_wait, moment)
+        state = StateOperations(self.store).apply(session_id, transitions.clear_wait, moment)
+        self._interrupt_deferred(session_id)
+        return state
 
     def claim_dispatch(self, session_id: str, source_id: str, now: float | None = None) -> int:
         """Persist the attempt before any await / 在异步执行之前保存尝试次数。"""

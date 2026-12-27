@@ -219,6 +219,7 @@ class Dispatch:
         guard: RunHandle | None = None,
         before_send: Callable[[], Awaitable[None]] | None = None,
         exclusive: bool = True,
+        interrupted: asyncio.Event | None = None,
         send_enabled: Callable[[], bool] | None = None,
     ) -> RunResult:
         """Claim, generate and send; retain a receipt before fallible write-back. Model/send failures retain bounded retries and cancellation propagation.
@@ -292,7 +293,7 @@ class Dispatch:
                 raise RuntimeError("empty_response")
             blocked = await self._send_claimed(
                 SendClaim(self.store, self.writebacks, session_id, claimed, run_id, guard,
-                          through=read_through_seq, enabled=send_enabled),
+                          through=read_through_seq, enabled=send_enabled, interrupted=interrupted),
                 reply, f"deferred:{run_id}", before_send,
             )
             if blocked is not None:
