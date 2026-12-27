@@ -222,3 +222,38 @@ class LifecycleTest(unittest.IsolatedAsyncioTestCase):
                          ["2025-05-06", "2025-05-07", "2025-05-08", "2025-05-09"])
         self.assertNotIn("林海", str(report))
         self.assertNotIn("江川", str(report))
+
+    async def test_same_day_retrospective_is_not_a_current_contradiction(self):
+        self.add("past", "我以前喜欢喝红茶", 1)
+        self.add("now", "我现在不喜欢喝红茶", 1)
+        self.add("again", "我不喜欢喝红茶", 2)
+        issue, = self.read()["issues"]
+        self.assertEqual(issue["kind"], "preference")
+        self.assertNotIn("同一天", issue["reason"])
+        self.assertNotIn("回到", issue["reason"])
+
+    async def test_retrospective_switch_cannot_clear_multiple_current_interests(self):
+        self.add("tea", "我喜欢喝红茶", 1)
+        self.add("coffee", "我喜欢喝咖啡", 2)
+        self.add("then", "我以前改喝可乐", 3)
+        self.add("now", "我改喝牛奶", 4)
+        self.assertFalse(self.read()["issues"])
+
+    async def test_restatement_preserves_a_single_return_to_the_previous_preference(self):
+        for day, text in enumerate(("我喜欢喝红茶", "我改喝咖啡", "我喜欢喝咖啡", "我改喝红茶"), 1):
+            self.add(f"p{day}", text, day)
+        issue, = self.read()["issues"]
+        self.assertIn("回到", issue["reason"])
+        self.assertEqual([p["date"] for p in issue["timeline"]],
+                         ["2025-05-01", "2025-05-02", "2025-05-03", "2025-05-04"])
+
+    async def test_recent_agreement_needs_two_distinct_visible_dates(self):
+        self.add("earliest", "我叫林海", 1)
+        self.add("second", "我叫江川", 2)
+        self.add("third", "我叫清泉", 3)
+        self.add("fourth", "我叫清泉", 4)
+        self.add("repeat", "我叫清泉", 4)
+        issue, = self.read()["issues"]
+        self.assertIn("多日一致", issue["reason"])
+        self.assertEqual([p["date"] for p in issue["timeline"]],
+                         ["2025-05-01", "2025-05-02", "2025-05-03", "2025-05-04"])
