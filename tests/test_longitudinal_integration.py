@@ -20,3 +20,18 @@ class LongitudinalTest(unittest.TestCase):
         self.assertTrue(all(r["emitted"] == r["expected"] for r in result["rows"]))
         for text in ("上周", "面试", "FriendMessage", "speaker", "SOURCE_ONLY", "evidence_"):
             self.assertNotIn(text, json.dumps(result, ensure_ascii=False))
+
+    def test_calendar_and_preference_review_families(self):
+        run = subprocess.run([sys.executable, "-m", "benchmarks.long_memory"],
+                             cwd=Path(__file__).resolve().parents[1], capture_output=True,
+                             check=True, timeout=90)
+        result = json.loads(run.stdout)
+        self.assertEqual(result["corpus_sha256"],
+                         "d07c7811b67dd7d931a87660fa7d26e45af5c04756dab11bdb5257ed895a5281")
+        rows = result["rows"]
+        self.assertEqual((len(rows), len({row["id"] for row in rows})), (204, 204))
+        self.assertEqual(sum(row["split"] == "reserve" for row in rows), 66)
+        self.assertEqual([r["id"] for r in rows if not r["passed"]], [])
+        self.assertEqual((result["passed"], result["total"]), (204, 204))
+        for text in ("上个月", "搬家", "喜欢", "FriendMessage", "speaker", "SOURCE_ONLY", "evidence_"):
+            self.assertNotIn(text, json.dumps(result, ensure_ascii=False))
