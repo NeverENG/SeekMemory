@@ -285,7 +285,7 @@ python scripts/try_memory.py --interactive
 
 ### 启动持久网关并接入 DeepSeek Harness
 
-GitHub Release 目前提供 AstrBot 插件。独立网关可从干净的 Git 检出[本地构建并校验](docs/zh/guides/webui.md#本地构建独立网关包)，也可向可信构建方取得 ZIP 和配套校验文件。使用源码时直接在仓库根目录启动。使用预构建包时，先按指南校验再解压，进入 `SeekMemory-Gateway` 目录，无需安装 Git 或 pnpm。参见[网关启动与恢复说明](scripts/gateway-quickstart.md)。
+从 [GitHub Releases](https://github.com/NeverENG/SeekMemory/releases) 选择版本。AstrBot 用户下载 `astrbot_plugin_seekmemory.zip`，个人 DSH 用户选择附有 `seekmemory-gateway.zip` 和同名 `.zip.sha256` 的版本。独立网关可从干净的 Git 检出[本地构建并校验](docs/zh/guides/webui.md#本地构建独立网关包)，也可向可信构建方取得 ZIP 和配套校验文件。使用源码时直接在仓库根目录启动。使用预构建包时，先按指南校验再解压，进入 `SeekMemory-Gateway` 目录，无需安装 Git 或 pnpm。参见[网关启动与恢复说明](scripts/gateway-quickstart.md)。
 
 macOS 双击 `start-gateway.command` 并按回车，或在解压目录或仓库根目录运行对应系统的命令。首次接入个人 DSH 前，先打开一次宿主创建配置，然后退出宿主。
 

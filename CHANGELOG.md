@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.7.0-rc.2 — 2026-12-27
+
 ### 中文
 - 测试：Windows 本机运行不再因系统默认编码与符号链接权限失败；测试读写文件显式使用 UTF-8，缺少符号链接能力时跳过相关用例而不是报错。不改变运行时代码、存储格式或公开行为。
 - 网关：回环内核 `/healthz` 改为报告真实产品版本与本次启动的生效 `runtime_gate_enabled`，附 `pid`/`ready`/`started_at`；正常退出（含 POSIX SIGTERM）删除本次进程发布的 `runtime.json`，仅当文件仍是本进程写入的端口与令牌。不改变存储格式、公开配置或端点路径。
@@ -22,8 +24,73 @@
 - #154：ActionExecutor 增加可选运行有效性检查点，过期动作在宿主调用前停止并按已记录尝试记取消；已开始动作仍按真实结果记账。派发和宿主尚未接入，不改变默认回复行为、存储格式或公开配置。
 - #233：新增有证据、版本/树边/账本/无正文操作日志同事务的树写入；多父复核可显式提交，失败整组回滚、相同操作重试不重复，旧边不补造。旧库增量增加 `tree_change_log`，不迁移现有边或公开配置；旧版独立树边写入不可与新版混跑，降级前需停写并从备份恢复。自动 Dream 纠错尚未启用。
 - #233：树召回按当前有效的父子记忆先过滤、再按编号限量，停用或缺失的旧边不再挤掉有效节点；保留原始边供离线检查，不自动纠错或清理连接。无数据库格式、已存数据或公开配置变化。
-
 - #233：新增离线只读的纠错影响图检查，有界比对当前血缘与原始树边，核对当前版本证据，明确报告多父路径及不一致、证据缺失、跨主体、环和截断；不推断应如何修订，也不接入生产 Dream。仅查询既有字段，不改已存数据格式、边或公开配置。
+- 重复召回和预览可复用有上限的记忆排序快照，记忆变更后立即失效。每次请求仍独立判断可见性与披露。
+- 记忆修订草稿在关闭、重新加载和切换页面前会请求确认。重读失败保留草稿，成功保存后无法回读时可单独重试读取。
+- 修复 AstrBot 重启后恢复历史被回复消息时，带时区的旧时间与新消息时间无法比较、导致抽取重试的问题。原始证据保持不变。
+- 默认注意力策略可识别部分中文的不用回复、分段发送和群聊转场信号。私聊明确拒绝回复会撤销普通等待，失败重试保留。等待仍使用现有时长，无需数据迁移或配置变更。
+- AstrBot 已鉴权管理状态接口可返回主人私聊的好感度、近七天使用量和进程内的平台活动概览。仅支持已配置的主人身份，拒绝查询参数。独立控制台可省略新字段，无需迁移。
+- AstrBot 私聊中，用户跨天回来问候或要求续聊时，模型可在当轮轻问面试、考试、答辩、比赛、搬家、入职或演出的进展。也可明确要求接着聊上周的事。支持拒绝、结束与重复抑制。不会自动发送消息，无需迁移或新增配置。
+- 打包和启动管理页时检查按需加载的资源，避免打开子页面时才发现文件缺失或损坏。源码模式可自动重新构建。
+- 独立控制台首页复用当前连接的状态，省去一次重复请求。加载中、读取失败或引擎未就绪时不再提示初始化人格。
+- 首次打开「编辑与审计」时再加载编辑器，减少首页脚本体积。加载失败后可在原页面重试或取消。
+- 修复记忆库自动刷新后详情可能跳到另一条记忆的问题。原记忆移出结果时关闭详情并提示重新选择。
+- 从网关详情可直接进入只读召回诊断，并按需填入 DSH 默认编号。修改或清空输入会移除过期的披露结果并忽略迟到的响应。
+- 发现多个 DSH 配置时，管理页引导用户先查看本机状态，再输入配置名生成接入命令，避免复制无效的占位符。
+- 网关详情分别提示本轮 DSH HTTP 失败和宿主上报错误，即使两次检查之间已有请求成功，也能看到此前的异常。
+- 记忆库支持直接编辑普通记忆正文，保留其他字段。高级 JSON 与正文共用草稿，载入历史版本时展示完整内容。
+- 修复 Dashboard 首页背景在窄屏上多出 4 像素横向滚动的问题。
+- Dashboard 按需加载管理页面，缩小首页脚本。页面资源加载失败时可以就地重试，保留当前连接。
+- Dashboard 运行页按宿主提供的信息展示基础召回条数、运行预算和近期原话检索范围。原始配置默认折叠，独立控制台提供人格设置入口。
+- 修复侧栏刷新慢响应可能清空新草稿的问题。手动刷新失败可在原页面重试。
+- Dashboard 修订时显示范围和状态变化，编辑后须重新确认。无效 JSON 会在本地提示，无法提交。
+- 系统页面按需加载，避免在诊断、日志、轨迹和任务页面重复读取记忆列表。暂停生命周期日志后，活动任务不再触发额外日志请求。
+- 本机网关验证成功后，若首次读取状态遇到超时、网络中断或队列已满，可直接在管理页重试，无需重新打开启动器。
+- 召回诊断支持按记忆 ID 在当前结果中核对候选资格与披露判定。完整候选列表和决策指标在展开时加载。
+- 新增 20 例中文多轮对话评测。可离线检查插件组装的上下文，也可通过本机模型分别衡量跨天续聊、打扰、纠错、人格与隐私边界。无需修改插件配置或迁移数据。
+- DSH 新增只读诊断命令 `npm run doctor`，显示本机 Gateway 连接、待抽取量、平台活动与排查提示。适配器通过固定回环连接提交 DSH 统计标签，兼容旧版内核，不改变插件配置。
+- 网关状态读取失败时可直接在详情中查看重开命令，无需先断开连接。自动恢复后，仍在操作恢复指引的键盘用户可从「重新检查」继续。
+- 本机浏览器启动缓慢或报错时，网关仍可处理请求。自动打开失败时，启动器提示如何在终端检查状态和重新打开管理页。
+- 一键启动和打开管理界面时会检查 Dashboard 更新并修复缺失的入口资源。构建失败时保留旧页面，停止本次接入。
+- 补充独立网关包的获取方式、三平台解压前校验和多配置接入步骤。
+- 新增独立网关本地打包命令，包含预构建 Dashboard、启动菜单、DSH 适配器和双语操作说明。网关 ZIP 与校验文件独立生成，不改变 AstrBot 插件包。
+- 网关详情显示本轮新增的 DSH 捕获请求，并区分宿主上报错误与 HTTP 失败。仅收到后台请求时仍提示验证消息捕获。
+- 本机网关繁忙时，召回诊断不再误报功能未启用。繁忙、超时或连接中断时保留输入，可在原页手动重试。
+- 网关详情分别显示本轮 DSH 抽取提交次数和全网关待抽取消息的变化，补充宿主配置与模型费用提示。
+- Dashboard 网关详情新增接入验证提示和“重新检查”按钮，区分暂无 DSH 活动、请求失败、连接中断和待抽取消息。
+- 本机网关新增需令牌的 `GET /platforms`，按客户端声明的平台汇总本次启动以来的使用量、最近响应和 HTTP 错误。不会据此推断在线状态或个人关系。无需改表或修改配置。
+- 网关详情新增本轮 DSH 召回请求成功次数。可重新计数以验证下一次试聊，保留网关累计统计。
+- 网关恢复页可复制启动命令。进入手动连接后可以返回原指引，无需重新提交令牌。
+- 从启动器打开的 Dashboard 在刷新、断开或会话失效后显示重新打开的步骤，并保留手动连接其他控制台的入口。
+- Dashboard 在尚未收到 DSH 请求时显示本机配置发现结果和接入步骤。已鉴权的网关活动接口只提供状态分类，不返回配置名或路径。
+- 管理界面的重新打开与 DSH 接入指引支持按网关系统复制命令，macOS 和 Linux 可使用随包启动器。
+- 本机网关新增 macOS 和 Linux 用户自启、DSH 配置发现、终端连接面板和保留记忆库的卸载操作。遇到修改过的配置时停止自动恢复。
+- 修复 Runtime 私聊中已确认的单用户说话人编号丢失。仅影响有稳定事件编号的新消息，不回填旧证据，不改变披露规则。
+- 独立网关支持用 `--version` 核对本目录版本，并在管理页显示运行中的网关版本。打包时可用 `--tag` 阻止版本不匹配的构建覆盖旧包。
+- 首页区分只读轨迹快照和自动更新，停用独立控制台的重复轮询。实时轨迹支持暂停和恢复，读取失败时保留同一连接的上次结果。
+- AstrBot 回复回执会校验会话、消息和运行身份。晚到的确认保留后续未读，诊断写入失败不阻断回复捕获和交付确认。不改变宿主发送、持久化格式或公开配置。
+- 混合召回在计算图激活和 BM25 后，每个记忆 ID 只构造一次候选对象，保留原有顺序与分数。
+- 启动菜单按回车或使用 `--launch`，自动接入唯一的 DSH 配置并打开已有 Dashboard。菜单 7 和 `--panel` 改为打开具有管理权限的 Dashboard，不修改宿主配置。网关活动已合入顶部状态抽屉，原独立只读页面移除，终端诊断仍可用。
+- 运行 `python scripts/start_gateway.py` 启动持久本机网关，macOS 可双击 `start-gateway.command`。首次可用 `--connect-dsh PROFILE` 备份并接入已有的单用户 DSH 配置。
+- 记忆详情支持一键复制完整记忆 ID，方便在召回诊断中核对。浏览器拒绝剪贴板访问时，可从只读框手动复制。
+- AstrBot 私聊支持同时约定十类提醒和问候，普通聊天保留排期，同类改期、单项完成或取消、全部取消和重启恢复均可用。会话 JSON 兼容增加可选队列，无需改表。回退到旧代码会失去多事项调度。
+- 在允许召回的 AstrBot 私聊中，问候、邀聊、致谢和道别等整句社交消息可自动获得本轮语气建议。须有可信人格与同会话的充分核验证据。`relationship_mode=off` 可关闭。回复资格与权限不变，无需迁移数据或修改配置。
+- 新增本地离线体验。运行 `python scripts/try_memory.py` 查看记忆写入、重开和召回，添加 `--interactive` 从空库自行试用。macOS 可双击 `try-memory.command`。无需配置模型，正常退出后删除临时库。
+- AstrBot 本人私聊可用明确的新旧值更正偏好、人物关系和生活事件，并按类别撤销上次更正。保留原文和历史，不改表结构与配置。
+- 人格小铺使用独立抽屉编辑个人包，避免创建或导入另一个包时覆盖草稿。关闭、站内跳转和冲突重载前可保留修改与封面。
+- 人格工作室在关闭未保存的编辑、切换站内页面或重新加载冲突版本前请求确认。重新加载失败时保留草稿和修改原因。
+- AstrBot 私聊管理命令优先通过当前消息回复，支持依赖原事件的官方机器人适配器。主人发送“查看平台状态”或打开“系统 → 运行与任务”，即可查看平台活动和管理回复失败次数。无新增配置或数据迁移。
+- 私聊发送“查看陪伴状态”可了解当前会话的好感度和近七天互动情况，发送“记忆帮助”查看使用示例。证据不足会明确提示，不展示其他会话内容。无需迁移数据或修改配置。
+- AstrBot 启用运行时与主动发言后，可按私聊中的明确中文约定提醒或问候。每个会话仅保留最新输入对应的一项，支持取消、完成和冷却。默认关闭，沿用现有配置与存储格式。
+- AstrBot 本人私聊可明确更正姓名、职业或籍贯，或撤销上次更正。沿用既有版本链，保留原文和历史，无需迁移数据或配置。
+- 本人资料召回支持更多姓名、称呼、职业和籍贯的口语问法。具体属性需要正文中的肯定陈述，减少把问题、否定、未知值和宠物名字当作答案的情况。无需迁移数据或修改配置。
+- 召回可识别更多职业称谓和口语纠错。对证件姓名、生日、收件人和同一日程的冲突，缺少本人明确修订证据时保留争议，不注入冲突值。只读处理，无需迁移。
+- 查询本人资料时，依据当前会话中的明确更正处理冲突，证据不足时不注入争议项。偏好问题检查主体，普通事实查询不再仅凭近期时间补入无关记忆。保留历史记录和现有配置。
+- 询问本人整体评价时才常驻本人有效印象，其他问题仍可按相关性召回。查询个人资料时按主体筛选，姓名、职业和籍贯还需正文线索。无需迁移数据或修改配置。
+- AstrBot 私聊可单独发送“按我们的关系和我聊聊”，只为本轮普通回复请求语气微调。仅在可信人格和同一私聊的已核验关系证据充分时生效，不改变回复资格、隐私或默认语气。无需迁移数据或修改配置。
+- 记忆历史版本支持预览并确认载入修订草稿。载入不会写库，保存前需要重新确认。当前版本、重复内容与不可读取的快照会显示原因。
+- Runtime 后台发送前重新核对等待和主动发言计划。撤销等待、已确认本批输入或主动任务改期后，旧回复不再发出。已开始发送的真实结果仍会记录。宿主普通回复、存储格式和公开配置不变。
+- 在 AstrBot 本人私聊中发送“查看我的记忆”，可按编号追溯来源和历史、确认遗忘及恢复可披露的私有事实。遗忘后不再召回这条事实，原文与版本历史保留。无需改表或修改配置。
 
 ### English
 - Tests: local Windows runs no longer fail on the platform default codec or a missing symlink privilege; test file IO uses explicit UTF-8 and symlink cases skip when the OS forbids links. No runtime code, stored data or public behaviour changes.
@@ -45,8 +112,73 @@
 - #154: Add an optional run-validity checkpoint to ActionExecutor: obsolete actions stop before the host call and recorded attempts become cancelled; started actions retain their real outcome. Dispatch and hosts do not yet pass guards. Default reply behavior, storage formats and public config are unchanged.
 - #233: Add evidence-backed tree writes with Artifact revisions, edges, ledger and content-free operation log in one transaction. Explicit multi-parent review can commit atomically, failures roll back, exact retries do not duplicate writes, and old links are not invented. Existing databases gain `tree_change_log` without rewriting edges or public settings; old separate tree writers must not run concurrently, and downgrades require stopping writes and restoring a backup. Automatic Dream correction remains off.
 - #233: Tree recall filters for current active parent and child memories before applying ordered read limits, so retired or missing edge endpoints no longer starve valid nodes. Raw edges remain available for offline inspection; no automatic correction or edge cleanup. No database-format, stored-data or public-configuration changes.
-
 - #233: Add offline read-only correction impact inspection, comparing current lineage with raw tree edges under explicit bounds. It checks current-revision evidence and reports multi-parent paths and mismatches, missing evidence, identity differences, cycles and truncation without deciding how to revise or scheduling production Dream. It only reads existing fields; stored formats, edges and public settings are unchanged.
+- Reuse a bounded ordering snapshot for repeated recall and previews. Memory changes invalidate it immediately, and each request still evaluates visibility and disclosure independently.
+- Memory revisions now prompt before closing, reloading or navigating away with unsaved edits. Failed reloads preserve the draft. After saving, a failed read can be retried without submitting again.
+- Fixed AstrBot extraction retries when recovered parent messages use timezone offsets and newer replies use local timestamps. Original evidence remains unchanged.
+- The default attention policy recognizes common Chinese requests for silence, unfinished turns and group handoffs. A private request for silence cancels ordinary waits and preserves retries. The existing wait duration still applies. No migration or configuration changes are needed.
+- AstrBot's authenticated management status can include the configured owner's private relationship and seven-day usage alongside process-wide platform activity. Query parameters are rejected. The standalone console can omit this optional field. No migration is required.
+- When users return to an AstrBot private chat on a later day, a greeting or request to resume can prompt a gentle follow-up on an interview, exam, thesis defense, competition, move, job start or performance. Explicit requests can resume plans from last week. Refusals, completion and repeat greetings suppress cues. No automatic delivery, migration or new configuration.
+- Packaging and startup now check on-demand Dashboard assets for missing or damaged files before a page needs them. Source checkouts can rebuild automatically.
+- The standalone home page reuses the connection status to avoid a second request. Initial persona setup stays hidden while loading, on read failure or when the engine is not ready.
+- Load the revision editor on first use to reduce the initial Dashboard download. Retry or cancel a failed load without leaving the page.
+- Fixed the library switching to another memory during refresh. The drawer now closes with a notice if the original memory leaves the results.
+- Open read-only recall diagnostics from the gateway drawer and optionally fill the default DSH identifiers. Editing or clearing the form removes stale disclosure results and ignores late replies.
+- When multiple DSH profiles are detected, the Dashboard provides a status command and generates a connection command only after local profile name validation.
+- Gateway details show new DSH HTTP failures and host error reports separately, even when a later request succeeds between checks.
+- Edit regular memory text directly in the library without changing other fields. Advanced JSON shares the same draft and shows full payloads when loading history.
+- Fixed four pixels of horizontal overflow from the Dashboard home background on narrow screens.
+- Dashboard pages now load on demand to reduce the initial script size. Retry a failed page load without losing the current connection.
+- The Dashboard runtime page summarizes host-reported recall settings and the running character budget. Raw configuration stays collapsed by default, and the standalone console links to persona setup.
+- A delayed sidebar refresh no longer clears newly started drafts. Failed manual refreshes can be retried without leaving the page.
+- The Dashboard shows changes to scope and state, requires confirmation again after edits, and flags invalid JSON before submission.
+- System pages load only the data they need. Diagnostics, logs, traces and tasks skip the memory list. Active tasks no longer trigger extra log requests while logs are paused.
+- After gateway authentication, retry the initial status check directly in the Dashboard after a timeout, connection interruption, or full queue.
+- Look up memory IDs locally in recall diagnostics to check eligibility and disclosure separately. Full candidate lists and decision metrics render on expansion.
+- Added 20 synthetic Chinese multi-turn cases. Check plugin context offline or measure a local model’s follow-up, unwanted mentions, corrections, persona and privacy boundaries separately. No plugin configuration or data migration is required.
+- DSH adds a read-only `npm run doctor` check for local Gateway connectivity, pending extraction, platform activity and troubleshooting. The adapter labels requests over direct loopback connections, remains compatible with older kernels and keeps existing settings.
+- Gateway details now offer reopening instructions when status checks fail, without requiring a disconnect. If automatic recovery removes the focused control, focus returns to the retry button.
+- The gateway can serve requests even if the local browser blocks or fails to start. The launcher explains how to check status and reopen the Dashboard when automatic opening fails.
+- The launcher refreshes outdated Dashboard builds and repairs missing entry assets. Failed builds leave the previous page available and stop setup before host changes.
+- Document how to obtain the standalone gateway, verify it before extraction on three platforms and connect a specific DSH profile.
+- Build a standalone gateway ZIP locally with the prebuilt Dashboard, launcher, DSH adapter and bilingual instructions. Its archive and checksum are separate from the AstrBot plugin package.
+- Gateway details show new DSH capture requests since opening and separate host error reports from HTTP failures. Background traffic alone leaves message capture unverified.
+- Recall diagnostics distinguish a busy gateway from an unavailable feature. Retry manually with the same inputs after congestion, a timeout or a connection interruption.
+- Gateway details separate DSH extraction submissions from changes in pending messages across the gateway, with guidance on host settings and model charges.
+- The Dashboard gateway drawer now offers a manual status check and guidance for missing DSH activity, failed requests, disconnections and pending extraction.
+- The authenticated loopback `GET /platforms` endpoint reports usage, last response and HTTP errors by client-declared platform since startup. It does not infer connectivity or individual relationships. No schema or settings changes are needed.
+- Gateway details now show successful DSH recall requests since observation began. Restart the count for another trial without changing gateway totals.
+- Copy the launch command from gateway recovery and return from manual connection to the original instructions without resubmitting a token.
+- The launcher Dashboard now shows how to reopen it after a refresh, disconnection or expired session. Manual connection to another console remains available.
+- Dashboard shows local setup guidance before the first DSH request. Authenticated activity responses include only a setup category, omitting profile names and paths.
+- Dashboard recovery and DSH setup now offer commands for the gateway operating system, including the bundled launcher on macOS and Linux.
+- Added macOS and Linux user startup, DSH profile discovery, a terminal connection monitor and uninstall with database retention. Automatic restoration stops if the profile has changed.
+- Preserve a verified single-user speaker ID on new private runtime messages with stable event IDs. Existing evidence and disclosure rules are unchanged.
+- Check the extracted gateway version with `--version` and the running version in Dashboard details. Packaging accepts `--tag` to prevent a mismatched build from replacing an existing archive.
+- The home page distinguishes read-only trace snapshots from live updates and stops polling standalone snapshots. Live feeds pause in background tabs and retain the last successful result on refresh failures.
+- AstrBot now checks session, message and run identity for reply receipts. Late confirmations preserve newer unread input, and failed diagnostic writes no longer block reply capture or delivery confirmation. Host sending, storage formats and public settings are unchanged.
+- Build one candidate per memory ID after graph activation and BM25 scoring, preserving candidate order and scores.
+- Press Enter in the launcher or use `--launch` to connect a single DSH profile and open the existing Dashboard. Option 7 and `--panel` now open the management Dashboard without modifying host configuration. Its status drawer replaces the separate read-only page. Terminal diagnostics remain available.
+- Run `python scripts/start_gateway.py` or open `start-gateway.command` on macOS to start a persistent local gateway. Use `--connect-dsh PROFILE` to back up and connect an existing single-user DSH profile.
+- Copy the full memory ID from the detail drawer for recall diagnostics. A read-only field supports manual copying when clipboard access is denied.
+- AstrBot private chats can keep reminders and check-ins across ten topics through ordinary chat and restarts. Reschedule one topic, complete or cancel it, or cancel all. The optional session JSON queue requires no table migration. Rolling back loses multi-item scheduling.
+- Standalone Chinese greetings, chat invitations, thanks and farewells in AstrBot private chats can now receive a one-turn tone suggestion automatically. This requires recall permission, a trusted persona and sufficient verified evidence from the same conversation. Set `relationship_mode=off` to disable it. Reply eligibility and permissions remain unchanged. No migration or settings change is required.
+- Run `python scripts/try_memory.py` to try writing, reopening and recalling a memory offline. Add `--interactive` for an empty session or open `try-memory.command` on macOS. No model setup is needed. The temporary store is removed on normal exit.
+- AstrBot private chats accept paired old and new values for preferences, personal relationships and life events. Undo the last correction by category. Original sources and history are retained without schema or configuration changes.
+- The persona store now edits one pack in a drawer so another import or creation cannot overwrite the draft. Keep edits and cover art when prompted on close, navigation or conflict reload.
+- The persona studio asks before discarding edits on close or navigation, or replacing a draft after a revision conflict. A failed reload preserves both the draft and the edit reason.
+- AstrBot private commands prefer a reply on the original event for adapters that require it. Owners can send “查看平台状态” or open System → Runtime and tasks to see platform activity and management reply failures. No new settings or data migration.
+- Send “查看陪伴状态” in private chat for verified relationship status and seven-day usage, or “记忆帮助” for usage examples. Insufficient evidence is reported explicitly and other conversations are excluded. No migration or settings changes are required.
+- With both runtime and proactive messaging enabled, AstrBot can honor explicit Chinese reminder and check-in requests in private chats. One opportunity per session follows the latest input, with cancellation, completion and cooldowns. Disabled by default. No settings or storage changes.
+- AstrBot users can explicitly correct their own name, occupation or hometown in private chat and undo the last correction. Revisions preserve original sources and history without data or configuration migrations.
+- Personal profile recall recognizes more conversational Chinese questions about names, forms of address, occupations and origins. Attribute queries require affirmative body evidence to reduce answers based on questions, denials, unknown values or pet names. No data migration or configuration change is needed.
+- Recall recognizes more job titles and spoken corrections. Conflicting document names, birthdays, recipients and dates for the same event are withheld without explicit correction evidence from the speaker. Read-only change with no migration.
+- Profile recall checks explicit corrections in the current conversation and withholds unresolved claims. Preference queries check the subject, and recent evidence alone no longer qualifies unrelated memories for ordinary factual queries. History and configuration are unchanged.
+- Pin valid impressions of the speaker only for self-assessment requests. Other queries can still retrieve relevant impressions. Profile queries check the subject and require matching body cues for names, occupations and origins. No migration or configuration change is needed.
+- AstrBot users can send “按我们的关系和我聊聊” in private chat to request a tone adjustment for one ordinary reply. It requires a trusted persona and sufficient verified evidence from the same private conversation. Reply eligibility, privacy and default tone are unchanged. No migration or configuration change is required.
+- Preview and confirm historical content before loading it into a memory draft. Loading does not write to storage and saving requires fresh confirmation. Current, duplicate and unreadable snapshots show why they cannot be loaded.
+- Runtime background sends recheck the schedule before delivery. Clearing a wait, acknowledging the pending batch or rescheduling a proactive message stops the obsolete send. Calls already underway retain their actual outcome. Ordinary host replies, storage formats and public settings are unchanged.
+- In an AstrBot direct chat, send “查看我的记忆” to inspect eligible private facts, trace source dates and revision operations, and confirm forgetting or restoration by code. Forgotten facts leave recall. Original messages and history remain intact. No schema or configuration change is required.
 
 ## 0.7.0-rc.1 — 2026-11-09
 

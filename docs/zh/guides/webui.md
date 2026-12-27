@@ -19,7 +19,7 @@ AstrBot 入口要求宿主提供已登录管理员请求上下文；独立入口
 
 启动器打开管理页前会核对本次构建的脚本、样式、字体和图片。源码模式检测到缺失或损坏时会尝试重新构建。 若提示 Dashboard 资源不完整，请核对 ZIP 校验和并重新完整解压。无需清空记忆库。
 
-在干净的源码检出中依次执行 `pnpm --dir dashboard install --frozen-lockfile`、`pnpm --dir dashboard build` 和 `python3 scripts/package_gateway.py`。输出为 `dist/seekmemory-gateway.zip` 和同名 `.zip.sha256` 校验文件。GitHub Release 目前只分发 AstrBot 插件及其校验文件。独立网关需从 Git 检出构建，或向可信构建方获取。
+在干净的源码检出中依次执行 `pnpm --dir dashboard install --frozen-lockfile`、`pnpm --dir dashboard build` 和 `python3 scripts/package_gateway.py`。输出为 `dist/seekmemory-gateway.zip` 和同名 `.zip.sha256` 校验文件。也可从 [GitHub Releases](https://github.com/NeverENG/SeekMemory/releases) 下载同一版本的网关 ZIP 和校验文件。若该版本只提供 AstrBot 插件，请按上面的步骤构建网关。
 
 解压前，将 `seekmemory-gateway.zip` 和可信构建方提供的 `seekmemory-gateway.zip.sha256` 放在同一目录。在该目录执行对应命令（本地打包后先执行 `cd dist`）。
 
