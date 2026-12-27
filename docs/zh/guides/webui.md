@@ -31,6 +31,14 @@ AstrBot 入口要求宿主提供已登录管理员请求上下文；独立入口
 
 打包时可追加 `--tag vX.Y.Z` 核对 `metadata.yaml`，版本不符会停止打包并保留已有产物。
 
+### 一条命令检查接入
+
+在解压目录或仓库根目录运行 `/bin/sh start-gateway.command --doctor`，Windows 用 `python scripts/start_gateway.py --doctor`。也可从启动菜单选 8。使用自定义目录时附上原来的 `--data-dir`。检查只使用本机网关，不会启动网关、写入测试消息、接入 DSH 或调用模型。
+
+- 先检查 Python、Dashboard 资源、可选 Node.js 和 DSH 链接。首次使用没有 `runtime.json` 时，先用 `--panel` 启动网关，并在另一个终端重试。只有明确要修改 DSH 配置时才使用 `--launch`。
+- 网关可达后检查协议、鉴权、账本、积压和平台活动。退出码 0 表示网关基础检查通过，允许暂无活动、缺少可选组件或旧版没有平台统计。退出码 1 表示网关检查或最近业务请求失败。修复后由原宿主重试，再次运行自检。
+- 每行只统计本次启动以来按客户端声明归类的请求。捕获计数不证明抽取已提交、平台账号已绑定或仍在线。使用 AstrBot 时，请在 AstrBot 配置 QQ 官方机器人、Telegram 或微信适配器并启用 SeekMemory，在已配置的主人私聊中发送“查看平台状态”。独立 Gateway 不负责登录这些平台，也不会自动汇总独立 AstrBot 进程的活动。
+
 升级前，用 `/bin/sh start-gateway.command --version` 核对解压目录版本（Windows 用 `python scripts/start_gateway.py --version`）。网关详情显示当前进程启动时的版本，旧网关可能显示未知。打开新目录的管理页可能复用旧进程。相同版本号的构建请用各自的 ZIP 校验和区分。停机后保留旧包，并备份整个数据目录。回退前核对数据兼容性，不要直接用旧程序打开升级后的记忆库。
 
 解压整个文件夹后阅读包内的 `README.md`。需要 Python 3.10 或更新版本。请在解压目录运行 `/bin/sh start-gateway.command --panel`（macOS、Linux）或 `python scripts/start_gateway.py --panel`（Windows），无需 Git 或 pnpm。接入 DSH 还需要 Node.js 22.16 或更新版本。适配器和用户自启会引用解压路径，移动目录前请先在原位置卸载接入并关闭自启。

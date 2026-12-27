@@ -39,6 +39,13 @@ class AstrBotActionPort:
         if not callable(sender):
             return ActionResult(False, "host_unavailable")
         try:
+            # The SDK can retain queued sends across restarts. Look up the instance
+            # instead of guessing its adapter type from a configurable UMO prefix.
+            resolve = getattr(self.context, "get_platform_inst", None)
+            if callable(resolve):
+                platform = resolve(request.session_id.partition(":")[0])
+                if platform is not None and platform.meta().name == "weixin_official_account":
+                    return ActionResult(False, "unsupported_action")
             result = await sender(request.session_id, self._chain(request.text))
         except Exception:  # Return fixed codes, never host bodies/secrets / 返回固定码，不返回宿主正文或密钥。
             return ActionResult(False, "host_action_failed")

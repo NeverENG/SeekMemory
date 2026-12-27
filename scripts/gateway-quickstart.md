@@ -16,6 +16,14 @@
 
 若提示 Dashboard 资源不完整，请核对 ZIP 校验和并重新完整解压。无需清空记忆库。
 
+### 一条命令检查接入
+
+在解压目录或仓库根目录运行 `/bin/sh start-gateway.command --doctor`，Windows 用 `python scripts/start_gateway.py --doctor`。也可从启动菜单选 8。使用自定义目录时附上原来的 `--data-dir`。检查只使用本机网关，不会启动网关、写入测试消息、接入 DSH 或调用模型。
+
+- 先检查 Python、Dashboard 资源、可选 Node.js 和 DSH 链接。首次使用没有 `runtime.json` 时，先用 `--panel` 启动网关，并在另一个终端重试。只有明确要修改 DSH 配置时才使用 `--launch`。
+- 网关可达后检查协议、鉴权、账本、积压和平台活动。退出码 0 表示网关基础检查通过，允许暂无活动、缺少可选组件或旧版没有平台统计。退出码 1 表示网关检查或最近业务请求失败。修复后由原宿主重试，再次运行自检。
+- 每行只统计本次启动以来按客户端声明归类的请求。捕获计数不证明抽取已提交、平台账号已绑定或仍在线。使用 AstrBot 时，请在 AstrBot 配置 QQ 官方机器人、Telegram 或微信适配器并启用 SeekMemory，在已配置的主人私聊中发送“查看平台状态”。独立 Gateway 不负责登录这些平台，也不会自动汇总独立 AstrBot 进程的活动。
+
 默认浏览器无法打开或一直等待时，保留网关终端。在同一目录另开终端，运行 `/bin/sh start-gateway.command --status` 查看状态，或改用 `--watch` 持续查看（诊断需要 Node.js 22.16+）。恢复本机浏览器后，用 `--panel` 重新打开。Windows 请使用 `python scripts/start_gateway.py` 加相同参数。自定义目录请始终附上原来的 `--data-dir`。
 
 1. macOS 双击 `start-gateway.command`，选 7 打开管理界面。也可在解压目录运行 `/bin/sh start-gateway.command --panel`。此操作保留宿主配置。
@@ -40,6 +48,14 @@ A checksum verifies file integrity only. If the source is unknown, the trusted c
 Keep this folder in a stable location. Use Python 3.10+ and, for DeepSeek Harness (DSH), Node.js 22.16+. The Dashboard is prebuilt. Git and pnpm are unnecessary. The commands below are for macOS and Linux. On Windows replace `/bin/sh start-gateway.command` with `python scripts/start_gateway.py`.
 
 If the launcher reports incomplete Dashboard assets, verify the ZIP checksum and extract the complete bundle again. Keep your memory directory intact.
+
+### Check setup with one command
+
+From the extracted directory or checkout, run `/bin/sh start-gateway.command --doctor` or use `python scripts/start_gateway.py --doctor` on Windows. Menu option 8 runs the same check. Keep the original `--data-dir` for custom locations. The check does not start a server, write test messages, connect DSH or call a model.
+
+- Check Python, Dashboard assets, optional Node.js and DSH links. If the first check finds no `runtime.json`, use `--panel` to start the gateway and retry from another terminal. Use `--launch` only when you intend to change DSH configuration.
+- The check verifies the running gateway protocol, authentication, ledger, pending messages and platform activity. Exit code 0 permits idle gateways, missing optional tools and older versions without platform counters. Exit code 1 means a gateway check or a platform’s latest business request failed. Fix the issue, retry in the host and run the check again.
+- Rows cover requests since startup grouped by client-declared labels. Captures cannot establish successful extraction, account binding or online status. For AstrBot, configure QQ Official Bot, Telegram or WeChat in AstrBot, enable SeekMemory and send `查看平台状态` in the configured owner's private chat. Standalone Gateway does not sign in to those platforms or automatically collect activity from a separate AstrBot process.
 
 If the default browser fails to open or keeps waiting, leave the gateway terminal open. In another terminal in the same folder, run `/bin/sh start-gateway.command --status` or use `--watch` for live checks (Node.js 22.16+ required). Once the local browser is available, reopen with `--panel`. On Windows, use `python scripts/start_gateway.py` with the same flags. Always include the original `--data-dir` for a custom directory.
 

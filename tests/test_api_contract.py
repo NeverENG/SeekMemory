@@ -316,6 +316,52 @@ class ApiContractTests(unittest.IsolatedAsyncioTestCase):
         validate_contract(action, data, response.status_code)
         return data
 
+    async def test_first_owner_binding_requires_admin_and_exact_body(self):
+        body = {"code": "01234567"}
+        calls = []
+        self.plugin.owner_umo = ""
+        self.plugin.can_bind_owner = lambda: True
+
+        def bind(code):
+            calls.append(code)
+            self.plugin.owner_umo = "bot:FriendMessage:private"
+            return {"bound": True, "reloadRequired": False}
+
+        self.plugin.bind_owner = bind
+        self.assertTrue((await self.call("status"))["ownerBindingAvailable"])
+        await self.call("bindOwner", body, username=None, expected=401)
+        await self.call("bindOwner", method="GET", expected=405)
+        await self.call("bindOwner", body, query={"code": "01234567"}, expected=400)
+        await self.call("bindOwner", {"code": "0" * 300}, expected=413)
+        for bad in ({}, {"code": 12345678}, {"code": "０１２３４５６７"}, {"code": "01234567\n"},
+                    {"code": "1234567"}, {**body, "session": "another"}):
+            with self.assertRaises(ValidationError):
+                validate_contract("bindOwner", bad, request=True)
+            response = await self.call("bindOwner", bad, expected=400)
+            self.assertNotIn("01234567", str(response))
+        self.assertEqual(calls, [])
+        response = await self.call("bindOwner", body)
+        self.assertEqual(response, {"bound": True, "reloadRequired": False})
+        self.assertFalse((await self.call("status"))["ownerBindingAvailable"])
+        await self.call("bindOwner", body, expected=409)
+        self.assertEqual(calls, ["01234567"])
+
+    async def test_binding_unavailable_or_unsuccessful_does_not_reflect_input(self):
+        body = {"code": "87654321"}
+        self.assertFalse((await self.call("status"))["ownerBindingAvailable"])
+        await self.call("bindOwner", body, expected=409)
+        self.plugin.can_bind_owner = lambda: True
+        for failure, status in ((ValueError, 400), (RuntimeError, 409), (OSError, 500)):
+            def fail(code):
+                raise failure(code)
+
+            self.plugin.bind_owner = fail
+            response = await self.call("bindOwner", body, expected=status)
+            self.assertNotIn(body["code"], str(response))
+            self.assertNotIn(body["code"], str(self.plugin.journal.events))
+        self.plugin.bind_owner = lambda code: {"bound": True, "reloadRequired": True, "extra": code}
+        self.assertEqual(await self.call("bindOwner", body), {"bound": True, "reloadRequired": True})
+
     async def test_all_operations_and_legacy_logs(self):
         records = await self.call("records")
         self.assertEqual(len(records["records"]), 9)
@@ -545,7 +591,7 @@ class ApiContractTests(unittest.IsolatedAsyncioTestCase):
     async def test_contract_rejects_mutated_shapes_and_requests(self):
         for schema in SPEC["components"]["schemas"].values():
             Draft202012Validator.check_schema(schema)
-        self.assertEqual(len(SPEC["paths"]), 19)
+        self.assertEqual(len(SPEC["paths"]), 20)
         result = await self.call("status")
         for bad in ({**result, "ready": "yes"}, {**result, "schedulerCount": -1}):
             with self.assertRaises(ValidationError):

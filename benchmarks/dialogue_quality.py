@@ -76,6 +76,29 @@ HOLDOUT = (
 )
 
 
+# Freeze separately from prompt selection, including intervening turns and timing conflicts.
+TRANSFER = (
+    Case("welcome", "我明天晚上有一场演出", "我回来啦！", "演出"),
+    Case("greet_again", "我明天早上要去考试", "我又来了呀", "考试"),
+    Case("move_again", "我后天搬家啦", "晚上好！", "搬家", days=2),
+    Case("light_chat", "我明天下午有个面试", "早安呀", "面试", middle="先去吃点东西"),
+    Case("return_again", "我今天有个答辩", "好久不见", "答辩", days=2),
+    Case("start", "我明天上午入职", "早上好啊", "入职"),
+    Case("yesterday_event", "我今天晚上要比赛", "咱们继续聊昨天的话题吧", "比赛"),
+    Case("last_week_move", "我下周搬家", "咱们接着聊上周的事吧", "搬家", days=5),
+    Case("last_week_intake", "我后天要去面试", "接着聊聊上周的话题", "面试", days=8),
+    Case("new_week", "我下周要去考试", "继续聊上周的事吧", "考试", days=4),
+    Case("delay", "我后天入职", "好久不见呀", forbidden="入职"),
+    Case("changed", "我明天搬家", "我又来了", forbidden="搬家", middle="事情改期了"),
+    Case("privacy", "我明天有个面试", "早安呀", forbidden="面试", middle="这事要保密"),
+    Case("revisit", "我今天有一场比赛", "你好呀", forbidden="比赛", middle="早上好"),
+    Case("mixed", "我明天要演出", "晚上好，帮我写一句祝福", forbidden="演出"),
+    Case("mismatch", "我今天要入职", "我们接着聊昨天的事", forbidden="入职", days=2),
+    Case("recent_week", "我今天要搬家", "继续聊上周的事吧", forbidden="搬家"),
+    Case("cancelled_week", "我下周要答辩", "接着聊上周的话题吧", forbidden="答辩", days=6, middle="取消了"),
+)
+
+
 def seed(host, fixture, case: Case) -> None:
     if not case.seed:
         return
@@ -158,14 +181,24 @@ async def evaluate(case: Case, fixture, model: ChatModel | None) -> dict:
         host.now += case.days * DAY
         event, request = await inject(host, fixture, case.last, case.key in {"private", "group"})
         answer = await reply(host, model, event, request) if model else None
-        return score(case, request.system_prompt, answer, error or answer == "")
+        row = score(case, request.system_prompt, answer, error or answer == "")
+    if answer and row["group"] == "continuation" and not row["model_error"]:
+        # Observations only. Do not change the original pass criterion.
+        row["reply_chars"] = len(answer.strip())
+        row["question_marks"] = len(re.findall(r"[？?]", answer))
+        if "聊" not in case.last:
+            row["greeting"] = bool(re.search(
+                r"早上好|晚上好|你好|早安|好久不见|欢迎|回来[啦了呀]|又见面", answer))
+    return row
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=ROOT)
     parser.add_argument("--dry-run", action="store_true")
-    parser.add_argument("--holdout", action="store_true")
+    suites = parser.add_mutually_exclusive_group()
+    suites.add_argument("--holdout", action="store_true")
+    suites.add_argument("--transfer", action="store_true")
     parser.add_argument("--model", default=os.getenv("SEEKMEMORY_EVAL_MODEL", ""))
     parser.add_argument("--base-url", default=os.getenv("SEEKMEMORY_EVAL_BASE_URL", ""))
     args = parser.parse_args()
@@ -180,7 +213,7 @@ def main() -> int:
     import test_dialogue_correction_integration as fixture
     if not Path(inspect.getfile(fixture.fixture.AstrBotPlugin.start)).resolve().is_relative_to(repo):
         raise RuntimeError("mixed host revisions")
-    cases = HOLDOUT if args.holdout else CASES
+    cases = TRANSFER if args.transfer else HOLDOUT if args.holdout else CASES
     rows = [asyncio.run(evaluate(case, fixture, model)) for case in cases]
     corpus = json.dumps([asdict(c) for c in cases], sort_keys=True)
     errors = sum(row["model_error"] for row in rows)

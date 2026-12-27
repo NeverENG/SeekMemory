@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import importlib
 import json
+import re
 import sys
 import tempfile
 import time
@@ -152,6 +153,52 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
             response = await self.plugin.web.handle(action)
         validate_contract(action, json.loads(response.body), response.status_code)
         return response
+
+    async def test_owner_binding_persists_via_host_config_and_authenticated_request(self) -> None:
+        from astrbot.core.config.astrbot_config import AstrBotConfig
+        from astrbot.core.platform.astr_message_event import AstrMessageEvent
+        from astrbot.core.platform.astrbot_message import AstrBotMessage, MessageMember
+        from astrbot.core.platform.message_type import MessageType
+        from astrbot.core.platform.platform_metadata import PlatformMetadata
+
+        await self.plugin.terminate()
+        path = str(Path(self.temp.name) / "test-config.json")
+        defaults = {"db_path": str(Path(self.temp.name) / "memory.db"), "owner_umo": ""}
+        self.plugin = Main(self.context, AstrBotConfig(path, default_config=defaults.copy()))
+        await self.plugin.initialize()
+        self.assertTrue(json.loads((await self.request("status")).body)["ownerBindingAvailable"])
+        message = AstrBotMessage()
+        message.type = MessageType.FRIEND_MESSAGE
+        message.session_id = "peer"
+        message.sender = MessageMember("peer")
+        message.self_id = "bot"
+        message.message_id = "test"
+        message.message = []
+        message.message_str = "绑定主人"
+        meta = PlatformMetadata(name="qq_official", id="instance", description="test")
+        event = AstrMessageEvent(message.message_str, message, meta, message.session_id)
+        replies = []
+
+        async def send(chain):
+            replies.append(chain.chain[0].text)
+
+        event.send = send
+        await self.plugin.attention_gate(event)
+        await self.plugin.buffer_message(event)
+        self.assertTrue(event.is_stopped())
+        self.assertEqual(len(replies), 1)
+        match = re.search(r"[0-9]{8}", replies[0])
+        self.assertIsNotNone(match)
+        body = {"code": match[0]}
+        self.assertEqual((await self.request("bindOwner", "POST", body, username=None)).status_code, 401)
+        self.assertFalse(self.plugin.owner_umo)
+        response = await self.request("bindOwner", "POST", body)
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(self.plugin.services.access_service.may_recall(event.unified_msg_origin, "peer"))
+        self.assertFalse(json.loads((await self.request("status")).body)["ownerBindingAvailable"])
+        self.assertEqual((await self.request("bindOwner", "POST", body)).status_code, 409)
+        restored = AstrBotConfig(path, default_config=defaults.copy())
+        self.assertEqual(restored["owner_umo"], event.unified_msg_origin)
 
     async def test_auth_methods_and_confirmation(self) -> None:
         self.assertEqual(

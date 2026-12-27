@@ -1,3 +1,5 @@
+import type { ApiRequest } from "../contracts/api.ts"
+import { ownerBindingSchema } from "../features/control/model.ts"
 import { managementClient } from "./management-client.ts"
 
 interface PluginBridge {
@@ -32,4 +34,14 @@ async function bridge(): Promise<PluginBridge> {
   return current
 }
 
-export const astrbotClient = managementClient(bridge)
+export const astrbotClient = {
+  ...managementClient(bridge),
+  async bindOwner(code: string) {
+    if (!/^[0-9]{8}$/.test(code)) throw new Error("请输入 8 位数字绑定码")
+    const body = { code } satisfies ApiRequest<"bindOwner">
+    const host = await bridge()
+    return ownerBindingSchema.parse(
+      await host.apiPost("manage/bindOwner", body)
+    )
+  },
+}

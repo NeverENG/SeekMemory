@@ -1,3 +1,5 @@
+import { useState } from "react"
+import { OwnerBinding } from "./owner-binding"
 import { Badge, Button } from "@/ui"
 import type { ManagementClient, RuntimeStatus } from "../model"
 import { RecallPreferences } from "./recall-preferences"
@@ -14,13 +16,16 @@ export function RuntimePanel({
   status,
   busy,
   onAction,
+  onRefresh,
   client,
 }: {
   status: RuntimeStatus | null
   busy: boolean
   onAction: (action: "extract" | "weekly" | "cancel") => void
   client: ManagementClient
+  onRefresh?: () => Promise<void>
 }) {
+  const [binding, setBinding] = useState<"reload" | "bound" | null>(null)
   const task = status?.activeTask
   const policy = status?.extractionPolicy
   const capacity = status?.capacity
@@ -31,12 +36,27 @@ export function RuntimePanel({
       <div className="workspace-intro">
         <h1 className="text-2xl font-semibold">运行检测与任务</h1>
       </div>
-      {status?.ready && <RecallPreferences status={status} />}
-      {status?.companion && <CompanionPanel data={status.companion} />}
-      {status?.ready &&
+      {binding && (
+        <p role="status" className="surface-panel p-5 text-sm">
+          {binding === "reload"
+            ? "已保存主人配置。请在 AstrBot 重载插件，再私聊发送「查看陪伴状态」。"
+            : "已绑定主人。现在可以私聊发送「查看陪伴状态」或「记忆帮助」。"}
+        </p>
+      )}
+      {!binding &&
+        status?.ready &&
         !status.companion &&
         maintenanceAvailable &&
-        !status.config["owner_umo"] && (
+        !status.config["owner_umo"] &&
+        (status.ownerBindingAvailable && client.bindOwner ? (
+          <OwnerBinding
+            bind={client.bindOwner}
+            onBound={(reload) => {
+              setBinding(reload ? "reload" : "bound")
+              if (!reload) void onRefresh?.()
+            }}
+          />
+        ) : (
           <section className="surface-panel space-y-2 p-5">
             <h2 className="text-lg font-semibold">连接主人私聊</h2>
             <p className="text-sm leading-6 text-muted-foreground">
@@ -44,7 +64,9 @@ export function RuntimePanel({
               设为你的私聊会话标识，格式为“平台实例:FriendMessage:用户编号”。保存并重载插件后，私聊发送“记忆帮助”或“查看陪伴状态”。
             </p>
           </section>
-        )}
+        ))}
+      {status?.ready && <RecallPreferences status={status} />}
+      {status?.companion && <CompanionPanel data={status.companion} />}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         {[
           ["定时任务", String(status?.schedulerCount ?? "—")],

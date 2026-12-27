@@ -59,6 +59,87 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /manage/bindOwner:
+    post:
+      operationId: bindOwner
+      summary: AstrBot 管理员首次绑定自己的主人私聊
+      description: 仅支持未配置主人的 AstrBot 实例。绑定码来自本人私聊，有效期五分钟。独立控制台不提供此操作。
+      servers:
+      - url: /astrbot_plugin_seekmemory
+      security:
+      - AstrBotAdmin: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              additionalProperties: false
+              properties:
+                code:
+                  type: string
+                  pattern: '^[0-9]{8}$'
+                  minLength: 8
+                  maxLength: 8
+                  writeOnly: true
+      responses:
+        '200':
+          description: 已保存绑定。reloadRequired 表示需要重载插件。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [bound, reloadRequired]
+                additionalProperties: false
+                properties:
+                  bound:
+                    type: boolean
+                    const: true
+                  reloadRequired:
+                    type: boolean
+        '400':
+          description: 请求格式错误、绑定码无效或已过期
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 未登录管理员
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '405':
+          description: 请求方法不支持
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: 已配置主人或当前无法绑定
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          description: 请求体超过 256 字节
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: 未能确认绑定结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: 记忆引擎不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /manage/status:
     get:
       operationId: status
@@ -1849,6 +1930,9 @@ components:
     RuntimeStatus:
       type: object
       properties:
+        ownerBindingAvailable:
+          type: boolean
+          description: 仅 AstrBot 首次配置可用。旧版本和独立控制台可省略。
         companion:
           $ref: '#/components/schemas/CompanionStatus'
         capabilities:

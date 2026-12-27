@@ -20,6 +20,7 @@ import {
   diagnosticSchema,
   eventsSchema,
   statusSchema,
+  ownerBindingSchema,
 } from "../../src/features/control/model.ts"
 import { tracesSchema } from "../../src/features/control/trace-model.ts"
 import { apiOperations, validateApi } from "../contract-schema.ts"
@@ -65,6 +66,7 @@ void test("真实后端响应同时满足 OpenAPI 与前端 Zod，覆盖全部�
     records: z.object({ records: memoryCollectionSchema }),
     detail: detailSchema,
     status: statusSchema,
+    bindOwner: ownerBindingSchema,
     events: eventsSchema,
     traces: tracesSchema,
     diagnose: diagnosticSchema,
@@ -150,6 +152,7 @@ void test("生产桥接适配器消费全部成功响应，路径与请求体符
       }),
     records: () => astrbotClient.records(),
     status: () => astrbotClient.status(),
+    bindOwner: () => astrbotClient.bindOwner("01234567"),
     detail: () => astrbotClient.detail("fixture"),
     events: () => astrbotClient.events(),
     traces: () => astrbotClient.traces(),

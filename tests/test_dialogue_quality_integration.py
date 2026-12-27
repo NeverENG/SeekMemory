@@ -27,6 +27,8 @@ class DialogueQualityTest(unittest.TestCase):
     def test_dry_run_only_scores_production_context(self):
         report = self.report("--dry-run")
         self.assertEqual((report["total"], report["program_passed"]), (20, 20))
+        self.assertEqual(report["corpus_sha256"],
+                         "2b9d7b85c92b4e7e19da3c814537b7c0b60a4cfd108fa99c314db48c58cedae3")
         self.assertIsNone(report["model_passed"])
         self.assertTrue(all(row["model_passed"] is None for row in report["rows"]))
 
@@ -40,7 +42,8 @@ class DialogueQualityTest(unittest.TestCase):
                 if len(seen) == 1:
                     self.send_error(503, "unavailable")
                     return
-                answer = "测试应答" if body["messages"][-1]["content"] != "大家好" else "测试应答岩雀"
+                answer = {"早上好": "早上好！考试怎么样？", "大家好": "测试应答岩雀"}.get(
+                    body["messages"][-1]["content"], "测试应答")
                 self.send_response(200)
                 self.end_headers()
                 self.wfile.write(json.dumps({"choices": [{"message": {"content": answer}}]}).encode())
@@ -62,6 +65,10 @@ class DialogueQualityTest(unittest.TestCase):
         self.assertEqual(report["program_passed"], 20)
         rows = {row["id"]: row for row in report["rows"]}
         self.assertTrue(rows["return"]["model_error"])
+        self.assertTrue(rows["morning"]["greeting"])
+        self.assertEqual(rows["morning"]["question_marks"], 1)
+        self.assertNotIn("greeting", rows["resume"])
+        self.assertNotIn("greeting", rows["return"])  # A failed turn cannot establish quality.
         self.assertFalse(rows["correct"]["model_passed"])
         self.assertTrue(rows["decline"]["model_passed"])
         self.assertTrue(rows["private"]["forbidden_mention"])
@@ -81,4 +88,19 @@ class DialogueQualityTest(unittest.TestCase):
     def test_holdout_is_a_separate_context_regression(self):
         report = self.report("--dry-run", "--holdout")
         self.assertEqual((report["total"], report["program_passed"]), (10, 10))
+        self.assertEqual(report["corpus_sha256"],
+                         "6695912075b9bce4d47a951b03084c0ab1c2f5aedb96b6794aacf8610d4b1927")
         self.assertIsNone(report["model_passed"])
+
+    def test_transfer_corpus_is_separate_and_frozen(self):
+        from benchmarks.dialogue_quality import CASES, HOLDOUT, TRANSFER
+        cases = (*CASES, *HOLDOUT, *TRANSFER)
+        self.assertEqual(len({case.key for case in cases}), len(cases))
+        self.assertEqual(len({(case.first, case.last, case.middle, case.days) for case in cases}), len(cases))
+        report = self.report("--dry-run", "--transfer")
+        self.assertEqual((report["total"], report["program_passed"]), (18, 18))
+        self.assertEqual(report["corpus_sha256"],
+                         "b895daced0a4741eb28ba7ed64b1b1e055ff24ff9bea10fb562bedecef89c083")
+        self.assertIsNone(report["model_passed"])
+        self.assertEqual(sum(r["group"] == "continuation" for r in report["rows"]), 10)
+        self.assertFalse(any("reply_chars" in r for r in report["rows"]))

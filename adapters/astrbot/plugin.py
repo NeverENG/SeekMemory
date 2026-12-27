@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 import inspect
 import json
 import time
@@ -69,6 +70,7 @@ from .web import WebRoutes
 from ...webui.trace import Trace
 from .attention import AttentionHooks
 from .hooks import AstrBotHooks
+from .owner_binding import OwnerBinding
 from .runtime import AstrBotRuntimeAdapter
 from .time import AstrBotBuffer, AstrBotRunRecorder, AstrBotSourceView
 from .topics import AstrBotTopicSource
@@ -81,7 +83,8 @@ class AstrBotPlugin(star.Star):
     def __init__(self, context: star.Context, config: dict | None = None) -> None:
         super().__init__(context, config)
         self.context = context
-        self.cfg = config or {}
+        self.cfg = config if config is not None else {}
+        self.owner_binding = OwnerBinding()
         self.settings = Settings(self.cfg)
         self.clock = time.time
         self.hooks = AstrBotHooks(self)
@@ -399,6 +402,35 @@ class AstrBotPlugin(star.Star):
         """Ask the existing capacity service for deferred admission / 向既有容量服务请求延后接纳决策。"""
         return self.services.capacity_service.admit_deferred()
 
+    def can_bind_owner(self) -> bool:
+        save = getattr(self.cfg, "save_config", None)
+        return bool(self.ready and self.services and self.web and self.web.registered
+                    and not self.owner_umo and not self.services.access_service.policy.owner_umo
+                    and callable(save) and not inspect.iscoroutinefunction(save))
+
+    def bind_owner(self, code: str) -> dict[str, bool]:
+        """Commit synchronously on the host loop before granting live access."""
+        if not self.can_bind_owner():
+            raise ValueError("当前无法绑定主人")
+        session = self.owner_binding.resolve(code, self.clock())
+        access = self.services.access_service
+        policy = replace(access.policy, owner_umo=session)
+        missing = object()
+        previous = self.cfg.get("owner_umo", missing)
+        self.cfg["owner_umo"] = session
+        try:
+            if self.cfg.save_config() is False:
+                raise RuntimeError
+        except Exception:
+            if previous is missing:
+                self.cfg.pop("owner_umo", None)
+            else:
+                self.cfg["owner_umo"] = previous
+            raise RuntimeError("保存主人配置失败") from None
+        access.policy = policy
+        self.owner_binding.clear()
+        return {"bound": True, "reloadRequired": False}
+
     @property
     def owner_umo(self) -> str:
         """Read the configured owner session / 读取已配置的所有者会话。"""
@@ -534,6 +566,7 @@ class AstrBotPlugin(star.Star):
             "tool_policy", "capacity", "relationship_reader", "relationship_expression", "run_traces", "run_tracer", "trace",
         ):
             setattr(self, name, None)
+        self.owner_binding.clear()
         self.hooks.reset()
         self._self_id = ""
         self._started = False

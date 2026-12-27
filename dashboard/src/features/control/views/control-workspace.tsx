@@ -120,6 +120,7 @@ export function ControlWorkspace({
           status={vm.status}
           busy={vm.busy}
           onAction={vm.requestAction}
+          onRefresh={vm.refreshAfterWrite}
           client={client}
         />
       )}
