@@ -103,6 +103,54 @@ class ForegroundSchedulingTest(unittest.TestCase):
         self.assertTrue(self.scheduler.finish(background.task_id))
         self.assertIsNone(self.scheduler.claim_next())
 
+    def test_withdrawal_preserves_the_turn_granted_by_fairness(self) -> None:
+        fg = self.scheduler
+        worker = fg.submit("worker", "a", TaskPriority.BACKGROUND)
+        chats = [fg.submit("chat", str(i), TaskPriority.INTERACTIVE) for i in range(4)]
+        for chat in chats[:3]:
+            self.assertEqual(fg.claim_next().task_id, chat.task_id)
+            self.assertTrue(fg.finish(chat.task_id))
+        self.assertEqual(fg.claim_next().task_id, worker.task_id)
+        new = fg.submit("chat", "urgent", TaskPriority.INTERACTIVE)
+        self.assertTrue(fg.abandon(new.task_id))
+        self.assertFalse(fg.yield_at_checkpoint(worker.task_id))
+        self.assertTrue(fg.finish(worker.task_id))
+        self.assertEqual(fg.claim_next().task_id, chats[-1].task_id)
+
+    def test_cancelling_one_request_keeps_the_other_without_rechecking_policy(self) -> None:
+        class RunningOnly(DefaultSchedulingPolicy):
+            def should_yield(self, active, incoming):
+                if active.status != TaskStatus.RUNNING:
+                    raise RuntimeError("expected a running owner")
+                return super().should_yield(active, incoming)
+
+        fg = AgentRuntime(InMemoryStateStore(), scheduling_policy=RunningOnly()).foreground
+        worker = fg.submit("worker", "a", TaskPriority.BACKGROUND)
+        fg.claim_next()
+        first = fg.submit("chat", "one", TaskPriority.INTERACTIVE)
+        second = fg.submit("chat", "two", TaskPriority.INTERACTIVE)
+        self.assertTrue(fg.abandon(first.task_id))
+        self.assertEqual(fg.current().status, TaskStatus.YIELD_REQUESTED)
+        self.assertTrue(fg.abandon(second.task_id))
+        self.assertEqual(fg.current().status, TaskStatus.RUNNING)
+        self.assertTrue(fg.finish(worker.task_id))
+        self.assertIsNone(fg.claim_next())
+
+    def test_acknowledged_requests_do_not_carry_over_to_next_generation(self) -> None:
+        fg = self.scheduler
+        worker = fg.submit("worker", "a", TaskPriority.BACKGROUND)
+        fg.claim_next()
+        chat = fg.submit("chat", "b", TaskPriority.INTERACTIVE)
+        self.assertTrue(fg.yield_at_checkpoint(worker.task_id))
+        self.assertTrue(fg.resume(worker.task_id))
+        self.assertEqual(fg.claim_next().task_id, chat.task_id)
+        self.assertTrue(fg.finish(chat.task_id))
+        self.assertEqual(fg.claim_next().task_id, worker.task_id)
+        later = fg.submit("chat", "c", TaskPriority.INTERACTIVE)
+        self.assertTrue(fg.abandon(later.task_id))
+        self.assertFalse(fg.yield_at_checkpoint(worker.task_id))
+        self.assertTrue(fg.finish(worker.task_id))
+
     def test_only_nonrunning_tasks_can_be_abandoned(self) -> None:
         active = self.scheduler.submit("conversation", "a", TaskPriority.INTERACTIVE)
         self.scheduler.claim_next()

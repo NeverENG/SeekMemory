@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from uuid import uuid4
 
 from .contracts.scheduling import SchedulingPolicy, TaskPriority, TaskStatus, TaskView
@@ -18,6 +18,7 @@ class _Task:
     priority: TaskPriority
     status: TaskStatus = TaskStatus.READY
     generation: int = 0
+    yield_requests: set[str] = field(default_factory=set)
 
     def view(self) -> TaskView:
         return TaskView(self.task_id, self.agent_id, self.lane_id, self.priority, self.status, self.generation)
@@ -120,9 +121,12 @@ class ForegroundScheduler:
 
     def _request_if_higher(self, incoming: TaskView) -> None:
         active = self._tasks.get(self._current) if self._current is not None else None
-        if active is not None and active.status is TaskStatus.RUNNING and self._policy.should_yield(
-            active.view(), incoming
-        ):
+        if active is None:
+            return
+        # Evaluate each arrival against the running owner, independently of other requests.
+        running = replace(active.view(), status=TaskStatus.RUNNING)
+        if self._policy.should_yield(running, incoming):
+            active.yield_requests.add(incoming.task_id)
             active.status = TaskStatus.YIELD_REQUESTED
 
     def yield_at_checkpoint(self, task_id: str, *, generation: int | None = None) -> bool:
@@ -132,6 +136,7 @@ class ForegroundScheduler:
             return False
         if self._current != task_id or task.status is not TaskStatus.YIELD_REQUESTED:
             return False
+        task.yield_requests.clear()
         task.status = TaskStatus.SUSPENDED
         self._current = None
         self._notify()
@@ -174,9 +179,9 @@ class ForegroundScheduler:
             self._ready.remove(task_id)
         del self._tasks[task_id]
         active = self._tasks.get(self._current) if self._current is not None else None
-        if active is not None and active.status is TaskStatus.YIELD_REQUESTED and not any(
-            self._policy.should_yield(active.view(), self._tasks[ready].view()) for ready in self._ready
-        ):
-            active.status = TaskStatus.RUNNING
+        if active is not None and task_id in active.yield_requests:
+            active.yield_requests.remove(task_id)
+            if not active.yield_requests:
+                active.status = TaskStatus.RUNNING
         self._notify()
         return True
