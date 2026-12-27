@@ -39,11 +39,13 @@ def _check_existing(runtime: Path) -> None:
 
 def main() -> int:
     """Launch with a stable data directory and optional DSH setup / 启动网关并可选接入 DSH。"""
-    parser = argparse.ArgumentParser(description="SeekMemory 本机单用户网关")
+    parser = argparse.ArgumentParser(description="SeekMemory 本机单用户网关", allow_abbrev=False)
     parser.add_argument("--version", action="version", help="显示本目录版本并退出",
                         version=f"SeekMemory Gateway (本目录) {manager.GATEWAY_VERSION or 'unknown'}")
     parser.add_argument("--data-dir", type=Path, default=Path.home() / ".seekmemory" / "kernel")
     parser.add_argument("--connect-dsh", nargs="?", const="", metavar="PROFILE", help="接入指定或唯一的 DSH 配置")
+    parser.add_argument("--strict", action="store_true", help="要求正式包资源、运行版本、协议和队列均就绪，仅限 --doctor")
+    parser.add_argument("--json", action="store_true", help="输出只读诊断 JSON，仅限 --doctor")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--doctor", action="store_true", help="只读检查安装、鉴权、平台活动与接入指引")
     modes.add_argument("--status", action="store_true", help="查看连接状态和适配器")
@@ -54,12 +56,14 @@ def main() -> int:
     modes.add_argument("--disable-autostart", action="store_true", help="停止并移除当前用户的网关服务")
     modes.add_argument("--uninstall", nargs="?", const="", metavar="PROFILE", help="恢复 DSH 配置并关闭自启，保留记忆")
     args = parser.parse_args(manager.menu() if sys.argv[1:] == ["--menu"] else None)
+    if (args.strict or args.json) and not args.doctor:
+        parser.error("--strict 和 --json 仅可与 --doctor 一起使用。")
     folder = args.data_dir.expanduser().resolve()
     if args.connect_dsh is not None and (args.doctor or args.panel or args.status or args.watch or args.disable_autostart or args.uninstall is not None):
         parser.error("接入只能与前台启动或启用自启一起使用。")
     if args.doctor:
         from scripts.gateway_doctor import diagnose
-        return diagnose(folder)
+        return diagnose(folder, strict=args.strict, as_json=args.json)
     launch = args.panel or args.launch
     if launch:
         manager.ensure_dashboard()

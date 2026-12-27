@@ -45,7 +45,7 @@ def _validate(name: str) -> None:
 
 
 def _plain(path: Path) -> None:
-    if path.is_symlink() or path.resolve() != path or path.is_mount():
+    if path.is_symlink() or path.resolve() != path or (path.exists() and os.path.ismount(path)):
         raise Blocked("程序、备份及其内部路径不能是链接或挂载点。")
 
 
@@ -90,7 +90,8 @@ def _tree(root: Path, *, include_cache: bool = False) -> str:
     return _digest(files)
 
 
-def _unpack(package: Package, stage: Path | None = None) -> str:
+def stage_package(package: Package, stage: Path | None = None) -> str:
+    """Validate the published layout and optionally stage it under a fresh directory."""
     files = {}
     with ZipFile(BytesIO(package.data)) as bundle:
         for entry in bundle.infolist():
@@ -193,7 +194,7 @@ def _upgrade(target: Path, history: Path, archive: Path, host: str | None, confi
     package = verified_package(archive)
     if not package.prefix and host is None:
         raise Blocked("插件升级需要 --astrbot-version 并填写实际宿主版本。")
-    after = _unpack(package)
+    after = stage_package(package)
     code = assess(package, target, host)
     if code:
         return code
@@ -210,7 +211,7 @@ def _upgrade(target: Path, history: Path, archive: Path, host: str | None, confi
         with TemporaryDirectory(dir=record) as tmp:
             stage = Path(tmp) / "program"
             stage.mkdir(mode=stat.S_IMODE(target.stat().st_mode) & 0o777)
-            _unpack(package, stage)
+            stage_package(package, stage)
             if _tree(stage) != after or _tree(target, include_cache=True) != before:
                 raise Blocked("暂存校验失败或原程序已发生变化。未切换。")
             with (record / "receipt.json").open("x", encoding="ascii") as output:

@@ -66,6 +66,29 @@ class DoctorTest(unittest.TestCase):
         self.doctor(2, "--connect-dsh")
         self.assertFalse(self.folder.exists())
 
+    def test_json_diagnosis_does_not_launch_or_echo_input(self):
+        report = json.loads(self.doctor(1, "--json", "--strict"))
+        self.assertFalse(report["ok"])
+        self.assertTrue(report["strict"])
+        self.assertFalse(report["checks"]["discovery"])
+        self.assertFalse(self.folder.exists())
+        for flag in ("--strict", "--json"):
+            result = subprocess.run([*self.command, flag], cwd=self.home, env=self.env, timeout=5,
+                                    capture_output=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertFalse(self.folder.exists())
+
+    def test_structured_status_distinguishes_missing_optional_node_from_gateway_failure(self):
+        info = self.start()
+        report = json.loads(self.doctor(0, "--json"))
+        self.assertTrue(report["ok"])
+        self.assertFalse(report["strict"])
+        self.assertEqual(report["local_version"], report["running_version"])
+        self.assertIs(report["runtime_gate_enabled"], False)
+        for field in ("discovery", "health", "version", "runtime", "authentication", "ledger", "platforms"):
+            self.assertTrue(report["checks"][field])
+        self.assertNotIn(info["token"], json.dumps(report))
+
     def test_invalid_discovery_never_echoes_file_or_creates_memory(self):
         self.folder.mkdir()
         for value in ('{"private-token"', '{"token":"private-token","port":true}'):

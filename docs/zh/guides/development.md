@@ -57,6 +57,29 @@
 
 `human-export` 另导出六道私聊和六道群聊给真人和 AI 独立作答，`human-prepare` 负责盲配，`human-score` 将回复质量和能否辨认真人分开汇总；真人撰写者不参与评审自己的答案。
 
+## 发布前验收
+
+在可信源码检出中运行。检查器默认在临时目录构建两个 ZIP 并实启本机网关。它不会上传安装包、创建发布或修改已有服务。
+
+```bash
+pnpm --dir dashboard install --frozen-lockfile
+pnpm --dir dashboard build
+python scripts/verify_distribution.py --json
+python -m benchmarks.release_readiness
+```
+
+如果已有同一检出构建的可信 ZIP，将两个 ZIP、`SHA256SUMS` 和 `seekmemory-gateway.zip.sha256` 放入 `dist`，运行 `python scripts/verify_distribution.py --dist dist --json`。工具会执行解压后的启动器，请勿对不可信文件使用。去掉 `--json` 可阅读逐项结果。退出码 0 表示本次检查通过，1 表示未通过。JSON 的 `checks` 只列实际执行到的步骤。校验失败时不会继续启动。
+
+| 验收环境 | 核对范围 |
+|---|---|
+| Ubuntu、macOS、Windows，分别使用 Python 3.10 和 3.14 | 同一对 ZIP 的校验和、版本、公共文件、启动脚本和 Dashboard。使用带空格和中文的临时目录，执行本机入口，启动网关，验证页面内容、鉴权、账本、严格诊断，以及独立的临时升级回退场景 |
+| AstrBot 版本规则 | 4.24.0 应被拒绝，4.24.1 需人工核对管理接口，4.28.1 与 4.30.5 应通过元数据预检。这里只检查版本判定 |
+| Ubuntu，Python 3.12，AstrBot 4.30.5 | 安装宿主依赖，核对打包页面及宿主 API 可用后执行 `python scripts/run_tests.py --layer host`。使用本地传输测试，未登录真实平台 |
+
+独立工作流 `distribution-acceptance.yml` 在拉取请求、主分支推送或手动触发时执行，保留一天的候选包供同一工作流使用。只有对应运行器通过，才有该系统的实测结果。Windows 强制结束进程的行为不同，不以此验证 POSIX 的发现文件清理。
+
+Gateway 在 Windows 可双击解压目录中的 `start-gateway.cmd`，默认打开管理页并保留 DSH 配置。另开 PowerShell 运行 `.\start-gateway.cmd --doctor --strict --json`。macOS 和 Linux 使用 `/bin/sh start-gateway.command --doctor --strict --json`。自定义数据目录需附上同一 `--data-dir`。严格模式额外要求资源清单、版本、门控报告、运行时协议、平台监控和队列余量正常。门控关闭、尚无业务活动或缺少可选的 Node.js 不会单独阻止通过。报告中的 `ok` 表示本轮判定，未检查的字段可能省略。对照旧版可用 `python -m benchmarks.release_readiness --repo 旧版源码目录`，不支持严格模式时按旧版默认自检的退出码评分。这些场景评估发布前判定，不能证明消息送达或模型回答质量。
+
 ## 离线脚本与产物
 
 运行 `python -m benchmarks.offline_upgrade` 对照安装包预检及两种发布包的升级和回退流程，追加 `--repo 旧版源码目录` 可复测旧版。没有升级命令的版本单独标记。测试使用临时目录和合成程序，不验证生产数据兼容性。

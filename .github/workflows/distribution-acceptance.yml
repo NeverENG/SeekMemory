@@ -1,0 +1,104 @@
+name: Distribution acceptance
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: pnpm/action-setup@v4
+        with:
+          version: "10.13.1"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26.7.0"
+          cache: pnpm
+          cache-dependency-path: dashboard/pnpm-lock.yaml
+      - run: pnpm --dir dashboard install --frozen-lockfile
+      - run: pnpm --dir dashboard build
+      - run: python scripts/package_plugin.py
+      - run: python scripts/package_gateway.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate-archives
+          path: |
+            dist/astrbot_plugin_seekmemory.zip
+            dist/SHA256SUMS
+            dist/seekmemory-gateway.zip
+            dist/seekmemory-gateway.zip.sha256
+          retention-days: 1
+          if-no-files-found: error
+
+  native:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.10", "3.14"]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: candidate-archives
+          path: dist
+      - name: Check shared ZIPs and start the extracted Gateway
+        run: python scripts/verify_distribution.py --dist dist --json
+      - name: Exercise offline replacement and recovery
+        run: python -m unittest discover -s tests -p test_offline_upgrade_integration.py
+      - name: Check both upgrade paths
+        run: python -m benchmarks.offline_upgrade
+      - name: Check release readiness decisions
+        run: python -m benchmarks.release_readiness
+      - name: Check diagnostic behavior
+        run: python -m unittest discover -s tests -p test_gateway_doctor_integration.py
+
+  astrbot:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: candidate-archives
+          path: dist
+      - name: Verify and use the packaged plugin view
+        run: |
+          cd dist
+          sha256sum --check SHA256SUMS
+          unzip -q astrbot_plugin_seekmemory.zip 'pages/memory/*' -d ..
+      - name: Install the host SDK and test dependencies
+        run: python -m pip install -r requirements-dev.txt astrbot==4.30.5
+      - name: Require a working SDK and page bridge before running optional host tests
+        run: |
+          python -c "import sys; sys.path.insert(0, 'tests'); import test_webui_host as web, test_runtime_gate_host as gate; assert web.Main and gate.ProcessStage and web.ROOT.joinpath('pages/memory/index.html').is_file()"
+          python scripts/run_tests.py --layer host
