@@ -60,3 +60,24 @@ export function reviewTargets(
   }
   return linked
 }
+
+export type Finding = QualityReport["issues"][number]
+
+export function previewCommand(
+  item: Finding,
+  links: ReadonlyMap<string, MemoryRecord>,
+  keep: string
+): string | null {
+  const codes: string[] = item.codes
+  if (item.kind === "evidence" || codes.length < 2 || !codes.includes(keep))
+    return null
+  const rows = codes.map((key) => links.get(key))
+  if (
+    rows.some((row) => !row || row.session !== rows[0]?.session) ||
+    new Set(rows.map((row) => row?.id)).size !== rows.length
+  )
+    return null
+  const verb = item.kind === "duplicate" ? "预览去重" : "预览裁决"
+  const order = [keep, ...codes.filter((key) => key !== keep)]
+  return [verb, ...order.map((key) => "#" + key)].join(" ")
+}

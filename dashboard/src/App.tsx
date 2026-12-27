@@ -1,7 +1,11 @@
 import { lazy, Suspense } from "react"
 import { ConsoleWorkspace } from "@/features/shell/console-workspace"
 import { astrbotClient } from "@/infrastructure/astrbot-client"
-import { StandaloneApp } from "./StandaloneApp"
+import { deferredPage } from "@/features/shell/deferred-page"
+
+const StandaloneApp = deferredPage(() =>
+  import("./StandaloneApp").then((module) => module.StandaloneApp)
+)
 
 // Vite 会从生产构建中移除此分支及其示例数据导入。
 const MockApp =

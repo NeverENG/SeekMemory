@@ -1,6 +1,14 @@
+import { useId, useState } from "react"
+import { CopyButton } from "@/ui/copy-button"
+import { memoryDateFormat } from "./presentation"
 import { ChevronRight, ClipboardCheck } from "lucide-react"
 import type { MemoryRecord } from "../model"
-import { reviewTargets, type QualityReport } from "../quality"
+import {
+  previewCommand,
+  reviewTargets,
+  type Finding,
+  type QualityReport,
+} from "../quality"
 
 const labels = {
   conflict: "可能冲突",
@@ -55,34 +63,100 @@ export function QualityReview({
                 {item.reason}
               </p>
               <p className="leading-6 text-muted-foreground">{item.advice}</p>
-              {item.kind !== "evidence" &&
-                item.codes.map((key) => {
-                  const row = links.get(key)
-                  return row ? (
-                    <button
-                      type="button"
-                      key={key}
-                      onClick={() => onInspect(row.id)}
-                      className="flex w-full items-center gap-3 rounded-lg bg-muted/50 px-3 py-2 text-left hover:bg-muted"
-                    >
-                      <span className="min-w-0 flex-1 truncate">
-                        {row.title}
-                      </span>
-                      <span className="text-xs text-muted-foreground">
-                        版本 {row.versions[0].revision}
-                      </span>
-                      <span className="text-primary">核对来源</span>
-                    </button>
-                  ) : (
-                    <p key={key} className="text-xs text-muted-foreground">
-                      当前列表未找到匹配版本，请清除筛选或刷新。
-                    </p>
-                  )
-                })}
+              {item.kind !== "evidence" && item.codes.length > 0 && (
+                <ReviewChoices
+                  key={[item.kind, ...item.codes].join(":")}
+                  item={item}
+                  links={links}
+                  onInspect={onInspect}
+                />
+              )}
             </li>
           ))}
         </ol>
       </div>
     </details>
+  )
+}
+
+function ReviewChoices({
+  item,
+  links,
+  onInspect,
+}: {
+  item: Finding
+  links: ReadonlyMap<string, MemoryRecord>
+  onInspect: (id: string) => void
+}) {
+  const name = useId()
+  const [keep, setKeep] = useState("")
+  const command = previewCommand(item, links, keep)
+  const ready = Boolean(previewCommand(item, links, item.codes[0] ?? ""))
+  return (
+    <fieldset className="min-w-0 space-y-2">
+      <legend className="text-xs leading-5 text-muted-foreground">
+        {ready
+          ? "核对后选择要保留的一条，生成主人私聊预览指令。"
+          : "无法匹配整组版本，请刷新记忆库后再试。"}
+      </legend>
+      {item.codes.map((key) => {
+        const row = links.get(key)
+        if (!row) return null
+        return (
+          <div
+            key={key}
+            className="flex items-center gap-3 rounded-lg bg-muted/50 px-3"
+          >
+            <label
+              htmlFor={name + key}
+              aria-label={`保留 ${row.title}，编号末四位 ${key.slice(-4)}`}
+              className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-2"
+            >
+              <input
+                type="radio"
+                id={name + key}
+                name={name}
+                checked={keep === key}
+                disabled={!ready}
+                className="size-4 shrink-0 accent-primary"
+                onChange={() => setKeep(key)}
+              />
+              <span className="min-w-0">
+                <span className="sr-only">保留</span>
+                <span className="block wrap-anywhere">{row.title}</span>
+                <span className="text-xs text-muted-foreground">
+                  {memoryDateFormat.format(new Date(row.updatedAt))} · 版本{" "}
+                  {row.versions[0].revision} · #{key.slice(-4)}
+                </span>
+              </span>
+            </label>
+            <button
+              type="button"
+              onClick={() => onInspect(row.id)}
+              className="shrink-0 py-3 text-primary hover:underline"
+            >
+              核对来源
+            </button>
+          </div>
+        )
+      })}
+      {command && (
+        <div className="space-y-2 rounded-lg border p-3">
+          <p className="text-xs leading-5">
+            首项保留，其余 {item.codes.length - 1}{" "}
+            条待遗忘。将指令发到主人私聊，逐条核实并确认后才会生效。
+          </p>
+          <code className="block text-xs leading-5 break-words select-all">
+            {command}
+          </code>
+          <CopyButton
+            text={command}
+            label="复制预览指令"
+            success="已复制，请在主人私聊中发送。"
+            failure="复制失败，请手动选择上方指令。"
+          />
+        </div>
+      )}
+    </fieldset>
   )
 }
