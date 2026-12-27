@@ -92,6 +92,20 @@ class RecoveryTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result.delivered, result.error)
         self.assertEqual(self.store.get("s1").unread_count, 0)
 
+    async def test_gate_read_error_on_last_attempt_can_recover_after_restart(self) -> None:
+        def unavailable():
+            raise OSError("temporary settings failure")
+
+        result = await self.runtime.dispatch_deferred(
+            self.context, max_attempts=1, send_enabled=unavailable,
+        )
+        self.assertEqual((result.delivered, result.error), (False, "state_unavailable"))
+        self.restart()
+        self.assertTrue(Scheduler(self.store).due(["s1"], self.now))
+        result = await self.runtime.dispatch_deferred(self.context, max_attempts=1)
+        self.assertTrue(result.delivered, result.error)
+        self.assertEqual(self.store.get("s1").unread_count, 0)
+
     async def test_cancelled_generation_recovers_after_close_and_reopen(self) -> None:
         await self.cancel_dispatch("model")
         self.restart()
