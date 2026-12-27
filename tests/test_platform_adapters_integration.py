@@ -66,6 +66,66 @@ class PlatformAdaptersTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(duplicate.get_extra("_seekmemory_assistant_source_id"))
         self.assertEqual(state.get(newer.unified_msg_origin), before)
 
+    async def test_replayed_opt_out_cannot_clear_a_new_reminder(self):
+        gate = self.plugin.attention.attention_gate
+        first = self.event(TG, "不用回复")
+        await gate(first)
+        self.now += 1
+        reminder = self.event(TG, "30分钟后提醒我喝水")
+        reminder.message_obj.message_id = "102"
+        await self.plugin.hooks.buffer_message(reminder)
+        store = self.plugin.services.runtime.store
+        before = store.get(first.unified_msg_origin)
+        self.assertTrue(before.followup_due)
+        for replay in (first, self.event(TG, first.message_str)):
+            await gate(replay)
+            self.assertEqual(store.get(first.unified_msg_origin), before)
+
+    async def test_stopped_input_allows_original_capture_but_not_duplicate_evidence(self):
+        gate = self.plugin.attention.attention_gate
+        original = self.event(QQ, "等我发完")
+        await gate(original)
+        duplicate = self.event(QQ, original.message_str)
+        await gate(duplicate)
+        await self.plugin.hooks.buffer_message(duplicate)
+        self.assertIsNone(duplicate.get_extra("_seekmemory_source_id"))
+        self.assertIsNone(duplicate.get_extra("_seekmemory_read_through_seq"))
+        await gate(original)
+        await self.plugin.hooks.buffer_message(original)
+        self.assertTrue(original.get_extra("_seekmemory_source_id"))
+        self.assertEqual(original.get_extra("_seekmemory_read_through_seq"), 1)
+
+    async def test_reused_event_does_not_carry_cancel_into_new_input(self):
+        gate = self.plugin.attention.attention_gate
+        event = self.event(TG, "取消回复")
+        await gate(event)
+        event.message_obj.message_id = "102"
+        event.message_str = "我又想聊了"
+        await gate(event)
+        event.stop_event.assert_called_once()
+        await self.plugin.hooks.buffer_message(event)
+        self.assertEqual(event.get_extra("_seekmemory_read_through_seq"), 2)
+
+    async def test_interruption_without_stable_id_does_not_block_new_cancel(self):
+        runtime = self.plugin.services.runtime
+        for _ in range(2):
+            event = self.event(TG, "取消回复")
+            event.message_obj.message_id = event.message_id = ""
+            runtime.schedule_retry(event.unified_msg_origin, self.now, attempts=1)
+            await self.plugin.attention.attention_gate(event)
+            self.assertEqual(runtime.store.get(event.unified_msg_origin).next_retry_at, 0)
+
+    async def test_fresh_cancel_with_identical_text_still_stops_retry(self):
+        gate = self.plugin.attention.attention_gate
+        first = self.event(TG, "取消回复")
+        await gate(first)
+        runtime = self.plugin.services.runtime
+        runtime.schedule_retry(first.unified_msg_origin, self.now, attempts=1)
+        again = self.event(TG, first.message_str)
+        again.message_obj.message_id = "102"
+        await gate(again)
+        self.assertEqual(runtime.store.get(first.unified_msg_origin).next_retry_at, 0)
+
     async def test_recreated_input_is_stopped_before_attention(self):
         first = self.event(QQ, "我还想聊聊")
         await self.plugin.hooks.buffer_message(first)

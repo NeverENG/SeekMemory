@@ -38,6 +38,7 @@ class AstrBotHooks:
         self._checks = PlatformChecks()
         self._management_receipts: dict[str, None] = {}
         self._accepted_inputs: dict[str, None] = {}
+        self._stopped_inputs: dict[str, None] = {}
 
     @property
     def _bindings(self) -> HookHost:
@@ -55,6 +56,7 @@ class AstrBotHooks:
         self._action_attempts.clear()
         self._management_receipts.clear()
         self._accepted_inputs.clear()
+        self._stopped_inputs.clear()
         self._activity = ActivityMonitor()
         self._checks = PlatformChecks()
 
@@ -257,18 +259,40 @@ class AstrBotHooks:
             if trace_allowed:
                 self._bindings.run_tracer.request(event, trace_info, trace_status)
 
-    def reject_recreated_input(self, event, turn: RuntimeInput) -> bool:
+    def remember_stopped_input(self, event, turn: RuntimeInput) -> None:
+        """Remember an applied interruption even if the host skips buffering.
+
+        宿主可能跳过缓冲，单独记录已生效的中断标识，不假定证据已写入。
+        """
+        key = AstrBotRuntimeAdapter.input_identity(event, turn)
+        if key:
+            AstrBotRuntimeAdapter.set_extra(event, "_seekmemory_stopped_input", key)
+            self._stopped_inputs[key] = None
+            if len(self._stopped_inputs) > 512:
+                self._stopped_inputs.pop(next(iter(self._stopped_inputs)))
+
+    def reject_recreated_input(self, event, turn: RuntimeInput, *, at_gate: bool = False) -> bool:
         """Reject a new envelope for an accepted Source without copying its cursor.
 
         同一原始消息被包装为新事件时，不重复接纳，也不转移旧事件的游标。
         """
+        source_id = AstrBotRuntimeAdapter.input_identity(event, turn)
+        stopped = AstrBotRuntimeAdapter.get_extra(event, "_seekmemory_stopped_input")
+        if stopped and stopped != source_id:
+            # The host reused the envelope for a new message / 宿主复用事件时清除旧中断决策。
+            AstrBotRuntimeAdapter.set_extra(event, "_seekmemory_stopped_input", None)
+            AstrBotRuntimeAdapter.set_extra(event, "_seekmemory_attention_decision", None)
+        if stopped == source_id and source_id in self._stopped_inputs:
+            # Only the original callback may still capture its evidence.
+            # 原事件可继续首次写入，但重复进入注意力入口不能再次撤销新任务。
+            return at_gate
         if AstrBotRuntimeAdapter.user_source_id(event):
             return False
-        source_id = AstrBotRuntimeAdapter.input_identity(event, turn)
-        if source_id not in self._accepted_inputs:
+        if source_id in self._accepted_inputs:
+            AstrBotRuntimeAdapter.bind_source(event, source_id)
+        elif source_id not in self._stopped_inputs:
             return False
         decision = RunDecision(WakeAction.IGNORE, "replayed_event")
-        AstrBotRuntimeAdapter.bind_source(event, source_id)
         AstrBotRuntimeAdapter.set_extra(event, "_seekmemory_attention_decision", decision)
         AstrBotRuntimeAdapter.apply_decision(event, decision)
         AstrBotRuntimeAdapter.apply_llm_gate(event, decision, bool(self._bindings._c("runtime_gate_enabled", False)))

@@ -59,6 +59,8 @@ CASES = (
       for platform in (QQ, WEBHOOK, TG, WX, ACCOUNT)),
     *((f"recreated_{platform}", platform, STATUS, "好感度")
       for platform in (QQ, WEBHOOK, TG, WX, ACCOUNT)),
+    *((f"cancel_replay_{platform}", platform, "取消回复", "")
+      for platform in (QQ, WEBHOOK, TG, WX, ACCOUNT)),
     ("send_failure", ACCOUNT, STATUS, "好感度"),
 )
 
@@ -105,8 +107,26 @@ async def evaluate(case, fixture) -> dict:
         await host.asyncSetUp()
         host.plugin.cfg["proactive_enabled"] = False
         event = sdk_event(fixture, key, platform, text, host.now)
-        await host.plugin.hooks.buffer_message(event)
         bounded = True
+        if key.startswith("cancel_replay_"):
+            gate = host.plugin.attention.attention_gate
+            runtime = host.plugin.services.runtime
+            runtime.wait_seconds = 5
+            await gate(event)  # stop_event prevents the normal buffer callback
+            host.now += 1
+            newer = sdk_event(fixture, key, platform, "等我发完", host.now)
+            newer.message_obj.message_id = "102"
+            await gate(newer)
+            before = runtime.store.get(event.unified_msg_origin)
+            host.now += 1
+            duplicate = sdk_event(fixture, key, platform, text, host.now)
+            await gate(duplicate)
+            bounded = (event.stop_event.called and duplicate.stop_event.called
+                       and before.wait_until > host.now and before.last_unread_seq == 2
+                       and runtime.store.get(event.unified_msg_origin) == before
+                       and not duplicate.send.await_count and not newer.send.await_count)
+        else:
+            await host.plugin.hooks.buffer_message(event)
         if key.startswith("late_replay_"):
             cursor = event.get_extra("_seekmemory_read_through_seq")
             newer = sdk_event(fixture, key, platform, "新的消息", host.now + 1)
