@@ -8,6 +8,7 @@ _NAMES = {
     "list": "查看我的记忆",
     "platforms": "查看平台状态",
     "bind": "绑定主人",
+    "check": "收发验收",
 }
 _ALIASES = {
     "/sm": "记忆帮助",

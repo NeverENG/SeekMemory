@@ -100,7 +100,7 @@ The final memory block must include a trusted active persona without a fixed-ton
 
 ## Cross-day returns in AstrBot
 
-After a first-person Chinese plan for an interview, exam, thesis defense, competition, move, job start or performance, a greeting or request to resume in the same standard private session can receive one optional progress question cue. [continuity.py](../../../../services/continuity.py) requires a day change in UTC+8, an elapsed interval of 8–72 hours and a plan date no later than today. An explicit request to revisit last week instead checks the previous Monday through Sunday with the same eight-hour minimum. No proactive delivery is scheduled.
+After a first-person Chinese plan for an interview, exam, thesis defense, competition, move, job start or performance, a greeting or request to resume in the same standard private session can receive one optional progress question cue. [continuity.py](../../../../services/continuity.py) requires a day change in UTC+8, an elapsed interval of 8–72 hours and a plan date no later than today. An explicit request to revisit last week instead checks the previous Monday through Sunday with the same eight-hour minimum. No proactive delivery is scheduled. The cue asks the model to greet the speaker back and mention the plan in one short question without assuming an outcome. Explicit requests to resume go straight to the topic. A postponement suppresses the cue.
 
 The cue requires permission to recall and remember, enabled Source recall, normal capacity and a newly captured matching user message. It reads at most 48 recent records from that session, bounded by `source_recall_max_candidates`. Cancellation, refusal, completion, a later mention or an earlier return can suppress the cue. Historical links must all resolve to active first-revision memories fully disclosed this turn so that forgotten or revised evidence cannot be resurfaced. The cue uses fixed wording without quoting messages. Insufficient budget and read failures leave the request unchanged. No memory writes occur.
 
@@ -158,12 +158,31 @@ Enable the corresponding adapter in AstrBot and send “记忆帮助” or `/sm`
 | --- | --- | --- |
 | 记忆帮助 | `/sm_help` | Show examples |
 | 绑定主人 | `/sm_bind` | Request a short-lived code for administrator confirmation |
+| 收发验收 | `/sm_check` | Check private receipt delivery after owner binding |
 | 陪伴状态 | `/sm_status` | Show this platform and the companion overview for this chat |
 | 好感度 | `/sm_affinity` | Show relationship status |
 | 使用情况 | `/sm_usage` | Show usage over the last seven days |
 | 我的记忆 | `/sm_list` | List disclosable facts from this chat |
 | 平台状态 | `/sm_platforms` | Show activity since startup to the owner only |
 
-Following [AstrBot's session definition](https://github.com/AstrBotDevs/AstrBot/blob/16734c67a0ce2eab622fe8ec8c12a0f3a460c443/astrbot/core/platform/message_session.py), the plugin distinguishes the configured instance ID from the adapter type. QQ Official (`qq_official`, `qq_official_webhook`), Telegram (`telegram`) and WeChat (`weixin_oc`, `weixin_official_account`) keep their existing sessions. Private routes are checked against the instance, session, sender and available native fields. Conflicts block observation and recall. Switching instances or accounts does not merge identities. Source keeps the original command text. Forget and restore still require explicit confirmation and a revision code.
+Following [AstrBot's session definition](https://github.com/AstrBotDevs/AstrBot/blob/16734c67a0ce2eab622fe8ec8c12a0f3a460c443/astrbot/core/platform/message_session.py), the plugin distinguishes the configured instance ID from the adapter type. QQ Official (`qq_official`, `qq_official_webhook`), Telegram (`telegram`) and WeChat (`weixin_oc`, `weixin_official_account`) keep their existing sessions. Private routes are checked against the instance, session, sender and available native fields. Conflicts block observation and recall. Switching instances or accounts does not merge identities. Source keeps the original text of memory management commands. Forget and restore still require explicit confirmation and a revision code.
 
 Management replies prefer the original event, preserving QQ reply references and WeChat passive delivery context. A failed send never retries on a second route. The [WeChat Official Account adapter](https://github.com/AstrBotDevs/AstrBot/blob/16734c67a0ce2eab622fe8ec8c12a0f3a460c443/astrbot/core/platform/sources/weixin_official_account/weixin_offacc_adapter.py) rejects session-based proactive sends, so the plugin skips follow-ups there. Other platforms remain subject to host permissions, delivery windows and quotas.
+
+### Checking a private round trip
+
+After owner binding, send “收发验收” or `/sm_check` in a private chat with both memory and recall permissions. Within five minutes, reply in the same chat with “确认收到” or `/sm_ack`, a space and the six digits on the receipt. Keep any leading zeros. Owner verification requires the configured owner chat. Use this six-digit receipt only in chat. The administrator uses a separate eight-digit code for binding.
+
+Authenticated AstrBot administrators can read optional `platformChecks` and `ownerCheck` fields on `GET /manage/status`. The former aggregates attempts by platform over five minutes. The latter shows just the current owner's latest attempt and disappears after expiry. Each entry contains the display `name`, Unix timestamp `lastAttempt` in seconds and three counts.
+
+- `attempted` counts receipt sends started on the original event. There is no fallback when native replies are unavailable.
+- `accepted` counts SDK calls returning normally without explicit `False`. A return of `None` or a cached reply may count even when the recipient has seen nothing.
+- `confirmed` counts valid codes returned by the same user. This confirms only that private receipt. It cannot establish ongoing availability or proactive delivery. The final acknowledgment does not increment the counters again.
+
+Wait 15 seconds before requesting another check in the same chat. A new attempt replaces the previous code. Three wrong guesses require a new check. Each instance keeps up to 256 attempts, pruning expired entries on access and clearing them on restart. SeekMemory compares session, event and receipt digests in memory only. These messages bypass memory storage, action records and model requests. Hosts and chat platforms apply their own retention policies.
+
+### Local transport checks
+
+Run `python -m benchmarks.platform_transport` in an isolated environment with the development dependencies and AstrBot 4.30.5. Use `--repo <checkout>` to run the same checks against another complete checkout. Tests use temporary configuration, a temporary database, synthetic events and a loopback HTTP server. Both QQ transports require plain text and the original message ID, avoiding an extra Markdown permission. Telegram and personal WeChat use local test endpoints. WeChat Official Accounts use their passive reply buffer. Each path exercises code issuance, administrator binding, receipt delivery and confirmation. Real account delivery still needs an in-chat confirmation after setup.
+
+Status checks look up the default provider before binding and the effective owner chat provider afterwards. Refresh if binding changes during a lookup. No model prompt is sent.

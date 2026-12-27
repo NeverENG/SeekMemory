@@ -95,7 +95,17 @@ export const ownerBindingSchema = z.strictObject({
   reloadRequired: z.boolean(),
 }) satisfies z.ZodType<ApiResponse<"bindOwner">>
 
+const platformCheck = z.strictObject({
+  name: z.enum(["QQ 官方机器人", "Telegram", "微信"]),
+  attempted: z.number().int().positive(),
+  accepted: z.number().int().nonnegative(),
+  confirmed: z.number().int().nonnegative(),
+  lastAttempt: z.number().nonnegative(),
+}) satisfies z.ZodType<ApiSchemas["PlatformCheck"]>
+
 export const statusSchema = z.object({
+  ownerCheck: platformCheck.exactOptional(),
+  platformChecks: z.array(platformCheck).exactOptional(),
   ownerBindingAvailable: z.boolean().exactOptional(),
   companion: companionSchema.exactOptional(),
   capabilities: z.object({ maintenanceTasks: z.boolean() }).exactOptional(),

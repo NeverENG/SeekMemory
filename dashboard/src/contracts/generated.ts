@@ -546,7 +546,22 @@ export interface components {
                 lastSeen: number;
             }[];
         };
+        PlatformCheck: {
+            /** @enum {string} */
+            name: "QQ 官方机器人" | "Telegram" | "微信";
+            attempted: number;
+            /** @description SDK 调用正常返回的次数，不能证明用户收到。 */
+            accepted: number;
+            /** @description 在原私聊确认收到的次数。 */
+            confirmed: number;
+            /** @description 最近一次尝试的 Unix 时间戳，单位为秒。 */
+            lastAttempt: number;
+        };
         RuntimeStatus: {
+            /** @description 仅当前主人的最近一次私聊验收，五分钟后省略。 */
+            ownerCheck?: components["schemas"]["PlatformCheck"];
+            /** @description 近五分钟各平台私聊收发验收汇总，重启清空。 */
+            platformChecks?: components["schemas"]["PlatformCheck"][];
             /** @description 仅 AstrBot 首次配置可用。旧版本和独立控制台可省略。 */
             ownerBindingAvailable?: boolean;
             companion?: components["schemas"]["CompanionStatus"];

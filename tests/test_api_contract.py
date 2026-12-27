@@ -316,6 +316,23 @@ class ApiContractTests(unittest.IsolatedAsyncioTestCase):
         validate_contract(action, data, response.status_code)
         return data
 
+    async def test_platform_checks_require_admin_and_keep_owner_separate(self):
+        row = dict(name="微信", attempted=2, accepted=2, confirmed=1, lastAttempt=120)
+        owner = dict(name="微信", attempted=1, accepted=1, confirmed=0, lastAttempt=120)
+        self.plugin.hooks = SimpleNamespace(platform_checks=lambda: [row], owner_check=lambda: owner)
+        self.plugin.owner_umo = ""
+        self.assertNotIn("ownerCheck", await self.call("status"))
+        self.plugin.owner_umo = "bot:FriendMessage:owner"
+        await self.call("status", username=None, expected=401)
+        await self.call("status", query={"sender": "other"}, expected=400)
+        status = await self.call("status")
+        self.assertEqual(status["ownerCheck"], owner)
+        self.assertEqual(status["platformChecks"], [row])
+        with self.assertRaises(ValidationError):
+            validate_contract("status", {**status, "ownerCheck": {**owner, "code": "invalid"}})
+        self.plugin.hooks.owner_check = lambda: None
+        self.assertNotIn("ownerCheck", await self.call("status"))
+
     async def test_first_owner_binding_requires_admin_and_exact_body(self):
         body = {"code": "01234567"}
         calls = []

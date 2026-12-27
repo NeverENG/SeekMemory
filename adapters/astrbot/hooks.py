@@ -20,6 +20,7 @@ from ...services.continuity import continuity_hint
 from .time import UTC8
 from .attention import AttentionHooks
 from .runtime import AstrBotRuntimeAdapter
+from .platform_checks import PlatformChecks, check_command
 from .platform_status import ActivityMonitor, PLATFORMS, command_executor, recognizes as checks_status
 from .ports import HookHost
 from .platforms import private_route, supported_platform, supports_followups, valid_route
@@ -33,6 +34,7 @@ class AstrBotHooks:
         self.clock = getattr(host, "clock", None) or (lambda: 0.0)
         self._action_attempts: dict = {}
         self._activity = ActivityMonitor()
+        self._checks = PlatformChecks()
         self._management_receipts: dict[str, None] = {}
 
     @property
@@ -51,6 +53,15 @@ class AstrBotHooks:
         self._action_attempts.clear()
         self._management_receipts.clear()
         self._activity = ActivityMonitor()
+        self._checks = PlatformChecks()
+
+    def platform_checks(self) -> list[dict]:
+        """Aggregate only explicit receipt attempts made in the past five minutes."""
+        return self._checks.overview(self.clock())
+
+    def owner_check(self) -> dict | None:
+        """Show only the newest check made in the currently configured owner chat."""
+        return self._checks.owner(self._bindings.owner_umo, self.clock())
 
     def platform_activity(self) -> list[dict]:
         """Return only platform labels and aggregate counters for the admin view."""
@@ -76,7 +87,8 @@ class AstrBotHooks:
 
     def _may_observe(self, event: AstrMessageEvent) -> bool:
         """Read existing observation permission; unavailable host state denies it / 读取既有观察权限，宿主状态不可用时拒绝。"""
-        if not self._bindings.ready or self._bindings.services is None or not valid_route(event):
+        if (not self._bindings.ready or self._bindings.services is None
+                or not valid_route(event) or check_command(event)):
             return False
         return self._bindings.services.access_service.may_observe(
             str(getattr(event, "unified_msg_origin", "") or ""),
@@ -85,7 +97,8 @@ class AstrBotHooks:
 
     def _may_recall(self, event: AstrMessageEvent) -> bool:
         """Read existing recall permission after readiness checks / 检查就绪状态后读取既有召回权限。"""
-        if not self._bindings.ready or self._bindings.services is None or not valid_route(event):
+        if (not self._bindings.ready or self._bindings.services is None
+                or not valid_route(event) or check_command(event)):
             return False
         return self._bindings.services.access_service.may_recall(
             str(getattr(event, "unified_msg_origin", "") or ""),
@@ -240,6 +253,9 @@ class AstrBotHooks:
         """Map accepted input, save immutable evidence and bind the runtime receipt / 映射已接纳输入，保存不可变证据并绑定运行时回执。"""
         try:
             text = (event.message_str or "").strip()
+            if check_command(event):
+                await self._checks.reply(self._bindings, event, self.clock())
+                return
             command = command_name(text)
             if supported_platform(event) and (command == "绑定主人" or (
                     command == "记忆帮助" and event.is_private_chat()

@@ -31,6 +31,9 @@ class ConversationBenchmarkTest(unittest.TestCase):
             with self.subTest(name=name):
                 self.check_report(self.run_suite(name), count)
 
+    def test_platform_checks(self):
+        self.check_report(self.run_suite("platform_checks"), 30)
+
     def test_owner_binding(self):
         self.check_report(self.run_suite("owner_binding"), 28)
 

@@ -214,6 +214,24 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
         malformed = await self.request("task", "POST", {"kind": [], "confirmed": True})
         self.assertEqual(malformed.status_code, 400)
 
+    async def test_setup_checks_the_bound_chat_provider(self) -> None:
+        session = "instance:FriendMessage:owner"
+
+        async def provider_for(umo=None):
+            return object() if umo == session else None
+
+        self.context.get_using_provider_async = provider_for
+
+        async def configured():
+            status = json.loads((await self.request("status")).body)
+            return next(row["ok"] for row in status["checks"] if row["name"] == "provider")
+
+        self.assertFalse(await configured())
+        await self.restart_plugin(owner_umo=session)
+        self.assertTrue(await configured())
+        await self.restart_plugin(owner_umo="instance:FriendMessage:other")
+        self.assertFalse(await configured())
+
     async def test_provider_lookup_failure_preserves_other_checks(self) -> None:
         async def failing_provider():
             raise ValueError("private provider detail")
