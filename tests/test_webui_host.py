@@ -498,7 +498,13 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
         self.plugin.cfg["runtime_gate_enabled"] = True
         self.plugin.services.runtime.wait_seconds = 0
         self.plugin.services.runtime.clear_wait(observe_event.unified_msg_origin)
+        replay = Event()
+        await self.plugin.buffer_message(replay)
+        self.assertTrue(replay.call_llm)
+        self.assertEqual(replay.extras["_seekmemory_runtime_reason"], "replayed_event")
+
         gated_event = Event()
+        gated_event.message_obj = SimpleNamespace(message_id="m2")
         await self.plugin.buffer_message(gated_event)
         self.assertTrue(gated_event.call_llm)
         self.assertEqual(gated_event.extras["_seekmemory_runtime_action"], "observe")

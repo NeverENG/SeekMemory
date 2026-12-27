@@ -87,6 +87,10 @@ class AttentionHooks:
             )
             if not mapped.text:
                 return
+            hooks = getattr(self.host, "hooks", None)
+            if hooks is not None and hooks.reject_recreated_input(event, mapped):
+                event.stop_event()
+                return
             decision = self._runtime_decision(event, mapped, self.clock())
             self._bindings.journal.record(
                 "attention",

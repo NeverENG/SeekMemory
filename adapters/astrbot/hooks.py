@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from astrbot.api import logger
 from astrbot.api.event import AstrMessageEvent
 
-from ...app.runtime.contracts import ActionKind, ActionRequest, ActionStatus, RuntimeInput
+from ...app.runtime.contracts import ActionKind, ActionRequest, ActionStatus, RunDecision, RuntimeInput, WakeAction
 from ...app.runtime.tools import tool_result_failed
 from ...app.runtime.policy.followup import closed_topics, followup_delay, requested_followup
 from ...perceive.calls import log_call
@@ -37,6 +37,7 @@ class AstrBotHooks:
         self._activity = ActivityMonitor()
         self._checks = PlatformChecks()
         self._management_receipts: dict[str, None] = {}
+        self._accepted_inputs: dict[str, None] = {}
 
     @property
     def _bindings(self) -> HookHost:
@@ -53,6 +54,7 @@ class AstrBotHooks:
         """
         self._action_attempts.clear()
         self._management_receipts.clear()
+        self._accepted_inputs.clear()
         self._activity = ActivityMonitor()
         self._checks = PlatformChecks()
 
@@ -255,6 +257,23 @@ class AstrBotHooks:
             if trace_allowed:
                 self._bindings.run_tracer.request(event, trace_info, trace_status)
 
+    def reject_recreated_input(self, event, turn: RuntimeInput) -> bool:
+        """Reject a new envelope for an accepted Source without copying its cursor.
+
+        同一原始消息被包装为新事件时，不重复接纳，也不转移旧事件的游标。
+        """
+        if AstrBotRuntimeAdapter.user_source_id(event):
+            return False
+        source_id = AstrBotRuntimeAdapter.input_identity(event, turn)
+        if source_id not in self._accepted_inputs:
+            return False
+        decision = RunDecision(WakeAction.IGNORE, "replayed_event")
+        AstrBotRuntimeAdapter.bind_source(event, source_id)
+        AstrBotRuntimeAdapter.set_extra(event, "_seekmemory_attention_decision", decision)
+        AstrBotRuntimeAdapter.apply_decision(event, decision)
+        AstrBotRuntimeAdapter.apply_llm_gate(event, decision, bool(self._bindings._c("runtime_gate_enabled", False)))
+        return True
+
     async def buffer_message(self, event: AstrMessageEvent) -> None:
         """Map accepted input, save immutable evidence and bind the runtime receipt / 映射已接纳输入，保存不可变证据并绑定运行时回执。"""
         try:
@@ -289,7 +308,8 @@ class AstrBotHooks:
             management = runtime_input.private and (
                 manages_memory(command) or checks_status(command) or command == PLATFORMS
             )
-            if AstrBotRuntimeAdapter.repeats_input(event, runtime_input):
+            if (AstrBotRuntimeAdapter.repeats_input(event, runtime_input)
+                    or self.reject_recreated_input(event, runtime_input)):
                 if management:
                     event.stop_event()
                 return
@@ -321,6 +341,10 @@ class AstrBotHooks:
             AstrBotRuntimeAdapter.bind_user(event, receipt)
             AstrBotRuntimeAdapter.apply_decision(event, receipt.decision)
             if receipt.source_id and receipt.decision.reason not in ("stale_event", "replayed_event"):
+                if AstrBotRuntimeAdapter.event_id(event):
+                    self._accepted_inputs[receipt.source_id] = None
+                    if len(self._accepted_inputs) > 512:
+                        self._accepted_inputs.pop(next(iter(self._accepted_inputs)))
                 self._activity.receive(event, self.clock())
             if management:
                 await self._manage_memory(event, runtime_input, receipt)

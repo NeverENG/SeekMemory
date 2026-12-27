@@ -160,27 +160,34 @@ class AstrBotRuntimeAdapter:
         return str(cls.get_extra(event, "_seekmemory_runtime_reason", "") or "")
 
     @classmethod
-    def repeats_input(cls, event, turn: RuntimeInput) -> bool:
-        """Recognize a bound callback by its stable Source, never by text or time alone.
-
-        用已绑定的稳定原始消息身份识别重复回调，不凭正文或时间猜测。
-        """
+    def input_identity(cls, event, turn: RuntimeInput) -> str:
+        """Match recorder identity only for stable platform IDs / 仅稳定消息编号可用于重放判断。"""
         key = cls.event_id(event)
-        source = cls.user_source_id(event)
-        if not key or not source or not cls.matches_input(event):
-            return False
-        return source == make_source_id(
+        if not key:
+            return ""
+        return make_source_id(
             event_id=key, session_id=turn.session_id, speaker_id=turn.speaker_id,
             role="user", text=turn.text.strip(),
         )
 
     @classmethod
-    def bind_user(cls, event, receipt: UserRunReceipt) -> None:
-        """Bind a saved user receipt and decision to this host event / 将已保存用户回执及决策绑定到宿主事件。"""
+    def repeats_input(cls, event, turn: RuntimeInput) -> bool:
+        """Recognize a previously bound callback / 识别保留原绑定的重复回调。"""
+        source = cls.user_source_id(event)
+        return bool(source and cls.matches_input(event) and source == cls.input_identity(event, turn))
+
+    @classmethod
+    def bind_source(cls, event, source_id: str) -> None:
+        """Link evidence independently of the read cursor / 独立绑定原始证据，不转移已读游标。"""
         cls.set_extra(event, "_seekmemory_input_session", str(getattr(event, "unified_msg_origin", "") or ""))
         cls.set_extra(event, "_seekmemory_input_event", cls.event_id(event))
+        cls.set_extra(event, "_seekmemory_source_id", source_id)
+
+    @classmethod
+    def bind_user(cls, event, receipt: UserRunReceipt) -> None:
+        """Bind a saved user receipt and decision to this host event / 将已保存用户回执及决策绑定到宿主事件。"""
+        cls.bind_source(event, receipt.source_id)
         cls.set_extra(event, "_seekmemory_turn_id", receipt.turn_id)
-        cls.set_extra(event, "_seekmemory_source_id", receipt.source_id)
         cls.set_extra(event, "_seekmemory_read_through_seq", receipt.read_through_seq)
 
     @classmethod
@@ -235,7 +242,7 @@ class AstrBotRuntimeAdapter:
     @classmethod
     def accepts_reply_callback(cls, event, run_id: str, *, new_response: bool = False) -> bool:
         """Keep terminal callbacks scoped to their original send / 将终态回调限定在原发送尝试内。"""
-        if cls.episode_recorded(event) or not cls.matches_input(event):
+        if cls.episode_recorded(event) or not cls.matches_input(event) or cls.runtime_reason(event) == "replayed_event":
             return False
         if cls.get_extra(event, "_seekmemory_failed_run") == run_id:
             return False

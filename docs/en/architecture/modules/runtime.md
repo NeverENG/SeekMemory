@@ -112,6 +112,8 @@ RuntimeWorker polling/proactive failure diagnostics record only an event code an
 
 RunRecorder is the single runtime write-back coordinator for Sources, pending projection, checkpoint, and episodes. run_id and deterministic Source IDs prevent repeated callbacks from duplicating writes. runtime_episodes is append-only business audit metadata; RunTracer/TraceStore is a field-whitelisted diagnostic timeline. They are separate and neither stores conversation bodies.
 
+If the host recreates an event, the plugin checks the last 512 accepted Source IDs with stable message IDs before attention evaluation and buffering. A replay inherits no read cursor and its late reply cannot acknowledge newer messages. The cache stores IDs only. Eviction, plugin reset or restart ends this protection.
+
 When AstrBot repeats a bound input callback with the same stable message ID, session, sender and text, the original read cursor remains in effect. Profile correction and follow-up scheduling do not run twice. Management commands remain intercepted. Without a stable message ID, text alone does not establish a replay.
 
 AstrBot opens one pending send per run. Only a matching delivery can advance the read cursor. An agent error retires the pending receipt without acknowledging input. A new run can retry on the same event. Once delivered, late responses and errors cannot reopen the send, but normal agent completion remains visible in diagnostics. The failed send is closed before the audit write. Write failures propagate and the runtime retains the audit for in-process retry. Late confirmations cannot mark input read, and the next run need not wait for audit recovery.
