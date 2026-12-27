@@ -63,9 +63,13 @@ class ForegroundScheduler:
 
     async def claim_when_ready(self, task_id: str, *, invalidated: asyncio.Event | None = None) -> TaskView | None:
         """Wait without polling for this task to become the next admitted task / 无轮询等待任务准入。"""
+        task = self._tasks.get(task_id)
+        if task is None:
+            return None
+        # A competing claimant can admit, yield and resume before this coroutine wakes.
+        generation = task.generation
         while invalidated is None or not invalidated.is_set():
-            task = self._tasks.get(task_id)
-            if task is None:
+            if self._tasks.get(task_id) is not task or task.generation != generation:
                 return None
             if task.status is not TaskStatus.READY:
                 return None
