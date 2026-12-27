@@ -43,3 +43,7 @@ python -m benchmarks.long_dialogue --base-url "$LOCAL_URL" --model "$MODEL" > st
 The four offline suites contain 159, 128, 135 and 84 template cases. Dense timing covers final-turn plugin ingestion and injection, including temporary SQLite but excluding setup and inference. The total window includes the latest input and assistant messages. More than 8192 records must suppress the cue. Use one evaluator, matched IDs and the same corpus across both checkouts.
 
 The separate local model replay spans 30 simulated days in ten 26-turn conversations. It retains the last 8 or up to 25 generated user/assistant pairs per story and reaches 51 records before the final answer. It checks program decisions, final stage or listening behavior, closure and prompt marker leakage. Disable reasoning output. Dry runs use fixed replies with no model score. These keyword checks neither measure human preference nor constitute an independent blind test. Reports omit transcripts.
+
+目标对话的末轮还要提到坚持状态。两组目标样本未提供作品、题材或坚持时长，评分会用关键词排查这几类额外断言。该检查无法识别所有编造内容，比较时须保持评分脚本摘要一致。
+
+The final goal reply must recall the reported effort. The two goal fixtures specify no work, subject matter or duration. Keyword checks flag some unsupported details and cannot detect every fabrication. Compare only runs with matching evaluator hashes.

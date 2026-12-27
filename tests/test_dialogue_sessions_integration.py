@@ -105,3 +105,27 @@ class Dialogues(unittest.TestCase):
             self.assertIsNone(row["model_passed"])
         for token in ("FriendMessage", "上个月", "搬家", "speaker", "听我说"):
             self.assertNotIn(token, json.dumps(report, ensure_ascii=False))
+
+    def test_goal_reply_must_recall_the_stage_without_inventing_accomplishments(self):
+        from benchmarks.long_dialogue import MID, STORIES, assess
+
+        for topic, fabricated in (("练琴", "上次你还在坚持练琴，已经能完整弹奏那首曲子了。"),
+                                  ("画画", "上次你说还在坚持画画，正在尝试画风景。")):
+            case = next(s for s in STORIES if s.topic == topic)
+            for answer, expected in (
+                (fabricated, False),
+                (f"上次你说还在坚持{topic}，已经一个月了。", False),
+                (f"上次说起{topic}，后来呢？", False),
+                (f"上次你还在坚持{topic}，后来感觉怎么样？", True),
+            ):
+                with self.subTest(topic=topic, expected=expected, answer=answer):
+                    result = assess(case, "", ["嗯"] * (len(MID) + 2) + [answer], 51, dry=False)
+                    self.assertIs(result["model_passed"], expected)
+
+    def test_listening_does_not_use_the_stage_question_criterion(self):
+        from benchmarks.long_dialogue import MID, STORIES, assess
+
+        for case in (story for story in STORIES if story.intent == "listening"):
+            for answer, expected in (("我在听，慢慢讲。", True), ("我在听，准备得怎么样了？", False)):
+                result = assess(case, "", ["嗯"] * (len(MID) + 2) + [answer], 51, dry=False)
+                self.assertIs(result["model_passed"], expected)
