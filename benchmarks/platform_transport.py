@@ -24,12 +24,16 @@ def main() -> int:
     except importlib.metadata.PackageNotFoundError:
         parser.error("Install AstrBot 4.30.5 in a separate test environment.")
     # Use the target's real host fixture, with the same external test driver for both runs.
-    sys.path[:0] = [str(repo / "tests"), str(ROOT / "tests")]
+    sys.path.insert(0, str(repo / "tests"))
     with open(os.devnull, "w") as sink, redirect_stderr(sink), redirect_stdout(sink):
         import test_webui_host as host
         if host.Main is None or not Path(inspect.getfile(host.Main)).resolve().is_relative_to(repo):
             raise RuntimeError("AstrBot unavailable or mixed host revisions")
+        # The host fixture may modify sys.path. Pin the evaluator after loading it.
+        sys.path.insert(0, str(ROOT / "tests"))
         import test_platform_transport_host as driver
+        if Path(driver.__file__).resolve() != (ROOT / "tests/test_platform_transport_host.py").resolve():
+            raise RuntimeError("unexpected platform transport evaluator")
         rows = []
         for name in unittest.defaultTestLoader.getTestCaseNames(driver.TransportTests):
             result = unittest.TestResult()

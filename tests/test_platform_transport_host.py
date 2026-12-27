@@ -107,6 +107,18 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
                 code = re.search(r"确认收到 ([0-9]{6})", self.out[1])
                 self.assertIsNotNone(code)
                 command = code[0]
+                # A mobile keyboard may add a colon. Keep that reply private and
+                # pending until the exact confirmation arrives on the same route.
+                mobile = await make_event(f"确认收到：{code[1]}", 4)
+                await self.case.plugin.attention_gate(mobile)
+                await self.case.plugin.buffer_message(mobile)
+                self.assertTrue(mobile.is_stopped())
+                self.assertIsNone(mobile.get_extra("_seekmemory_source_id"))
+                if hasattr(mobile, "message_out"):
+                    self.assertFalse(mobile.message_out.get("cached_xml"))
+                self.assertEqual(len(self.out), 2)
+                pending = json.loads((await self.case.request("status")).body)
+                self.assertEqual(pending["ownerCheck"], result)
         self.assertTrue("已确认" in self.out[2])
 
     async def telegram(self):

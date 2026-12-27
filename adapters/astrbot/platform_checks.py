@@ -16,8 +16,8 @@ from .ports import HookHost
 
 _TTL = 300
 _ACK = re.compile(r"(?:确认收到|/sm[ _]ack) +([0-9]{6})")
-# Keep mistyped numeric confirmations out of Source without confirming them.
-_RECEIPT = re.compile(r"(?:确认收到|/sm[ _]ack) *[0-9]+[。.!！]?")
+# Mobile keyboards may insert wide digits, spacing or a colon. Only _ACK confirms.
+_RECEIPT = re.compile(r"(?:确认收到|/sm[ _]ack)[\s:：]*\d[\d\s]*[。.!！]?")
 
 
 def check_command(event) -> bool:

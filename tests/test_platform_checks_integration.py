@@ -6,7 +6,7 @@ import re
 import unittest
 from types import SimpleNamespace
 
-from benchmarks.platform_adapters import QQ, sdk_event
+from benchmarks.platform_adapters import ACCOUNT, QQ, TG, WEBHOOK, WX, sdk_event
 import test_proactive_followup_integration as fixture
 
 
@@ -54,6 +54,40 @@ class PlatformChecksTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.hooks.platform_activity(), [])
         self.assertEqual(self.plugin.store.sources.session_sources(
             self.session, since="2000-01-01T00:00:00+00:00", limit=10), [])
+
+    async def test_mobile_receipt_formats_stay_private_without_confirming(self):
+        code = await self.issue()
+        variants = (f"确认收到　{code}", f"确认收到：{code}", f"/sm_ack\t{code}",
+                    f"确认收到 {code[:3]} {code[3:]}", "确认收到 １２３４５６。")
+        for index, text in enumerate(variants):
+            with self.subTest(variant=index):
+                event = self.event(text, str(200 + index))
+                await self.deliver(event)
+                event.send.assert_not_awaited()
+                await self.hooks.capture_reply(event, SimpleNamespace(completion_text="private"))
+                await self.hooks.record_delivery(event)
+                self.assertEqual(self.hooks.owner_check()["confirmed"], 0)
+        self.assertEqual(self.plugin.store.sources.session_sources(
+            self.session, since="2000-01-01T00:00:00+00:00", limit=20), [])
+        await self.deliver(self.event(f"确认收到 {code}", "300"))
+        self.assertEqual(self.hooks.owner_check()["confirmed"], 1)
+
+    async def test_mobile_receipt_isolation_across_adapters(self):
+        for index, name in enumerate((QQ, WEBHOOK, TG, WX, ACCOUNT)):
+            with self.subTest(platform=name):
+                event = sdk_event(fixture, "", name, "/sm ack：１２３ ４５６", self.now)
+                event.message_obj.message_id = str(400 + index)
+                self.plugin.cfg["owner_umo"] = event.unified_msg_origin
+                await self.deliver(event)
+                event.send.assert_not_awaited()
+                self.assertEqual(self.hooks.platform_checks(), [])
+
+    async def test_receipt_words_with_ordinary_text_remain_conversation(self):
+        for index, text in enumerate(("确认收到 123 元了", "确认收到：周五出发", "我已确认收到 123456")):
+            event = self.event(text, str(500 + index))
+            await self.hooks.buffer_message(event)
+            event.stop_event.assert_not_called()
+            self.assertIsNotNone(event.get_extra("_seekmemory_source_id"))
 
     async def test_reentrant_ack_cannot_confirm_a_pending_or_failed_send(self):
         start = self.event("收发验收")
