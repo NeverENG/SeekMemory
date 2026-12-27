@@ -339,15 +339,14 @@ class AstrBotHooks:
                 return
             # A cached decision preceding the first capture is valid only for that input.
             # 首次捕获前的注意力判断只属于那条输入，不能用于复用事件上的新消息。
-            decision = AstrBotRuntimeAdapter.get_extra(event, "_seekmemory_attention_decision")
-            if AstrBotRuntimeAdapter.user_source_id(event) and AstrBotRuntimeAdapter.event_id(event):
-                decision = None
+            decision = AstrBotRuntimeAdapter.cached_attention(event, runtime_input)
             receipt = self._bindings.services.runtime.accept_user(
                 runtime_input,
                 event_id=AstrBotRuntimeAdapter.event_id(event),
                 deferred=self._bindings._admit_deferred(),
                 decision=decision,
             )
+            AstrBotRuntimeAdapter.bind_attention(event, runtime_input, receipt)
             AstrBotRuntimeAdapter.set_extra(
                 event, "_seekmemory_attention_decision", receipt.decision
             )

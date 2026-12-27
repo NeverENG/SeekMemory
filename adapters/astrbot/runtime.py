@@ -35,6 +35,14 @@ except ImportError:
 
 
 @dataclass(frozen=True)
+class _AttentionBinding:
+    """One gate decision and its input fingerprint / 同一条输入的决策和指纹。"""
+
+    key: str
+    receipt: UserRunReceipt
+
+
+@dataclass(frozen=True)
 class _DeliveryBinding:
     """Immutable acknowledgement boundary for one captured reply, without message text."""
 
@@ -160,15 +168,31 @@ class AstrBotRuntimeAdapter:
         return str(cls.get_extra(event, "_seekmemory_runtime_reason", "") or "")
 
     @classmethod
-    def input_identity(cls, event, turn: RuntimeInput) -> str:
-        """Match recorder identity only for stable platform IDs / 仅稳定消息编号可用于重放判断。"""
-        key = cls.event_id(event)
-        if not key:
-            return ""
+    def attention_key(cls, event, turn: RuntimeInput) -> str:
+        """Scope a decision to this envelope, even without an ID / 仅在同一事件内核对决策身份。"""
         return make_source_id(
-            event_id=key, session_id=turn.session_id, speaker_id=turn.speaker_id,
+            event_id=cls.event_id(event), session_id=turn.session_id, speaker_id=turn.speaker_id,
             role="user", text=turn.text.strip(),
         )
+
+    @classmethod
+    def cached_attention(cls, event, turn: RuntimeInput) -> UserRunReceipt | None:
+        """Only reuse an observation for its own input / 仅复用本条输入的观察结果。"""
+        binding = cls.get_extra(event, "_seekmemory_attention_binding")
+        if isinstance(binding, _AttentionBinding) and binding.key == cls.attention_key(event, turn):
+            return binding.receipt
+        return None
+
+    @classmethod
+    def bind_attention(cls, event, turn: RuntimeInput, receipt: UserRunReceipt) -> None:
+        """Store identity and cursor together / 整体绑定输入身份与游标。"""
+        binding = _AttentionBinding(cls.attention_key(event, turn), receipt)
+        cls.set_extra(event, "_seekmemory_attention_binding", binding)
+
+    @classmethod
+    def input_identity(cls, event, turn: RuntimeInput) -> str:
+        """Match recorder identity only for stable platform IDs / 仅稳定消息编号可用于重放判断。"""
+        return cls.attention_key(event, turn) if cls.event_id(event) else ""
 
     @classmethod
     def repeats_input(cls, event, turn: RuntimeInput) -> bool:

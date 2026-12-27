@@ -60,16 +60,16 @@ class AttentionHooks:
 
     def _runtime_decision(self, event, mapped, now: float) -> RunDecision:
         """Reuse a cached decision or ask the runtime once and bind its result / 复用缓存决策，或只向运行时请求一次并绑定结果。"""
-        cached = AstrBotRuntimeAdapter.get_extra(
-            event, "_seekmemory_attention_decision", None
-        )
-        if isinstance(cached, RunDecision):
-            return cached
-        decision = self._bindings.services.runtime.observe(mapped, now=now)
-        AstrBotRuntimeAdapter.set_extra(
-            event, "_seekmemory_attention_decision", decision
-        )
-        return decision
+        cached = AstrBotRuntimeAdapter.cached_attention(event, mapped)
+        if cached is not None:
+            return cached.decision
+        if AstrBotRuntimeAdapter.repeats_input(event, mapped):
+            decision = AstrBotRuntimeAdapter.get_extra(event, "_seekmemory_attention_decision")
+            if isinstance(decision, RunDecision):
+                return decision
+        receipt = self._bindings.services.runtime.observe_with_cursor(mapped, now=now)
+        AstrBotRuntimeAdapter.bind_attention(event, mapped, receipt)
+        return receipt.decision
 
     async def attention_gate(self, event: AstrMessageEvent) -> None:
         """Apply the existing runtime reply/stop decision before generation / 在生成前应用既有运行时回复或停止决策。"""

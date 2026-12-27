@@ -66,6 +66,44 @@ class PlatformAdaptersTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(duplicate.get_extra("_seekmemory_assistant_source_id"))
         self.assertEqual(state.get(newer.unified_msg_origin), before)
 
+    async def test_delayed_buffer_cannot_acknowledge_a_later_interruption(self):
+        gate = self.plugin.attention.attention_gate
+        hooks = self.plugin.hooks
+        runtime = self.plugin.services.runtime
+        runtime.wait_seconds = 5
+        first = self.event(TG, "有空吗")
+        await gate(first)
+        self.now += 1
+        newer = self.event(TG, "等我发完")
+        newer.message_obj.message_id = "102"
+        await gate(newer)
+        await hooks.buffer_message(first)
+        await hooks.capture_reply(first, SimpleNamespace(completion_text="在"))
+        await hooks.record_delivery(first)
+        state = runtime.store.get(first.unified_msg_origin)
+        self.assertEqual((state.read_through_seq, state.unread_count), (1, 1))
+        self.assertEqual(state.wait_until, self.now + 5)
+
+    async def test_buffer_before_gate_without_id_counts_each_envelope_once(self):
+        for count in (1, 2):
+            event = self.event(TG, "你好")
+            event.message_obj.message_id = event.message_id = ""
+            await self.plugin.hooks.buffer_message(event)
+            await self.plugin.attention.attention_gate(event)
+            state = self.plugin.services.runtime.store.get(event.unified_msg_origin)
+            self.assertEqual(state.last_unread_seq, count)
+
+    async def test_new_message_reusing_early_gate_envelope_gets_own_decision(self):
+        gate = self.plugin.attention.attention_gate
+        event = self.event(TG, "在吗")
+        await gate(event)
+        event.message_obj.message_id = "102"
+        event.message_str = "取消回复"
+        await gate(event)
+        event.stop_event.assert_called_once()
+        await self.plugin.hooks.buffer_message(event)
+        self.assertEqual(event.get_extra("_seekmemory_read_through_seq"), 2)
+
     async def test_replayed_opt_out_cannot_clear_a_new_reminder(self):
         gate = self.plugin.attention.attention_gate
         first = self.event(TG, "不用回复")
@@ -130,7 +168,7 @@ class PlatformAdaptersTest(unittest.IsolatedAsyncioTestCase):
         first = self.event(QQ, "我还想聊聊")
         await self.plugin.hooks.buffer_message(first)
         replay = self.event(QQ, first.message_str)
-        with patch.object(self.plugin.services.runtime, "observe") as observe:
+        with patch.object(self.plugin.services.runtime, "observe_with_cursor") as observe:
             await self.plugin.attention.attention_gate(replay)
             observe.assert_not_called()
         replay.stop_event.assert_called_once()

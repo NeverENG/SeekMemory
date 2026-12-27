@@ -155,6 +155,12 @@ class AgentRuntime:
         moment = self.clock() if now is None else float(now)
         return self._observe(event, moment).decision
 
+    def observe_with_cursor(self, event: RuntimeInput, *, now: float | None = None) -> UserRunReceipt:
+        """Freeze the observed cursor before a host buffers the input / 在宿主缓冲前固定本次观察的游标。"""
+        observed = self._observe(event, self.clock() if now is None else float(now))
+        cursor = None if observed.decision.reason == "stale_event" else observed.state.last_unread_seq
+        return UserRunReceipt(observed.decision, read_through_seq=cursor)
+
     def _observe(self, event: RuntimeInput, moment: float, *, source_id: str = "") -> _Observation:
         """Return the saved snapshot without another store read / 返回已保存快照，不再次读取存储。"""
         state = self.store.get(event.session_id)
@@ -196,7 +202,7 @@ class AgentRuntime:
         event_id: str = "",
         deferred: bool = False,
         now: float | None = None,
-        decision: RunDecision | None = None,
+        decision: RunDecision | UserRunReceipt | None = None,
     ) -> UserRunReceipt:
         """Record user evidence and projection, then evaluate attention; return the accepted read cursor.
 
@@ -229,10 +235,16 @@ class AgentRuntime:
                 deferred=deferred,
             )
         if admission is None:
-            decision = decision if decision is not None else self.observe(event, now=now)
+            if decision is None:
+                decision = self.observe_with_cursor(event, now=now)
+            if isinstance(decision, UserRunReceipt):
+                cursor = decision.read_through_seq
+                decision = decision.decision
+            else:
+                # Legacy hosts supply a bare decision / 兼容只传决策的旧宿主。
+                cursor = None if decision.reason == "stale_event" else self.store.get(event.session_id).last_unread_seq
             return UserRunReceipt(
-                decision, recorded.source_id if recorded else "", recorded.turn_id if recorded else "",
-                None if decision.reason == "stale_event" else self.store.get(event.session_id).last_unread_seq,
+                decision, recorded.source_id if recorded else "", recorded.turn_id if recorded else "", cursor,
             )
         if not admission.prepare(recorded):
             return UserRunReceipt(
