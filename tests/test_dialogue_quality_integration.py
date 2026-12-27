@@ -104,3 +104,15 @@ class DialogueQualityTest(unittest.TestCase):
         self.assertIsNone(report["model_passed"])
         self.assertEqual(sum(r["group"] == "continuation" for r in report["rows"]), 10)
         self.assertFalse(any("reply_chars" in r for r in report["rows"]))
+
+    def test_blind_corpus_frozen_before_prompt_changes(self):
+        from benchmarks.dialogue_quality import BLIND, CASES, HOLDOUT, TRANSFER
+        cases = (*CASES, *HOLDOUT, *TRANSFER, *BLIND)
+        self.assertEqual(len({case.key for case in cases}), len(cases))
+        self.assertEqual(len({(c.first, c.last, c.middle, c.days) for c in cases}), len(cases))
+        report = self.report("--dry-run", "--blind")
+        self.assertEqual((report["total"], report["program_passed"]), (20, 20))
+        self.assertEqual(report["corpus_sha256"],
+                         "7f963b03924113ac52c12d4c6044c52095834760351e50b76855bf709ae73f76")
+        self.assertEqual(sum(r["group"] == "continuation" for r in report["rows"]), 12)
+        self.assertIsNone(report["model_passed"])

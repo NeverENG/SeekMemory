@@ -49,3 +49,21 @@ python -m benchmarks.dialogue_quality --transfer > transfer-after.json
 Run `--transfer` separately from `--holdout`. Ten continuation cases and eight abstention cases include rescheduling, confidentiality, repeated greetings, conflicting dates and changes of focus. Compare corpus digests and report all three suites separately. Select prompts using only the development suite. The 48 cases make 96 requests per version.
 
 For casual greetings the plugin cues a greeting before the question. Explicit requests to resume go directly to the topic. Completed continuation cases also report the final answer's character count, question-mark count, and a greeting word match for greeting turns. These observations do not change scores or establish naturalness. One question mark can cover multiple questions and greeting matches may miss natural wording. Dry runs and model errors omit these observations.
+
+## 新盲集与主动关心 / Blind set and requested check-ins
+
+```sh
+python -m benchmarks.dialogue_quality --dry-run --blind
+python -m benchmarks.dialogue_quality --blind --repo "$BASE" > blind-before.json
+python -m benchmarks.dialogue_quality --blind > blind-after.json
+python -m benchmarks.followup_quality --repo "$BASE" > followup-before.json
+python -m benchmarks.followup_quality > followup-after.json
+```
+
+`--blind` 单独运行预先冻结的 20 例（12 例续聊、8 例克制）。四组共 68 例，每版 136 次请求。前三组沿用原样本和评分，已知的搬家失误作为回归检查。选择提示时不要使用新盲集的回答。首次对照后，该集可用作回归测试。
+
+`followup_quality` 独立运行 24 例主动关心（14 例应发、10 例不应发）。通过真实插件和临时数据库推进模拟时钟，在截止前一秒、截止时及一小时零一秒后检查模拟发送次数。核对发送对象、问号数、主题或复诊脱敏、措辞和模型调用次数，覆盖中文时间、改期、拒聊及重启。查看 `passed` 和 `total` 判断结果。这个测试不衡量真实平台送达或用户满意度。
+
+Run `--blind` separately for 12 continuations and eight abstentions frozen before prompt changes. All four suites together make 136 requests for 68 cases per version. The original 48 cases keep their scoring. Treat the known moving-day miss as a regression check. Exclude the new set from prompt selection and treat it as regression data after the first comparison.
+
+The offline `followup_quality` suite expects one delivery in each of 14 cases and silence in ten. It runs the plugin on temporary storage and counts simulated sends one second before the deadline, at the deadline and 3,601 seconds later. Checks include recipient, question marks, topic or appointment masking, wording and zero model calls across Chinese durations, postponements, opt-outs and restarts. Compare `passed` with `total`. Platform delivery and subjective quality remain unmeasured.

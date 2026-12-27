@@ -6,7 +6,7 @@ from dataclasses import replace
 from math import isfinite
 
 from .contracts import SessionState
-from .policy.followup import closed_topics, followup_delay, requested_followup
+from .policy.followup import closed_topics, declines_one_check_in, followup_delay, requested_followup
 from .unread_context import UnreadSourceReader
 
 MAX_ITEMS = 10
@@ -64,13 +64,23 @@ def update(state: SessionState, reader: UnreadSourceReader, *, text: str, speake
                     or delay is None or not isfinite(delay)):
         return state
 
+    selective = declines_one_check_in(text)
+    check_ins = []
     remaining = {}
     for key, due in state.followup_due.items():
         if not valid(key) or now > due + EXPIRY:
             continue
         old = requested_followup(sources[key].text)
-        if old and old.topic not in closed and (not request or old.topic != request.topic):
-            remaining[key] = due
+        if not old or (request and old.topic == request.topic):
+            continue
+        if selective:
+            if old.check_in:
+                check_ins.append(key)
+        elif old.topic in closed:
+            continue
+        remaining[key] = due
+    if selective and len(check_ins) == 1:
+        del remaining[check_ins[0]]
     if request:
         remaining[source_id] = now + delay
     result = replace(state, followup_due=remaining, proactive_due_at=min(remaining.values(), default=0.0),
