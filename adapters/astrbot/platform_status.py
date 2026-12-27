@@ -1,6 +1,7 @@
 """Session-bound command replies and content-free process-local platform counters."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -71,7 +72,8 @@ class ActivityMonitor:
 
 class _Reply:
     """Bind a passive reply to the original event, including official QQ reply metadata."""
-    def __init__(self, event) -> None:
+    def __init__(self, event, before_send: Callable[[], None] | None = None) -> None:
+        self.before_send = before_send
         self.event = event
         self.session = event.unified_msg_origin
         self.platform = adapter_name(event)
@@ -82,12 +84,26 @@ class _Reply:
                 or self.platform != adapter_name(self.event)
                 or not private_route(self.event, session_id, session_id.rsplit(":", 1)[-1])):
             return False
+        # Native QQ defaults to Markdown even for plain command replies. Avoid
+        # requiring an extra permission or triggering an SDK fallback send.
+        if self.platform in ("qq_official", "qq_official_webhook", "qqofficial"):
+            markdown = getattr(chain, "use_markdown", None)
+            if callable(markdown):
+                markdown(False)
+        if self.before_send:
+            self.before_send()
         return await self.event.send(chain)
+
+
+def native_port(executor: ActionExecutor, event,
+                before_send: Callable[[], None] | None = None) -> AstrBotActionPort | None:
+    """Bind a port to this event only, with no session-based fallback."""
+    if not callable(getattr(event, "send", None)) or not isinstance(executor.port, AstrBotActionPort):
+        return None
+    return AstrBotActionPort(_Reply(event, before_send), executor.port.message_factory)
 
 
 def command_executor(executor: ActionExecutor, event) -> ActionExecutor:
     """Use native replies when available. Never retry an ambiguous delivery on a second route."""
-    if not callable(getattr(event, "send", None)) or not isinstance(executor.port, AstrBotActionPort):
-        return executor
-    port = AstrBotActionPort(_Reply(event), executor.port.message_factory)
-    return ActionExecutor(port, executor.ledger, executor.clock)
+    port = native_port(executor, event)
+    return ActionExecutor(port, executor.ledger, executor.clock) if port else executor

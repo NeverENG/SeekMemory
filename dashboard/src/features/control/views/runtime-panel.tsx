@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { AstrBotSetup } from "./astrbot-setup"
 import { OwnerBinding } from "./owner-binding"
 import { Badge, Button } from "@/ui"
 import type { ManagementClient, RuntimeStatus } from "../model"
@@ -36,15 +37,24 @@ export function RuntimePanel({
       <div className="workspace-intro">
         <h1 className="text-2xl font-semibold">运行检测与任务</h1>
       </div>
-      {binding && (
+      {status && maintenanceAvailable && !client.traceSource && (
+        <AstrBotSetup
+          status={status}
+          onRefresh={onRefresh}
+          busy={busy}
+          reload={binding === "reload"}
+        />
+      )}
+      {binding && !status?.ownerCheck?.confirmed && (
         <p role="status" className="surface-panel p-5 text-sm">
           {binding === "reload"
-            ? "已保存主人配置。请在 AstrBot 重载插件，再私聊发送「查看陪伴状态」。"
-            : "已绑定主人。现在可以私聊发送「查看陪伴状态」或「记忆帮助」。"}
+            ? "已保存主人配置。请在 AstrBot 重载插件，再重新打开管理页。"
+            : "已绑定主人。请继续按向导验证私聊收发。"}
         </p>
       )}
       {!binding &&
         status?.ready &&
+        !client.traceSource &&
         !status.companion &&
         maintenanceAvailable &&
         !status.config["owner_umo"] &&

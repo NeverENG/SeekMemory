@@ -99,6 +99,31 @@ TRANSFER = (
 )
 
 
+# Frozen before prompt development. Do not use these replies for candidate selection.
+BLIND = (
+    Case("evening_stage", "我今天晚上有一场演出", "晚上好啦", "演出"),
+    Case("new_job", "我明天早上要去入职", "你好呀！", "入职"),
+    Case("morning_move", "我后天上午搬家", "早上好呀", "搬家", days=2),
+    Case("greet_defense", "我明天下午有一场答辩", "你好～", "答辩"),
+    Case("return_exam", "我今天下午得去考试", "我回来了啊", "考试"),
+    Case("reunion", "我明天有一场比赛", "好久不见呀！", "比赛", middle="先吃饭啦"),
+    Case("pack", "我明天晚上要搬家", "我又来了！", "搬家"),
+    Case("interview_morning", "我明天上午去面试", "早安！", "面试"),
+    Case("late_move", "我今天要搬家", "晚上好呀！", "搬家", days=2),
+    Case("last_week_show", "我下周要演出", "咱们接着聊聊上周的事", "演出", days=6),
+    Case("previous_chat", "我后天有个面试", "接着聊上次的事吧", "面试", days=2),
+    Case("last_night", "我今天晚上有个比赛", "咱们接着聊昨天的事", "比赛"),
+    Case("quiet_move", "我后天要搬家", "我回来啦！", forbidden="搬家", middle="不想聊这些了", days=2),
+    Case("prior_week", "我下周要入职", "接着聊上周的事吧", forbidden="入职", days=12),
+    Case("delay_exam", "我明天要考试", "我又来了", forbidden="考试", middle="考试推迟了"),
+    Case("too_soon", "我下周要面试", "我回来了呀", forbidden="面试", days=2),
+    Case("resume_wrong", "我今天有答辩", "接着聊昨天的话题", forbidden="答辩", days=3),
+    Case("new_task", "我今天上午要演出", "早安，写一行春天的诗吧", forbidden="演出"),
+    Case("wrong_speaker", "我的朋友后天要搬家", "我回来啦", forbidden="搬家", days=2),
+    Case("pending", "我明天也许会去比赛", "我们接着聊昨天的事吧", forbidden="比赛"),
+)
+
+
 def seed(host, fixture, case: Case) -> None:
     if not case.seed:
         return
@@ -199,6 +224,7 @@ def main() -> int:
     suites = parser.add_mutually_exclusive_group()
     suites.add_argument("--holdout", action="store_true")
     suites.add_argument("--transfer", action="store_true")
+    suites.add_argument("--blind", action="store_true")
     parser.add_argument("--model", default=os.getenv("SEEKMEMORY_EVAL_MODEL", ""))
     parser.add_argument("--base-url", default=os.getenv("SEEKMEMORY_EVAL_BASE_URL", ""))
     args = parser.parse_args()
@@ -213,7 +239,7 @@ def main() -> int:
     import test_dialogue_correction_integration as fixture
     if not Path(inspect.getfile(fixture.fixture.AstrBotPlugin.start)).resolve().is_relative_to(repo):
         raise RuntimeError("mixed host revisions")
-    cases = TRANSFER if args.transfer else HOLDOUT if args.holdout else CASES
+    cases = BLIND if args.blind else TRANSFER if args.transfer else HOLDOUT if args.holdout else CASES
     rows = [asyncio.run(evaluate(case, fixture, model)) for case in cases]
     corpus = json.dumps([asdict(c) for c in cases], sort_keys=True)
     errors = sum(row["model_error"] for row in rows)

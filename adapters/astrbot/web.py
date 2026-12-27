@@ -74,6 +74,18 @@ class WebRoutes:
         except Exception:
             return None
 
+    def _platform_checks(self) -> dict:
+        """Expose only short-lived check results for the authenticated status page."""
+        hooks = getattr(self.plugin, "hooks", None)
+        if not self.plugin.ready or not getattr(self.plugin, "owner_umo", "") or not hooks:
+            return {}
+        try:
+            rows = hooks.platform_checks()
+            owner = hooks.owner_check()
+            return {"platformChecks": rows, **({"ownerCheck": owner} if owner else {})}
+        except Exception:
+            return {}
+
     def _can_bind_owner(self) -> bool:
         plugin = self.plugin
         available = getattr(plugin, "can_bind_owner", None)
@@ -128,8 +140,14 @@ class WebRoutes:
                 }
             )
         try:
-            provider = await plugin.context.get_using_provider_async()
-            provider_detail = "检查模型服务配置，未发送模型请求"
+            owner = getattr(plugin, "owner_umo", "")
+            lookup = plugin.context.get_using_provider_async
+            provider = await lookup(owner) if owner else await lookup()
+            scope = "主人私聊" if owner else "默认"
+            provider_detail = f"检查{scope}模型配置，未发送模型请求"
+            if owner != getattr(plugin, "owner_umo", ""):
+                provider = None
+                provider_detail = "主人配置已变化，请刷新检查模型"
         except Exception as exc:
             provider = None
             provider_detail = f"查询模型服务失败： {type(exc).__name__}"
@@ -166,6 +184,7 @@ class WebRoutes:
         companion = self._companion()
         return {
             **({"companion": companion} if companion is not None else {}),
+            **self._platform_checks(),
             "ownerBindingAvailable": self._can_bind_owner(),
             "ready": plugin.ready,
             "checks": checks,

@@ -1927,9 +1927,40 @@ components:
                 type: number
                 description: 最近活动的 Unix 时间戳，单位为秒。
                 minimum: 0
+    PlatformCheck:
+      type: object
+      additionalProperties: false
+      required: [name, attempted, accepted, confirmed, lastAttempt]
+      properties:
+        name:
+          type: string
+          enum: [QQ 官方机器人, Telegram, 微信]
+        attempted:
+          type: integer
+          minimum: 1
+        accepted:
+          type: integer
+          minimum: 0
+          description: SDK 调用正常返回的次数，不能证明用户收到。
+        confirmed:
+          type: integer
+          minimum: 0
+          description: 在原私聊确认收到的次数。
+        lastAttempt:
+          type: number
+          minimum: 0
+          description: 最近一次尝试的 Unix 时间戳，单位为秒。
     RuntimeStatus:
       type: object
       properties:
+        ownerCheck:
+          $ref: '#/components/schemas/PlatformCheck'
+          description: 仅当前主人的最近一次私聊验收，五分钟后省略。
+        platformChecks:
+          type: array
+          description: 近五分钟各平台私聊收发验收汇总，重启清空。
+          items:
+            $ref: '#/components/schemas/PlatformCheck'
         ownerBindingAvailable:
           type: boolean
           description: 仅 AstrBot 首次配置可用。旧版本和独立控制台可省略。

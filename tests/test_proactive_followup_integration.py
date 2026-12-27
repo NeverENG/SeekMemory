@@ -148,6 +148,46 @@ class FollowupTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.sent), 1)
         self.assertIn("交作业", self.sent[0][1])
 
+    async def test_decline_one_check_in_preserves_concrete_reminder_when_disabled(self):
+        for text in ("两小时后提醒我交作业", "一小时后问问我考试"):
+            await self.accept(text)
+            self.now += 10
+        self.plugin.cfg["proactive_enabled"] = False
+        await self.accept("这件事别再问了")
+        self.plugin.cfg["proactive_enabled"] = True
+        await self.plugin.stop()
+        await self.plugin.start()
+        self.plugin.actions.message_factory = str
+        await self.tick(3600)
+        self.assertEqual(self.sent, [])
+        await self.tick(3600)
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn("交作业", self.sent[0][1])
+
+    async def test_ambiguous_refusal_does_not_guess_which_check_in(self):
+        for text in ("一小时后问问我考试", "两小时后问问我面试", "这件事别再问了"):
+            await self.accept(text)
+            self.now += 10
+        queue = self.plugin.store.runtime_state.get(self.session)["followup_due"]
+        self.assertEqual(len(queue), 2)
+        await self.accept("这件事别再问了，面试的事要保密")
+        queue = self.plugin.store.runtime_state.get(self.session)["followup_due"]
+        self.assertEqual(len(queue), 1)
+
+    async def test_postponement_preserves_separate_check_in_through_restart(self):
+        for text in ("一小时后问问我考试", "两个小时后问问我面试", "考试延期了"):
+            await self.accept(text)
+            self.now += 10
+        await self.plugin.stop()
+        await self.plugin.start()
+        self.plugin.actions.message_factory = str
+        await self.tick(3600)
+        self.assertEqual(self.sent, [])
+        await self.tick(3600)
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn("面试", self.sent[0][1])
+        self.assertNotIn("考试", self.sent[0][1])
+
     async def test_cancel_all_does_not_revive_pending_items(self):
         for text in ("1小时后提醒我喝水", "2小时后提醒我面试", "取消全部提醒"):
             await self.accept(text)

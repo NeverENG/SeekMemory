@@ -1,0 +1,224 @@
+"""Drive AstrBot's actual platform codecs against local HTTP and passive reply buffers."""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from pathlib import Path
+import re
+from types import SimpleNamespace
+import unittest
+from unittest.mock import AsyncMock, patch
+
+import test_webui_host as host
+
+PEER = "12345"
+
+
+@unittest.skipIf(host.Main is None, "Install AstrBot 4.30.5 to exercise platform transports")
+class TransportTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self) -> None:
+        from aiohttp import web
+        from aiohttp.test_utils import TestServer
+
+        self.addCleanup(logging.disable, logging.root.manager.disable)
+        logging.disable(logging.CRITICAL)
+        metrics = patch("astrbot.core.platform.astr_message_event.Metric.upload", new=AsyncMock())
+        metrics.start()
+        self.addCleanup(metrics.stop)
+        self.reject = False
+        self.out = []
+        self.queue = asyncio.Queue()
+        app = web.Application()
+        app.router.add_post("/{path:.*}", self.receive)
+        self.server = TestServer(app, host="127.0.0.1")
+        await self.server.start_server()
+        self.addAsyncCleanup(self.server.close)
+        self.url = str(self.server.make_url("/")).rstrip("/")
+        self.case = host.HostTests()
+        await self.case.asyncSetUp()
+        self.addAsyncCleanup(self.case.asyncTearDown)
+        from astrbot.core.config.astrbot_config import AstrBotConfig
+
+        await self.case.plugin.terminate()
+        path = Path(self.case.temp.name)
+        cfg = AstrBotConfig(str(path / "plugin.json"), default_config={
+            "db_path": str(path / "memory.db"), "owner_umo": "",
+        })
+        self.case.plugin = host.Main(self.case.context, cfg)
+        await self.case.plugin.initialize()
+
+    async def receive(self, request):
+        from aiohttp import web
+
+        if request.path.endswith("/getMe"):
+            return web.json_response({"ok": True, "result": {
+                "id": 99, "is_bot": True, "first_name": "Test", "username": "fixture_bot"}})
+        if request.path.endswith("/sendMessage"):
+            data = await request.post()
+            if data["chat_id"] != PEER:
+                raise web.HTTPBadRequest()
+            if self.reject:
+                return web.json_response({"ok": False, "error_code": 403, "description": "Forbidden"}, status=403)
+            self.out.append(data["text"])
+            return web.json_response({"ok": True, "result": {
+                "message_id": 100, "date": 1800000000, "chat": {"id": int(PEER), "type": "private"}}})
+        data = await request.json()
+        if request.path == f"/v2/users/{PEER}/messages" and data.get("msg_id") == str(len(self.out) + 1):
+            if data.get("msg_type") != 0 or "markdown" in data:
+                raise web.HTTPBadRequest()
+            self.out.append(data["content"])
+            return web.json_response({"id": "local"})
+        if request.path == "/ilink/bot/sendmessage" and data["msg"]["to_user_id"] == PEER:
+            self.out.append(data["msg"]["item_list"][0]["text_item"]["text"])
+            return web.json_response({"ret": 0, "message_id": "local"})
+        raise web.HTTPBadRequest()
+
+    async def bind(self, make_event) -> None:
+        bind = await make_event("绑定主人", 1)
+        await self.case.plugin.attention_gate(bind)
+        await self.case.plugin.buffer_message(bind)
+        if hasattr(bind, "message_out"):
+            self.out.extend(bind.message_out.pop("cached_xml", []))
+        self.assertEqual(len(self.out), 1)
+        ticket = re.search(r"[0-9]{8}", self.out[0])
+        self.assertIsNotNone(ticket)
+        result = await self.case.request("bindOwner", "POST", {"code": ticket[0]})
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(self.case.plugin.owner_umo, bind.unified_msg_origin)
+
+    async def check(self, make_event, name: str, command: str = "收发验收") -> None:
+        """Round-trip the actual reply, then read the admin API using host authentication."""
+        await self.bind(make_event)
+        for n in (2, 3):
+            event = await make_event(command, n)
+            await self.case.plugin.attention_gate(event)
+            await self.case.plugin.buffer_message(event)
+            self.assertTrue(event.is_stopped())
+            if hasattr(event, "message_out"):
+                self.out.extend(event.message_out.pop("cached_xml", []))
+            self.assertEqual(len(self.out), n)
+            status = json.loads((await self.case.request("status")).body)
+            result = status["ownerCheck"]
+            self.assertEqual(result["name"], name)
+            self.assertEqual((result["attempted"], result["accepted"], result["confirmed"]), (1, 1, n - 2))
+            self.assertEqual(status["platformChecks"], [result])
+            if n == 2:
+                code = re.search(r"确认收到 ([0-9]{6})", self.out[1])
+                self.assertIsNotNone(code)
+                command = code[0]
+        self.assertTrue("已确认" in self.out[2])
+
+    async def telegram(self):
+        from telegram import Update
+        from telegram.ext import ExtBot
+        from telegram.request import HTTPXRequest
+        from astrbot.core.platform.platform_metadata import PlatformMetadata
+        from astrbot.core.platform.sources.telegram.tg_adapter import TelegramPlatformAdapter
+        from astrbot.core.platform.sources.telegram.tg_event import TelegramPlatformEvent
+
+        client = ExtBot(token="123:fixture", base_url=self.url + "/bot",
+                        request=HTTPXRequest(httpx_kwargs={"trust_env": False}))
+        await client.initialize()
+        self.addAsyncCleanup(client.shutdown)
+        adapter = object.__new__(TelegramPlatformAdapter)
+        adapter.client = client
+
+        async def event(text, n):
+            update = Update.de_json({"update_id": n, "message": {
+                "text": text, "message_id": n, "date": 1800000000,
+                "chat": {"id": int(PEER), "type": "private"},
+                "from": {"id": int(PEER), "first_name": "Demo", "is_bot": False}}}, client)
+            msg = await adapter.convert_message(update, SimpleNamespace(bot=client))
+            meta = PlatformMetadata("telegram", "", "instance")
+            return TelegramPlatformEvent(msg.message_str, msg, meta, msg.session_id, client)
+
+        return event
+
+    async def test_telegram(self) -> None:
+        await self.check(await self.telegram(), "Telegram", "/sm_check")
+
+    async def test_telegram_rejected_receipt(self) -> None:
+        make_event = await self.telegram()
+        await self.bind(make_event)
+        self.reject = True
+        event = await make_event("/sm_check", 2)
+        await self.case.plugin.attention_gate(event)
+        await self.case.plugin.buffer_message(event)
+        self.assertTrue(event.is_stopped())
+        self.assertEqual(len(self.out), 1)
+        status = json.loads((await self.case.request("status")).body)
+        result = status["ownerCheck"]
+        self.assertEqual((result["attempted"], result["accepted"], result["confirmed"]), (1, 0, 0))
+
+    async def qq(self, webhook: bool) -> None:
+        from aiohttp import ClientSession
+        from botpy.message import C2CMessage
+        from astrbot.core.platform.message_type import MessageType
+        from astrbot.core.platform.platform_metadata import PlatformMetadata
+        from astrbot.core.platform.sources.qqofficial.qqofficial_platform_adapter import QQOfficialPlatformAdapter
+        from astrbot.core.platform.sources.qqofficial.qqofficial_message_event import QQOfficialMessageEvent
+        from astrbot.core.platform.sources.qqofficial_webhook.qo_webhook_event import QQOfficialWebhookMessageEvent
+
+        async def request(route, **kwargs):
+            async with ClientSession() as client:
+                path = route.path.format_map(route.parameters)
+                async with client.request(route.method, self.url + path, **kwargs) as response:
+                    response.raise_for_status()
+                    return await response.json()
+
+        api = SimpleNamespace(_http=SimpleNamespace(request=request))
+        kind = QQOfficialWebhookMessageEvent if webhook else QQOfficialMessageEvent
+        name = "qq_official_webhook" if webhook else "qq_official"
+
+        async def event(text, n):
+            raw = C2CMessage(api, "", {"id": str(n), "author": {"user_openid": PEER}, "content": text})
+            msg = await QQOfficialPlatformAdapter._parse_from_qqofficial(raw, MessageType.FRIEND_MESSAGE)
+            msg.session_id = msg.sender.user_id
+            return kind(msg.message_str, msg, PlatformMetadata(name, "", "instance"),
+                        msg.session_id, SimpleNamespace(api=api))
+
+        await self.check(event, "QQ 官方机器人")
+
+    async def test_qq(self) -> None:
+        await self.qq(False)
+
+    async def test_qq_webhook(self) -> None:
+        await self.qq(True)
+
+    async def test_weixin_oc(self) -> None:
+        from astrbot.core.platform.sources.weixin_oc.weixin_oc_adapter import WeixinOCAdapter
+
+        adapter = WeixinOCAdapter({"id": "instance", "weixin_oc_token": "fixture",
+                                   "weixin_oc_base_url": self.url}, {}, self.queue)
+        self.addAsyncCleanup(adapter.client.close)
+
+        async def event(text, n):
+            await adapter._handle_inbound_message({
+                "message_id": str(n), "context_token": "test", "from_user_id": PEER,
+                "item_list": [{"type": 1, "text_item": {"text": text}}]})
+            return self.queue.get_nowait()
+
+        await self.check(event, "微信")
+
+    async def test_weixin_official_account(self) -> None:
+        from wechatpy import parse_message
+        from astrbot.core.platform.sources.weixin_official_account.weixin_offacc_adapter import (
+            WeixinOfficialAccountPlatformAdapter,
+        )
+
+        adapter = object.__new__(WeixinOfficialAccountPlatformAdapter)
+        adapter.config = {"id": "instance"}
+        adapter.active_send_mode = False
+        adapter.client = None
+        adapter.user_buffer = {PEER: {}}
+        adapter._event_queue = self.queue
+
+        async def event(text, n):
+            msg = parse_message(f"<xml><FromUserName>{PEER}</FromUserName><ToUserName>bot</ToUserName>"
+                                f"<MsgType>text</MsgType><MsgId>{n}</MsgId><CreateTime>1800000000</CreateTime>"
+                                f"<Content>{text}</Content></xml>")
+            await adapter.convert_message(msg)
+            return self.queue.get_nowait()
+
+        await self.check(event, "微信")

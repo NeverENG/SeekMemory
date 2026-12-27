@@ -33,6 +33,10 @@ pnpm build
 前端测试会启动临时本机 Python API，要求 Python 3.10+。
 可通过 `SEEKMEMORY_TEST_PYTHON=/absolute/path/to/python` 选择测试解释器。
 
+### 首次接入场景对比
+
+在本目录运行 `node --test tests/first-run.test.ts`。对照旧版时，把旧版的 `dashboard` 解压至临时目录，依赖一致时将其中的 `node_modules` 链接到当前目录的 `node_modules` 以复用 React 实例。运行 `FIRST_RUN_DASHBOARD=/absolute/path/to/old/dashboard node --test tests/first-run.test.ts`。仅加载可信代码。逐项比较运行页和状态解析子测试，忽略汇总父测试。旧版缺少向导的场景预期失败。这些固定状态测试不代表真实平台送达率。
+
 ## 接口契约与类型生成
 
 修改管理 API 时同步根目录 `openapi.yaml`，然后在本目录执行：

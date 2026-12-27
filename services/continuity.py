@@ -20,13 +20,14 @@ _RETURN = re.compile(
     r"(?:我们|咱们)?(?:继续|接着)聊(?:聊)?(?:昨天|上次|之前|上周)?(?:的事|的话题)?)"
     r"(?:呀|啊|吧|啦)?[。！!～~]*"
 )
+_GREETINGS = {"早安": "早安", "早": "早上好", "晚上": "晚上好", "你好": "你好", "好久": "好久不见"}
 _TOPICS = r"面试|考试|答辩|比赛|搬家|入职|演出"
 _PLAN = re.compile(
     r"我(?P<day>今天|明天|后天|下周)(?:上午|下午|晚上|早上)?(?:有一场|有个|有|要去|要|去|准备参加|参加|得去)?"
     rf"(?P<topic>{_TOPICS})(?:了|啦)?[。！!]*"
 )
 _STOP = re.compile(
-    r"别|不用|不要|无需|不想|取消|撤销|改期|推迟|提前|忘掉|忘记|遗忘|删除|删掉|算了|保密|"
+    r"别|不用|不要|无需|不想|取消|撤销|改期|延期|推迟|提前|忘掉|忘记|遗忘|删除|删掉|算了|保密|"
     r"不提|别提|隐私|不再|不聊|不问|不说|结束|完了|已完成|搞定|通过了|没过|记错|更正|纠正"
 )
 _OFFSETS = {"今天": 0, "明天": 1, "后天": 2}
@@ -88,7 +89,10 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
         if not set(reader.evidence_entities(row.id)).issubset(disclosed):
             return ""
         topic = plan["topic"]
-        # A greeting deserves a reply of its own before resuming a prior topic.
-        opening = "本轮只问一个问题" if "聊" in text else "先回应对方的问候，再轻轻问一句"
-        return f"【跨天续聊】{opening}。请在问句中明确说出“{topic}”并询问近况，不猜测结果。"
+        if "聊" in text:
+            return f"【跨天续聊】本轮只问一个问题。请在问句中明确说出“{topic}”并询问近况，不猜测结果。"
+        # Only use fixed greetings and plan labels, never full Source text.
+        greeting = _GREETINGS.get(text[:2], _GREETINGS.get(text[:1], "欢迎回来"))
+        return (f"【跨天续聊】先简短回应对方的问候，再提到“{topic}”问一句近况，不猜测结果。"
+                f"例如“{greeting}！之前说的{topic}怎么样了？”")
     return ""

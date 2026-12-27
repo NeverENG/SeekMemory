@@ -4,6 +4,7 @@ import {
   activity,
   observeActivity,
   gatewayGuidance,
+  gatewaySetupProgress,
   gatewayCommand,
   extractionPatch,
   memoryProgress,
@@ -310,4 +311,29 @@ void test("本轮状态不将历史提交或积压下降推断成记忆写入", 
   })
   assert.match(memoryProgress(done), /已提交/)
   assert.match(memoryProgress(observeActivity(done, snapshot)), /等待/)
+})
+
+void test("DSH 首次验证只接受同一轮新增捕获和召回，历史活动和异常均不能通过", () => {
+  const data = { ...snapshot, dsh: { ...row, captures: 1, host_errors: 0 } }
+  const initial = observeActivity(null, data)
+  assert.ok(initial)
+  assert.equal(gatewaySetupProgress(data, initial, true).tested, false)
+  const current = { ...initial, newCaptures: 1, newRecalls: 1 }
+  assert.equal(gatewaySetupProgress(data, current, true).tested, true)
+  assert.match(
+    gatewaySetupProgress(data, current, false).advice,
+    /配置对话模型/
+  )
+  for (const change of [
+    { newCaptures: 0 },
+    { newRecalls: 0 },
+    { newHostErrors: null },
+    { newHostErrors: 1 },
+    { newErrors: 1 },
+  ]) {
+    assert.equal(
+      gatewaySetupProgress(data, { ...current, ...change }, true).tested,
+      false
+    )
+  }
 })

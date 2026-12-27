@@ -45,6 +45,19 @@ class ContinuityTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("上午准备参加", prompt)
         self.assertNotIn("【跨天续聊】", await self.return_prompt())
 
+    async def test_evening_greeting_keeps_the_plan_without_assuming_an_outcome(self):
+        await fixture.FollowupTest.accept(self, "我明天上午要搬家")
+        prompt = await self.return_prompt("晚上好呀！")
+        self.assertIn("问候", prompt)
+        self.assertIn("之前说的搬家怎么样了？", prompt)
+        self.assertNotIn("上午要搬家", prompt)
+
+    async def test_postponement_without_topic_stops_the_cue(self):
+        await fixture.FollowupTest.accept(self, "我明天有演出")
+        self.now += 5
+        await fixture.FollowupTest.accept(self, "延期了")
+        self.assertNotIn("【跨天续聊】", await self.return_prompt())
+
     async def test_explicit_resume_does_not_require_an_extra_greeting(self):
         await fixture.FollowupTest.accept(self, "我明天要搬家")
         prompt = await self.return_prompt("咱们接着聊昨天的话题吧")
