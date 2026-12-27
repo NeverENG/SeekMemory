@@ -19,6 +19,7 @@ from .contracts import (
 from .actions import ActionExecutor
 from .recorder import RunRecorder
 from .runs import RunHandle
+from .scheduler import TimingPolicy
 from .send_claim import SendBlocked, SendClaim
 from .unread_context import UnreadSourceReader, assemble_unread_input
 from .topics import TopicCandidate
@@ -230,13 +231,7 @@ class Dispatch:
         moment = self.clock() if now is None else float(now)
         run_id = str(context.run_id or "")
         state = self.store.get(session_id)
-        wait_due = state.wait_until > 0 and state.wait_until <= moment
-        retry_due = state.next_retry_at > 0 and state.next_retry_at <= moment
-        if not (wait_due or retry_due):
-            return RunResult(run_id, session_id, False, error="not_due")
-        if state.wait_until > moment or (
-            state.next_retry_at and state.next_retry_at > moment
-        ):
+        if TimingPolicy().evaluate(state, moment) is None:
             return RunResult(run_id, session_id, False, error="not_due")
         if not text and (guard is None or self.source_reader is None):
             self.clear_wait(session_id, now)

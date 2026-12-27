@@ -53,6 +53,56 @@ class SendClaimTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.store.get("a").unread_count, 2)
         self.assertEqual(self.store.get("a").next_retry_at, 0)
 
+    async def test_unfinished_turn_during_generation_prevents_old_reply(self):
+        self.wait()
+
+        async def complete(*_):
+            self.runtime.accept_user(RuntimeInput("a", "先别回答，我还没说完", private=True),
+                                     event_id="second", now=106)
+            return "obsolete"
+
+        self.runtime.model_gateway.complete = complete
+        result = await self.runtime.dispatch_deferred(self.context)
+        self.assertEqual((result.delivered, result.error), (False, "superseded"))
+        self.assertEqual((self.sent, self.episodes), ([], []))
+        state = self.store.get("a")
+        self.assertEqual((state.wait_until, state.next_retry_at, state.unread_count), (111, 0, 2))
+
+    async def test_unfinished_turn_at_action_boundary_stops_before_host(self):
+        self.wait()
+
+        def append(record):
+            self.actions.append(record.status)
+            if record.status == ActionStatus.ATTEMPTED:
+                self.runtime.accept_user(RuntimeInput("a", "我再补一段", mentioned=True),
+                                         event_id="second", now=106)
+
+        async def execute(request):
+            self.sent.append(request)
+            return ActionResult(True)
+
+        self.runtime.action_executor = ActionExecutor(
+            SimpleNamespace(execute=execute), ActionLedger(SimpleNamespace(append=append)),
+        )
+        result = await self.runtime.dispatch_deferred(self.context)
+        self.assertEqual(result.error, "superseded")
+        self.assertEqual(self.actions, [ActionStatus.ATTEMPTED, ActionStatus.CANCELLED])
+        self.assertEqual((self.sent, self.episodes), ([], []))
+        self.assertEqual(self.store.get("a").wait_until, 111)
+
+    async def test_ordinary_extension_still_acknowledges_only_original_batch(self):
+        self.wait()
+
+        async def complete(*_):
+            self.runtime.accept_user(RuntimeInput("a", "今天下雨了"), event_id="second", now=106)
+            return "original"
+
+        self.runtime.model_gateway.complete = complete
+        result = await self.runtime.dispatch_deferred(self.context)
+        self.assertTrue(result.delivered, result.error)
+        state = self.store.get("a")
+        self.assertEqual((state.wait_until, state.read_through_seq, state.unread_count), (111, 1, 1))
+
     async def test_normal_delivery_while_waiting_for_send_consumes_old_input(self):
         self.runtime = self.make_runtime(True)
         receipt = self.wait()
