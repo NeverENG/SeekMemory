@@ -259,6 +259,40 @@ class WritebackTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.episodes[0].at, "1970-01-01T00:03:45+00:00")
         self.assertEqual((self.calls, self.sends), (1, 1))
 
+    async def test_model_timeout_survives_pending_error_audit(self):
+        async def timeout(*args):
+            self.now = 125
+            raise asyncio.TimeoutError("private input")
+
+        self.runtime.model_gateway.complete = timeout
+        self.failure_stage = "audit"
+        result = await self.runtime.dispatch_deferred(self.context)
+        self.assertEqual(result.error, "TimeoutError")
+        self.assertFalse(result.delivered)
+        self.assertEqual(self.store.get("s1").next_retry_at, 127)
+        self.failure_stage = ""
+        self.assertEqual(self.runtime.retry_writebacks(), 1)
+        self.assertEqual(self.runtime.retry_writebacks(), 0)
+        self.assertEqual([e.error for e in self.episodes], ["TimeoutError"])
+        self.assertEqual(self.sends, 0)
+
+    async def test_proactive_send_failure_survives_pending_error_audit(self):
+        async def fail(*args):
+            self.sends += 1
+            raise ConnectionError("private endpoint")
+
+        self.runtime.message_sender.send = fail
+        self.runtime.schedule_proactive("s1", 0, now=105)
+        self.failure_stage = "audit"
+        result = await self.runtime.dispatch_proactive(self.context, ProactiveDecision(True, "due"))
+        self.assertEqual(result.error, "ConnectionError")
+        self.assertFalse(result.delivered)
+        self.failure_stage = ""
+        self.assertEqual(self.runtime.retry_writebacks(), 1)
+        self.assertEqual(self.store.get("s1").proactive_attempts, 1)
+        self.assertEqual([e.error for e in self.episodes], ["ConnectionError"])
+        self.assertEqual(self.sends, 1)
+
     async def test_proactive_retry_delay_starts_at_timeout_or_cancellation(self):
         for phase in ("model", "send", "cancel"):
             with self.subTest(phase=phase):

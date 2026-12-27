@@ -319,6 +319,33 @@ class RuntimeDispatchSupersessionTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.store.get("s1").next_retry_at, 0.0)
         self.assertEqual(self.store.get("s1").wait_until, 111.0)
 
+    async def test_interrupted_send_preserves_failure_time_when_audit_is_busy(self):
+        first = self.accept("old")
+        self.now = 105.0
+        self.model_release.set()
+
+        async def interrupted(*args):
+            self.now = 106.0
+            self.accept("new")
+            self.now = 110.0
+            raise ConnectionError("private endpoint")
+
+        def busy(episode):
+            raise OSError("audit unavailable")
+
+        self.runtime.message_sender.send = interrupted
+        self.recorder.episodes.record = busy
+        result = await self.runtime.dispatch_deferred(RunContext("s1", "old", source_id=first.source_id))
+        self.assertEqual(result.error, "ConnectionError")
+        self.assertFalse(result.delivered)
+        self.recorder.episodes.record = self.episodes.append
+        self.now = 115.0
+        self.assertEqual(self.runtime.retry_writebacks(), 1)
+        self.assertEqual([e.at for e in self.episodes], ["1970-01-01T00:01:50+00:00"])
+        self.assertEqual(self.episodes[0].error, "ConnectionError")
+        self.assertEqual(self.store.get("s1").next_retry_at, 0.0)
+        self.assertEqual(self.store.get("s1").wait_until, 111.0)
+
     async def test_legacy_sender_failure_after_new_input_keeps_newer_wait(self):
         first = self.accept("old")
         self.now = 105.0

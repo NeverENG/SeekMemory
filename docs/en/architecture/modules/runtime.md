@@ -138,6 +138,8 @@ Runtime retains a process-local receipt immediately after confirmed sending. Ses
 
 When a run ID is supplied, only a receipt from that session and run can confirm delivery. Another unfinished delivery blocks dispatch with `delivered=False` and `writeback_pending`. A reply already sent retains its own write-back status even if another delivery overlaps.
 
+When a deferred or proactive reply fails and its audit is queued in memory, the caller still receives the original model or send error type. Audit recovery retries only the write. Pending records may be lost on process exit. If new input supersedes a send already in progress, the failure is timestamped when the send ends and the old reply is not retried.
+
 RunRecorder retains completion positions for Source, projection and individual reinforcement IDs, retrying only missing stages. New repository audit IDs derive from session/run identity; historical rows remain unchanged. State read errors no longer masquerade as empty sessions; state/audit writes retain last_error and raise so orchestration can retry. Diagnostics remain isolated. Failed file replacement preserves both durable and cached old state.
 
 Receipts and compensation are not durable across processes. Crashes and unknown send outcomes may still trigger retries; this is not an exactly-once delivery guarantee across restarts.

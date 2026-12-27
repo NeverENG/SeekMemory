@@ -449,6 +449,10 @@ class RunRecorder:
         self._pending_replies.pop(key, None)
         return result
 
+    def has_pending_episode(self, run_id: str) -> bool:
+        """Check whether this audit can be retried / 确认本次审计是否已保留待补写。"""
+        return bool(run_id and run_id in self._pending_episodes)
+
     def retry_pending(self) -> int:
         """Retry writes without generation or sending; return completed items.
 
