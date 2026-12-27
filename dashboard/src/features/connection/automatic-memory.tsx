@@ -30,7 +30,7 @@ export function AutomaticMemory({
         {memoryProgress(observation)}
       </p>
       <p className="text-muted-foreground">
-        首次接入默认关闭自动抽取。面板只显示请求，无法读取宿主开关。提交可能写入零条，待抽取数量包含其他宿主。
+        首次接入默认关闭自动抽取。面板只显示请求，无法读取宿主开关。提交可能来自历史积压，也可能写入零条，待抽取数量包含其他宿主。
       </p>
       <details>
         <summary className="cursor-pointer font-medium">
@@ -72,6 +72,7 @@ export function AutomaticMemory({
             。将以下三项合并到 <code>dsh-seekmemory</code> 的{" "}
             <code>config</code> 下。已有同名项请替换，保留路径和主体设置。
           </p>
+          <p>启用后将把待抽取内容交给所选模型，可能收费。</p>
           {patch ? (
             <>
               <pre className="rounded-lg bg-muted p-3 text-xs break-all whitespace-pre-wrap select-all">
@@ -92,7 +93,7 @@ export function AutomaticMemory({
             </p>
           )}
           <p>
-            3. 启用后将把待抽取内容交给所选模型，可能收费。重启
+            3. 重启
             DSH，点击「重新计数」，发一条测试偏好，等回复后核对提交和记忆库。
           </p>
           <p className="text-xs text-muted-foreground">
