@@ -88,7 +88,7 @@ class AttentionHooks:
             if not mapped.text:
                 return
             hooks = getattr(self.host, "hooks", None)
-            if hooks is not None and hooks.reject_recreated_input(event, mapped):
+            if hooks is not None and hooks.reject_recreated_input(event, mapped, at_gate=True):
                 event.stop_event()
                 return
             decision = self._runtime_decision(event, mapped, self.clock())
@@ -104,5 +104,9 @@ class AttentionHooks:
                 if (mapped.private and decision.reason == "no_reply_requested"
                         and self._bindings._c("proactive_enabled", False)):
                     self._bindings.services.runtime.clear_proactive(mapped.session_id)
+                if hooks is not None and decision.reason in (
+                    "no_reply_requested", "reply_cancelled", "unfinished_turn",
+                ):
+                    hooks.remember_stopped_input(event, mapped)
         except Exception as exc:  # noqa: BLE001 - Policy failure allows host operation / 规则失败时允许宿主继续。
             logger.warning(f"[seekmemory] 开口策略失败（放行）：{type(exc).__name__}")
