@@ -277,7 +277,6 @@ class AstrBotHooks:
                 return
             umo = str(getattr(event, "unified_msg_origin", "") or "")
             sender = str(event.get_sender_id())
-            deferred = self._bindings._admit_deferred()
             runtime_input = AstrBotRuntimeAdapter.from_event(
                 event,
                 text,
@@ -287,13 +286,22 @@ class AstrBotHooks:
                 names=getattr(self._bindings, "_address_names", lambda: ())(),
                 clock=self.clock,
             )
-            decision = AstrBotRuntimeAdapter.get_extra(
-                event, "_seekmemory_attention_decision", None
+            management = runtime_input.private and (
+                manages_memory(command) or checks_status(command) or command == PLATFORMS
             )
+            if AstrBotRuntimeAdapter.repeats_input(event, runtime_input):
+                if management:
+                    event.stop_event()
+                return
+            # A cached decision preceding the first capture is valid only for that input.
+            # 首次捕获前的注意力判断只属于那条输入，不能用于复用事件上的新消息。
+            decision = AstrBotRuntimeAdapter.get_extra(event, "_seekmemory_attention_decision")
+            if AstrBotRuntimeAdapter.user_source_id(event) and AstrBotRuntimeAdapter.event_id(event):
+                decision = None
             receipt = self._bindings.services.runtime.accept_user(
                 runtime_input,
                 event_id=AstrBotRuntimeAdapter.event_id(event),
-                deferred=deferred,
+                deferred=self._bindings._admit_deferred(),
                 decision=decision,
             )
             AstrBotRuntimeAdapter.set_extra(
@@ -314,7 +322,7 @@ class AstrBotHooks:
             AstrBotRuntimeAdapter.apply_decision(event, receipt.decision)
             if receipt.source_id and receipt.decision.reason not in ("stale_event", "replayed_event"):
                 self._activity.receive(event, self.clock())
-            if runtime_input.private and (manages_memory(command) or checks_status(command) or command == PLATFORMS):
+            if management:
                 await self._manage_memory(event, runtime_input, receipt)
                 return
             if receipt.decision.reason not in ("stale_event", "replayed_event"):

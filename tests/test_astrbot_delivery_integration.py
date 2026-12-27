@@ -221,6 +221,42 @@ class AstrBotDeliveryTest(unittest.IsolatedAsyncioTestCase):
         actions.finish.assert_called_once()
         self.assertEqual(actions.finish.call_args.args[1].value, "succeeded")
 
+    async def test_input_replay_during_generation_cannot_ack_newer_message(self):
+        first = Event("first")
+        first.run = "first"
+        await self.hooks.buffer_message(first)
+        await self.hooks.buffer_message(Event("second"))
+        await self.hooks.buffer_message(first)
+        await self.hooks.capture_reply(first, SimpleNamespace(completion_text="original reply"))
+        await self.hooks.record_delivery(first)
+        state = self.state.get("session")
+        self.assertEqual((state.read_through_seq, state.unread_count), (1, 1))
+        self.assertEqual([row.run_id for row in self.rows], ["first"])
+
+    async def test_replayed_callback_without_cached_attention_does_not_reopen_unread(self):
+        first = await self.capture("first")
+        await self.hooks.record_delivery(first)
+        first.extras.pop("_seekmemory_attention_decision")
+        await self.hooks.buffer_message(first)
+        self.assertEqual(self.state.get("session").unread_count, 0)
+
+    async def test_input_replay_does_not_repeat_side_effects(self):
+        event = Event("first")
+        with patch.object(self.hooks, "_correct_profile") as correct:
+            await self.hooks.buffer_message(event)
+            await self.hooks.buffer_message(event)
+            correct.assert_called_once()
+
+    async def test_distinct_message_reusing_event_metadata_gets_its_own_cursor(self):
+        event = Event("first")
+        await self.hooks.buffer_message(event)
+        original = event.extras["_seekmemory_source_id"]
+        event.message_id = "second"
+        event.message_str = "another message"
+        await self.hooks.buffer_message(event)
+        self.assertNotEqual(event.extras["_seekmemory_source_id"], original)
+        self.assertEqual(event.extras["_seekmemory_read_through_seq"], 2)
+
     async def test_reused_event_cannot_attach_an_unrelated_reply_to_old_input(self):
         event = Event("first")
         event.run = "first"

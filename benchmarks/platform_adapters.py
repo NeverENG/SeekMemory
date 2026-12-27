@@ -55,6 +55,8 @@ CASES = (
     ("wx_sender", WX, STATUS, ""),
     ("account_sender", ACCOUNT, STATUS, ""),
     ("replay", QQ, STATUS, "好感度"),
+    *((f"late_replay_{platform}", platform, STATUS, "好感度")
+      for platform in (QQ, WEBHOOK, TG, WX, ACCOUNT)),
     ("send_failure", ACCOUNT, STATUS, "好感度"),
 )
 
@@ -102,11 +104,21 @@ async def evaluate(case, fixture) -> dict:
         host.plugin.cfg["proactive_enabled"] = False
         event = sdk_event(fixture, key, platform, text, host.now)
         await host.plugin.hooks.buffer_message(event)
+        bounded = True
+        if key.startswith("late_replay_"):
+            cursor = event.get_extra("_seekmemory_read_through_seq")
+            newer = sdk_event(fixture, key, platform, "新的消息", host.now + 1)
+            newer.message_obj.message_id = "102"
+            await host.plugin.hooks.buffer_message(newer)
+            await host.plugin.hooks.buffer_message(event)
+            bounded = (cursor == 1 and newer.get_extra("_seekmemory_read_through_seq") == 2
+                       and event.get_extra("_seekmemory_read_through_seq") == cursor
+                       and event.stop_event.call_count == 2 and not newer.send.await_count)
         if key == "replay":
             await host.plugin.hooks.buffer_message(event)
         replies = [call.args[0] for call in event.send.await_args_list]
         body = "".join(replies)
-        ok = (len(replies) == int(bool(expected)) and expected in body
+        ok = (bounded and len(replies) == int(bool(expected)) and expected in body
               and not host.sent and not host.provider.await_count
               and not any(word in body for word in ("instance", "12345", "openid", "FriendMessage")))
         return {"id": key, "passed": ok, "attempts": len(replies) + len(host.sent)}
