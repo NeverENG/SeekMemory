@@ -21,12 +21,12 @@ class ContinuityTest(unittest.IsolatedAsyncioTestCase):
         await fixture.FollowupTest.asyncSetUp(self)
         self.plugin.cfg["proactive_enabled"] = False
 
-    async def return_prompt(self):
+    async def return_prompt(self, text: str = "我回来啦"):
         self.now += 86400
         event = fixture.Event(str(self.now))
         event.created_at = self.now
         event.unified_msg_origin = self.session
-        event.message_str = "我回来啦"
+        event.message_str = text
         await self.plugin.hooks.buffer_message(event)
         request = SimpleNamespace(system_prompt="BASE")
         before = list(self.plugin.store.ledger.entries())
@@ -41,8 +41,15 @@ class ContinuityTest(unittest.IsolatedAsyncioTestCase):
         prompt = await self.return_prompt()
         self.assertIn("【跨天续聊】", prompt)
         self.assertIn("面试", prompt)
+        self.assertIn("问候", prompt)
         self.assertNotIn("上午准备参加", prompt)
         self.assertNotIn("【跨天续聊】", await self.return_prompt())
+
+    async def test_explicit_resume_does_not_require_an_extra_greeting(self):
+        await fixture.FollowupTest.accept(self, "我明天要搬家")
+        prompt = await self.return_prompt("咱们接着聊昨天的话题吧")
+        self.assertIn("搬家", prompt)
+        self.assertNotIn("问候", prompt)
 
     async def test_forgotten_plan_cannot_reappear_from_immutable_evidence(self):
         await fixture.FollowupTest.accept(self, "我明天要答辩")

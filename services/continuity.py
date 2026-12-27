@@ -88,5 +88,7 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
         if not set(reader.evidence_entities(row.id)).issubset(disclosed):
             return ""
         topic = plan["topic"]
-        return f"【跨天续聊】本轮只问一个问题。请在问句中明确说出“{topic}”并询问近况，不猜测结果。"
+        # A greeting deserves a reply of its own before resuming a prior topic.
+        opening = "本轮只问一个问题" if "聊" in text else "先回应对方的问候，再轻轻问一句"
+        return f"【跨天续聊】{opening}。请在问句中明确说出“{topic}”并询问近况，不猜测结果。"
     return ""

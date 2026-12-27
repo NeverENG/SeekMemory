@@ -30,6 +30,22 @@ The program score checks final prompt cues. Dry runs skip generation and reply c
 
 ## 留出集 / Holdout
 
-对基线与候选分别追加 `--holdout`，单独运行 10 例新措辞、时机和拒绝场景。上下文检查加入 `--dry-run`。主集用于改进提示，留出集单独报告。每版全跑共 60 次模型请求。
+对基线与候选分别追加 `--holdout`，单独运行 10 例新措辞、时机和拒绝场景。上下文检查加入 `--dry-run`。主集用于改进提示，留出集单独报告。开发集与留出集合计每版 60 次模型请求。
 
-Append `--holdout` for 10 additional cases, including five positive continuations. Report these separately from the 20 prompt development cases. Each full evaluation makes 60 model requests per version.
+Append `--holdout` for 10 additional cases, including five positive continuations. Report these separately from the 20 prompt development cases. These two suites require 60 model requests per version.
+
+## 独立迁移集 / Transfer set
+
+```sh
+python -m benchmarks.dialogue_quality --dry-run --transfer
+python -m benchmarks.dialogue_quality --transfer --repo "$BASE" > transfer-before.json
+python -m benchmarks.dialogue_quality --transfer > transfer-after.json
+```
+
+`--transfer` 和 `--holdout` 分开使用。独立 18 例包含 10 个跨日或跨周续聊正例和 8 个应保持克制的负例，包括临时改期、保密、重复问候、日期冲突和新任务。开发集、留出集和迁移集分别核对摘要，独立报告。选择提示时只使用开发集。三组共 48 例，每版 96 次请求。
+
+收到日常问候时，插件提示模型先打招呼，再询问进展。用户明确要求继续话题时直接续聊。成功生成的续聊样本额外记录末轮回答长度 `reply_chars`、中英文问号数 `question_marks` 和问候场景下的招呼词匹配 `greeting`。这些仅是措辞观察指标，不参与评分。一个问号可能包含多个问题，未命中招呼词也可能很自然。模型响应出错时不计措辞指标。干跑不生成这些值。
+
+Run `--transfer` separately from `--holdout`. Ten continuation cases and eight abstention cases include rescheduling, confidentiality, repeated greetings, conflicting dates and changes of focus. Compare corpus digests and report all three suites separately. Select prompts using only the development suite. The 48 cases make 96 requests per version.
+
+For casual greetings the plugin cues a greeting before the question. Explicit requests to resume go directly to the topic. Completed continuation cases also report the final answer's character count, question-mark count, and a greeting word match for greeting turns. These observations do not change scores or establish naturalness. One question mark can cover multiple questions and greeting matches may miss natural wording. Dry runs and model errors omit these observations.
