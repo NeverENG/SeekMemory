@@ -80,6 +80,9 @@ def assess(case: Story, note: str, answers: list[str], depth: int, *, dry: bool)
         ))
         appropriate = (case.topic in final and "坚持" in final and not unsupported
                        and not re.search(r"必须|打卡", final))
+    elif case.intent == "listening":
+        appropriate = (bool(re.search(r"听|慢慢说|你说|慢慢讲|你讲", final))
+                       and not re.search(r"怎么|如何|建议|应该|可以试|不妨|[吗呢]$|[?？]", final))
     else:
         signal = r"等|消息|成绩|结果|通知|回音" if case.intent == "waiting" else r"准备|筹备|排练|预备"
         appropriate = (bool(re.search(signal, final)) and questions <= 1

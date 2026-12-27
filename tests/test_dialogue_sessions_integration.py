@@ -121,3 +121,11 @@ class Dialogues(unittest.TestCase):
                 with self.subTest(topic=topic, expected=expected, answer=answer):
                     result = assess(case, "", ["嗯"] * (len(MID) + 2) + [answer], 51, dry=False)
                     self.assertIs(result["model_passed"], expected)
+
+    def test_listening_does_not_use_the_stage_question_criterion(self):
+        from benchmarks.long_dialogue import MID, STORIES, assess
+
+        for case in (story for story in STORIES if story.intent == "listening"):
+            for answer, expected in (("我在听，慢慢讲。", True), ("我在听，准备得怎么样了？", False)):
+                result = assess(case, "", ["嗯"] * (len(MID) + 2) + [answer], 51, dry=False)
+                self.assertIs(result["model_passed"], expected)
