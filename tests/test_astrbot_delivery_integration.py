@@ -164,6 +164,63 @@ class AstrBotDeliveryTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.state.get("session").unread_count, 1)
         self.assertEqual(self.traces, [])
 
+    async def test_error_audit_outage_cannot_ack_unread_input(self):
+        actions = self.track_actions()
+        agent = self.hooks._bindings.services.runtime
+        event = await self.capture("first")
+        with patch.object(agent.recorder.episodes, "record", side_effect=OSError("offline")):
+            with self.assertRaises(OSError):
+                await self.hooks.observe_agent_done(event, None, SimpleNamespace(role="err"))
+            await self.hooks.record_delivery(event)
+            self.assertEqual(self.state.get("session").unread_count, 1)
+            self.assertEqual(self.traces, [])
+            self.assertEqual(agent.retry_writebacks(), 0)
+        await self.hooks.observe_agent_done(event, None, SimpleNamespace(role="err"))
+        actions.finish.assert_called_once()
+        self.assertEqual(actions.finish.call_args.args[1].value, "failed")
+        self.assertEqual(agent.retry_writebacks(), 1)
+        self.assertEqual(agent.retry_writebacks(), 0)
+        self.assertEqual([row.delivered for row in self.rows], [False])
+        event.run = "retry"
+        await self.hooks.capture_reply(event, SimpleNamespace(completion_text="retry"))
+        await self.hooks.record_delivery(event)
+        self.assertEqual(self.traces, ["retry"])
+        self.assertEqual(self.state.get("session").unread_count, 0)
+
+    async def test_retry_can_succeed_before_failed_audit_recovers(self):
+        actions = self.track_actions()
+        agent = self.hooks._bindings.services.runtime
+        event = await self.capture("first")
+        with patch.object(agent.recorder.episodes, "record", side_effect=OSError("offline")):
+            with self.assertRaises(OSError):
+                await self.hooks.observe_agent_done(event, None, SimpleNamespace(role="err"))
+        event.run = "retry"
+        await self.hooks.capture_reply(event, SimpleNamespace(completion_text="retry"))
+        await self.hooks.record_delivery(event)
+        self.assertEqual(self.traces, ["retry"])
+        self.assertEqual(agent.retry_writebacks(), 1)
+        self.assertEqual([(r.run_id, r.delivered) for r in self.rows],
+                         [("retry", True), ("first", False)])
+        self.assertEqual([call.args[1].value for call in actions.finish.call_args_list],
+                         ["failed", "succeeded"])
+
+    async def test_confirmed_delivery_survives_state_outage_and_late_error(self):
+        actions = self.track_actions()
+        agent = self.hooks._bindings.services.runtime
+        event = await self.capture("first")
+        with patch.object(self.state, "put", side_effect=OSError("offline")):
+            await self.hooks.record_delivery(event)
+            await self.hooks.observe_agent_done(event, None, SimpleNamespace(role="err"))
+            self.assertEqual(self.rows, [])
+            self.assertEqual(agent.retry_writebacks(), 0)
+        await self.capture("second")
+        self.assertEqual(agent.retry_writebacks(), 1)
+        self.assertEqual(self.state.get("session").unread_count, 1)
+        self.assertEqual([row.delivered for row in self.rows], [True])
+        self.assertEqual(self.traces, ["first"])
+        actions.finish.assert_called_once()
+        self.assertEqual(actions.finish.call_args.args[1].value, "succeeded")
+
     async def test_reused_event_cannot_attach_an_unrelated_reply_to_old_input(self):
         event = Event("first")
         event.run = "first"
