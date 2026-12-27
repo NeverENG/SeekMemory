@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 0.7.0-rc.3 — 2026-12-27
+
+### 中文
+- DSH 自动抽取日志保留写入与跳过数量及失败类型，移除记忆编号和模型服务原始错误信息。
+- 已配置自动抽取的 DSH 在成功捕获最终回复后，会将空闲检查提前至约 2 秒后。连续回复合并检查，保留失败退避。默认仍关闭，启用后可能增加模型调用次数。
+- 独立网关在连接详情中展开首次接入指引，按 DSH 服务商与模型 ID 生成可复制的自动抽取配置。面板显示本轮捕获与提交进度，可直接打开记忆库核对。配置仍需在宿主合并，密钥留在宿主。
+
+### English
+- DSH automatic extraction logs retain write and skip counts and failure categories while omitting memory IDs and raw model errors.
+- With automatic extraction configured, DSH checks for work about two seconds after capturing a final reply when idle. Nearby replies share a check and failure backoff is preserved. Extraction stays off by default. Enabling it may increase model calls.
+- Gateway connection details now guide first-time setup, generate a copyable extraction snippet from DSH provider and model IDs, and show captures and submissions with a link to verify memories. Apply the snippet in the host. Credentials stay there.
+
 ## 0.7.0-rc.2 — 2026-12-27
 
 ### 中文

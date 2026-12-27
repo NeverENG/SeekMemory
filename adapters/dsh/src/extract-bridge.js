@@ -15,9 +15,9 @@
  */
 
 import { buildUserMessage } from './message.js';
-import { errBrief } from './logger.js';
 
 const IDLE_MS = 60_000;
+const REPLY_DELAY_MS = 2_000;
 const MAX_BACKOFF_MS = 10 * 60_000;
 
 /** 从宿主 llm 服务的流里取文本，语义照抄上游：block-end 权威，delta 兜底。 */
@@ -35,8 +35,8 @@ async function chatViaHost(ctx, { provider, model, system, user, maxTokens, temp
       logger,
       envelope: false,
     });
-  } catch (err) {
-    return { ok: false, reason: 'no_message_factory', detail: errBrief(err) };
+  } catch {
+    return { ok: false, reason: 'no_message_factory' };
   }
 
   let blockText = '';
@@ -61,11 +61,11 @@ async function chatViaHost(ctx, { provider, model, system, user, maxTokens, temp
       else if (chunk?.type === 'text-delta') deltaText += chunk.text ?? '';
       else if (chunk?.type === 'usage') usage = chunk.usage ?? null;
       else if (chunk?.type === 'finish' && (chunk.reason?.kind === 'error' || chunk.reason?.kind === 'aborted')) {
-        return { ok: false, reason: 'llm_finish_' + chunk.reason.kind, detail: chunk.reason?.failure?.message ?? '' };
+        return { ok: false, reason: 'llm_finish_' + chunk.reason.kind };
       }
     }
-  } catch (err) {
-    return { ok: false, reason: 'llm_throw', detail: errBrief(err) };
+  } catch {
+    return { ok: false, reason: 'llm_throw' };
   }
 
   const text = blockText || deltaText;
@@ -109,7 +109,7 @@ export async function runOnce({ ctx, config, kernel, logger }) {
     temperature: req.temperature,
     logger,
   });
-  if (!reply.ok) return { outcome: 'skipped', detail: reply.reason + (reply.detail ? `: ${reply.detail}` : '') };
+  if (!reply.ok) return { outcome: 'skipped', detail: reply.reason };
 
   const committed = await kernel.commit({
     taskId,
@@ -121,14 +121,18 @@ export async function runOnce({ ctx, config, kernel, logger }) {
 
 /**
  * 后台拉取循环：空闲等 IDLE_MS，出错指数退避，成功后立刻再取一次。
- * @returns {{ stop: () => void }}
+ * @returns {{ wake: () => void, stop: () => void }}
  */
 export function startExtractLoop({ ctx, config, kernel, logger }) {
   let stopped = false;
   let timer = null;
+  let idleUntil = 0;
+  let checking = false;
+  let replyPending = false;
   let backoff = IDLE_MS;
   const failures = Object.create(null);
 
+  const count = value => Number.isSafeInteger(value) && value >= 0 ? value : '?';
   const logFailure = (r) => {
     const key = r.detail ?? r.outcome;
     const n = (failures[key] = (failures[key] ?? 0) + 1);
@@ -143,6 +147,9 @@ export function startExtractLoop({ ctx, config, kernel, logger }) {
 
   async function tick() {
     if (stopped) return;
+    idleUntil = 0;
+    checking = true;
+    replyPending = false;
     // 心跳：没有这行，就分不清"循环死了"和"轮询了但队列一直空"。
     let beat = '';
     try {
@@ -150,24 +157,29 @@ export function startExtractLoop({ ctx, config, kernel, logger }) {
       beat = r.outcome;
       if (r.outcome === 'done') {
         backoff = IDLE_MS;
-        logger?.info?.(`${config.logPrefix} 抽取完成 ${r.detail ?? ''}`);
+        // Only numeric counts belong in logs. The commit response also contains memory IDs.
+        const { written, skipped } = JSON.parse(r.detail);
+        logger?.info?.(`${config.logPrefix} 抽取完成 written=${count(written)} skipped=${count(skipped)}`);
         return schedule(500); // 还有活儿就接着取
       }
       if (r.outcome === 'idle') {
         backoff = IDLE_MS;
+        if (replyPending) return schedule(REPLY_DELAY_MS);
+        idleUntil = performance.now() + IDLE_MS;
         return schedule(IDLE_MS);
       }
       logFailure(r);
       backoff = Math.min(backoff * 2, MAX_BACKOFF_MS);
       return schedule(backoff);
-    } catch (err) {
+    } catch {
       // 循环里任何异常都不能冒出去（未处理 rejection 会杀宿主）
       beat = 'throw';
-      logger?.warn?.(`${config.logPrefix} 抽取循环异常（已吞掉）: ${errBrief(err)}`);
+      logger?.warn?.(`${config.logPrefix} 抽取循环异常（已安排退避重试）`);
       backoff = Math.min(backoff * 2, MAX_BACKOFF_MS);
       return schedule(backoff);
     }
     finally {
+      checking = false;
       if (beat === 'idle') {
         logger?.info?.(`${config.logPrefix} 抽取心跳 outcome=idle`);
       }
@@ -180,6 +192,17 @@ export function startExtractLoop({ ctx, config, kernel, logger }) {
   }
 
   return {
+    wake() {
+      if (stopped || !config.extractEnabled || !config.llmModel || !config.llmProvider) return;
+      // Only shorten an idle wait. Never overlap a plan, postpone a nearer poll or bypass backoff.
+      if (checking) {
+        replyPending = true;
+      } else if (idleUntil > performance.now() + REPLY_DELAY_MS) {
+        idleUntil = 0;
+        clearTimeout(timer);
+        schedule(REPLY_DELAY_MS);
+      }
+    },
     stop() {
       stopped = true;
       if (timer) clearTimeout(timer);

@@ -204,3 +204,28 @@ export function gatewayCommand(
     ? connect + " " + profile
     : null
 }
+
+export function extractionPatch(provider: string, model: string) {
+  const ids = [provider, model]
+  if (
+    ids.some(
+      (id) =>
+        /[^A-Za-z0-9_.:/@ +\u4e00-\u9fff-]/u.test(id) ||
+        !id.trim() ||
+        id.trim().length > 128 ||
+        /^(sk-|https?:)|\s/iu.test(id.trim())
+    )
+  )
+    return null
+  return [
+    "    extractEnabled: true",
+    "    llmProvider: " + JSON.stringify(provider.trim()),
+    "    llmModel: " + JSON.stringify(model.trim()),
+  ].join("\n")
+}
+
+export function memoryProgress(window: ActivityWindow | null) {
+  if (window?.newCommits) return "本轮已提交 · 请核对记忆库"
+  if (window?.newCaptures) return "已捕获 · 本轮尚未提交"
+  return "等待本轮消息或抽取提交"
+}

@@ -79,7 +79,7 @@ export function deriveSubjectKey(payload, config, logger, state) {
  * @param {{ ctx:any, config:any, kernel:any, logger:any }} deps
  * @returns {{ disposers: Function[] }}
  */
-export function registerHostHooks({ ctx, config, kernel, logger, runtime, disposers = [] }) {
+export function registerHostHooks({ ctx, config, kernel, logger, runtime, onReplyCaptured, disposers = [] }) {
   let stopped = false;
   const turns = new Map();
   // session id -> newest user message id, used to pair the assistant reply that follows.
@@ -210,6 +210,7 @@ export function registerHostHooks({ ctx, config, kernel, logger, runtime, dispos
         void capture
           .then((r) => {
             if (!r.ok) logCaptureFailure(r);
+            else if (!stopped && role === 'assistant') onReplyCaptured?.();
           })
           .catch(() => logger?.warn?.(`${config.logPrefix} 捕获异常（已跳过）`));
       } catch (err) {

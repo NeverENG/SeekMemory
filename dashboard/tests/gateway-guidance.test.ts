@@ -5,6 +5,8 @@ import {
   observeActivity,
   gatewayGuidance,
   gatewayCommand,
+  extractionPatch,
+  memoryProgress,
   type GatewayActivity,
 } from "../src/features/connection/model.ts"
 
@@ -271,4 +273,41 @@ void test("显示运行中网关版本，旧网关和异常版本仍能读取活
     assert.equal(parsed.appVersion, undefined)
     assert.deepEqual(parsed.dsh, row)
   }
+})
+
+void test("配置仅生成模型字段，拒绝空值、密钥和多行输入", () => {
+  assert.equal(
+    extractionPatch(" local ", "team/m:1"),
+    '    extractEnabled: true\n    llmProvider: "local"\n    llmModel: "team/m:1"'
+  )
+  for (const bad of [
+    "",
+    "sk-example",
+    "a\nb",
+    "\tbad",
+    "x #comment",
+    "https://example.org",
+  ]) {
+    assert.equal(extractionPatch(bad, "m"), null)
+    assert.equal(extractionPatch("p", bad), null)
+  }
+})
+void test("本轮状态不将历史提交或积压下降推断成记忆写入", () => {
+  const before = observeActivity(null, {
+    ...snapshot,
+    pending: 3,
+    dsh: { ...row, extractions: 4 },
+  })
+  const after = observeActivity(before, {
+    ...snapshot,
+    dsh: { ...row, extractions: 4, captures: 1 },
+  })
+  assert.match(memoryProgress(before), /等待/)
+  assert.match(memoryProgress(after), /已捕获/)
+  const done = observeActivity(after, {
+    ...snapshot,
+    dsh: { ...row, extractions: 5, captures: 1 },
+  })
+  assert.match(memoryProgress(done), /已提交/)
+  assert.match(memoryProgress(observeActivity(done, snapshot)), /等待/)
 })

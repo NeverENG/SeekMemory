@@ -1,3 +1,4 @@
+import { AutomaticMemory } from "./automatic-memory"
 import { useEffect, useRef, useState } from "react"
 import { GatewayCommand } from "./gateway-command"
 import { Activity, ArrowUpRight, ChevronDown } from "lucide-react"
@@ -182,10 +183,11 @@ export function GatewayStatus({
             (data?.dshSetup === "single" || data?.dshSetup === "multiple") && (
               <details
                 key={data.dshSetup}
+                open
                 className="mb-4 rounded-xl border p-4 text-sm"
               >
                 <summary className="cursor-pointer font-medium">
-                  如何接入 DSH 配置
+                  第一步 · 接入 DSH 配置
                 </summary>
                 <p className="mt-3 leading-6">
                   先退出 DeepSeek
@@ -194,6 +196,12 @@ export function GatewayStatus({
                 <GatewayCommand mode={data.dshSetup} />
               </details>
             )}
+          {data && !data.ledgerInvalid && (
+            <AutomaticMemory
+              observation={observation}
+              close={() => changeOpen(false)}
+            />
+          )}
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs text-muted-foreground">
               {row
@@ -226,27 +234,6 @@ export function GatewayStatus({
           </div>
           {data && (
             <>
-              {!data.ledgerInvalid && (
-                <details className="mb-4 rounded-xl border p-4 text-sm">
-                  <summary className="cursor-pointer font-medium">
-                    宿主抽取设置与计数说明
-                  </summary>
-                  <div className="mt-3 space-y-2 leading-6 wrap-anywhere text-muted-foreground">
-                    <p>
-                      DSH 适配器默认关闭自动抽取。请在宿主中核对{" "}
-                      <code>extractEnabled</code>、<code>llmProvider</code> 和{" "}
-                      <code>llmModel</code>。启用后模型调用可能收费。
-                    </p>
-                    <p>
-                      启用后，空闲时约每分钟检查一次，失败后会延长间隔。刷新面板不会触发抽取。
-                    </p>
-                    <p>
-                      仅统计 DSH
-                      成功提交的抽取请求。一次提交可能写入零条记忆。待抽取条数对比本轮开始和当前的全网关快照，也会受其他宿主影响。
-                    </p>
-                  </div>
-                </details>
-              )}
               <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 {Object.entries({
                   待抽取: data.pending,
