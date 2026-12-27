@@ -109,6 +109,32 @@ class SourceQueryTest(unittest.TestCase):
 
 
 class RepositoryPortTest(unittest.TestCase):
+    def test_user_pages_require_complete_history_and_a_unique_current_speaker_turn(self):
+        from store import open_store
+
+        db = open_store(":memory:")
+        self.addCleanup(db.close)
+        db.sources.append_sources([
+            source("early", "plan", at="2026-10-31T18:00:00+08:00"),
+            source("reply", "answer", role="assistant", at="2026-10-31T10:01:00Z"),
+            source("later", "progress", at="2026-10-31T03:02:00-07:00"),
+            source("now", "resume", at="2026-10-31T10:03:00Z"),
+            source("other", "different", session="s2", at="2026-10-31T10:04:00Z"),
+        ])
+
+        def read(n):
+            pages = db.sources.session_user_pages("s1", since="2026-10-31T10:00:00Z", page_size=2, max_rows=n)
+            return [[r.id for r in batch] for batch in pages]
+
+        self.assertEqual(read(4), [["now", "later"], ["early"]])
+        self.assertEqual(read(3), [])
+        db.sources.append_sources([source("tie", "answer", role="assistant", at="2026-10-31T10:03:00Z")])
+        self.assertEqual(read(5), [])
+        db.sources.append_sources([source("a", "a", at="2026-10-31T11:03:00Z"),
+                                   source("b", "b", at="2026-10-31T11:03:00Z")])
+        self.assertEqual(read(7), [])
+
+
     def test_source_queries_order_instants_before_applying_limits(self):
         from store import open_store
 

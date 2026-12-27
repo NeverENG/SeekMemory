@@ -35,3 +35,25 @@ class LongitudinalTest(unittest.TestCase):
         self.assertEqual((result["passed"], result["total"]), (204, 204))
         for text in ("上个月", "搬家", "喜欢", "FriendMessage", "speaker", "SOURCE_ONLY", "evidence_"):
             self.assertNotIn(text, json.dumps(result, ensure_ascii=False))
+
+    def test_dense_history_keeps_boundaries_across_pages(self):
+        run = subprocess.run([sys.executable, "-m", "benchmarks.dense_history"],
+                             cwd=Path(__file__).resolve().parents[1], capture_output=True,
+                             check=True, timeout=90)
+        result = json.loads(run.stdout)
+        self.assertEqual(result["corpus_sha256"],
+                         "a9a5d487536702e430218b8934b24d320f0d3617a1057766cb244d6910557e39")
+        self.assertEqual((result["passed"], result["total"]), (159, 159))
+        self.assertEqual(len({row["id"] for row in result["rows"]}), 159)
+        self.assertFalse([r["id"] for r in result["rows"] if r["emitted"] != r["expected"]])
+
+    def test_explicit_personal_goals_preserve_stops_and_scope(self):
+        run = subprocess.run([sys.executable, "-m", "benchmarks.life_goals"],
+                             cwd=Path(__file__).resolve().parents[1], capture_output=True,
+                             check=True, timeout=90)
+        result = json.loads(run.stdout)
+        self.assertEqual(result["corpus_sha256"],
+                         "f901b1a1c2bd131fb8f93894f17d5105b24913cb9b7e39d0311c9480bb1215c6")
+        self.assertEqual((result["passed"], result["total"]), (128, 128))
+        self.assertEqual(len({row["id"] for row in result["rows"]}), 128)
+        self.assertFalse([r["id"] for r in result["rows"] if r["emitted"] != r["expected"]])
