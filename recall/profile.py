@@ -29,6 +29,28 @@ _QUERY = {
         r"|是?从哪(?:里|儿)?来|来自哪|出生在哪)"
     ),
 }
+_WORK_QUESTION = re.compile(
+    r"(?:你?(?:还记得|记得|知道))?我(?:目前|现在|当前|如今)?是?(?:做|干)(?:啥|什么)"
+    r"(?:的|工作)(?:来着|吗|呢|呀|啊)?[?？。！!]*"
+)
+_PROJECT = re.compile(
+    r"(?:我|用户|本人|主人)(?:现在|目前|当前)?(?:正?在做|(?:正?在)?负责)(?!过|完|了|的|什么|哪个)"
+    r"[\w+#.-]{2,24}项目[。！!]?"
+)
+
+
+def asks_current_work(text: str) -> bool:
+    """Allow project context only for a broad, unqualified self question."""
+    return bool(_WORK_QUESTION.fullmatch(text.strip()))
+
+
+def current_project(art: Any) -> bool:
+    """Require an affirmative fact about ongoing work, never a tag or a goal."""
+    body = str(art.payload.get("text", "")).strip()
+    return (art.header.family == "memory" and art.payload.get("level") == "fact"
+            and bool(_PROJECT.fullmatch(body)) and not _UNCERTAIN.search(body))
+
+
 _SELF_PREFERENCE = re.compile(
     r"我(?:最|平时|通常|一般|一直|比较|最常|特别)?(?:喜欢|爱吃|爱喝|偏好|讨厌|常吃|常喝|常用)"
     r"[^，。！？!?]{0,12}(?:什么|哪|啥|吗|么|[？?])"
@@ -162,6 +184,7 @@ def profile_subjects(speaker_id: str, owner_umo: str) -> frozenset[str]:
 def profile_filter(text: str, speaker_id: str, owner_umo: str) -> Callable[[Any], bool]:
     """Match the interpreted subject and requested fields before any retrieval route."""
     fields = requested_fields(text)
+    work = asks_current_work(text)
     preference = _SELF_PREFERENCE.search(str(text or ""))
     focus = _PREFERENCE_FOCUS.search(text, preference.start()) if preference else None
     if not fields and not is_profile_recall(text) and not preference:
@@ -178,6 +201,6 @@ def profile_filter(text: str, speaker_id: str, owner_umo: str) -> Callable[[Any]
             action, topic = focus.groups()
             if action not in body and not (topic and topic in body):
                 return False
-        return not fields or not fields.isdisjoint(fact_fields(body))
+        return not fields or (work and current_project(art)) or not fields.isdisjoint(fact_fields(body))
 
     return accepts

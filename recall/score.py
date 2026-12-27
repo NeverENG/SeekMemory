@@ -10,6 +10,8 @@ import random
 from collections import OrderedDict
 from datetime import date
 
+from .profile import asks_current_work, current_project
+
 try:  # Plugin namespace / 插件命名空间。
     from ..core.domain.memory.artifact import Artifact
     from ..core.domain.memory.retrieval import RetrievalCandidate
@@ -212,13 +214,14 @@ def select(
     scored: list[tuple[float, str, int, Artifact, float]] = []
     append = scored.append
     cache = _STATIC_CACHE
+    work = asks_current_work(text)
     for order, (art, act, lexical) in enumerate(pairs):
         entry = cache.get(id(art))
         if entry is None:
             entry = _static(art)
         _, grams, tags, weight, arousal, valence, funny, created, recent = entry
-        value = 0.0
-        evidence = 0.0
+        # A matching assertion provides evidence even without shared bigrams.
+        value = evidence = 0.65 if work and current_project(art) else 0.0
         if total and grams:
             inter = 0
             for gram in text_grams:
