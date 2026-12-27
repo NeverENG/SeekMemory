@@ -2,6 +2,8 @@
 
 ## 中文
 
+在 Dashboard 顶栏打开网关连接详情，选择「自动记忆 → 宿主抽取设置」。只填写 DSH 已配置的服务商和模型 ID。退出 DSH 并备份当前 profile 的 `cordis.patch.yml`，将生成的三项合并到 `dsh-seekmemory` 的 `config` 下，保留原有路径和主体。重启 DSH 后重新计数，发送一条测试偏好，到记忆库核对。启用后可能产生模型费用。自动卸载前恢复本次修改前的文件。
+
 解压前，将 `seekmemory-gateway.zip` 和可信构建方提供的 `seekmemory-gateway.zip.sha256` 放在同一目录。在该目录执行对应命令（本地打包后先执行 `cd dist`）。
 
 - macOS 运行 `shasum -a 256 -c seekmemory-gateway.zip.sha256`。
@@ -24,6 +26,8 @@
 升级前，用 `/bin/sh start-gateway.command --version` 核对解压目录版本（Windows 用 `python scripts/start_gateway.py --version`）。网关详情显示当前进程启动时的版本，旧网关可能显示未知。打开新目录的管理页可能复用旧进程。相同版本号的构建请用各自的 ZIP 校验和区分。停机后保留旧包，并备份整个数据目录。回退前核对数据兼容性，不要直接用旧程序打开升级后的记忆库。
 
 ## English
+
+In Dashboard gateway details, generate the automatic extraction snippet with the provider and model IDs configured in DSH. Quit DSH and back up the active profile’s `cordis.patch.yml`. Merge the three fields into the existing `dsh-seekmemory` config, preserving the path and subject. Restart DSH, reset counters, send a test preference and verify it in the memory library. Model fees may apply. Restore the previous file before automatic uninstall.
 
 Before extracting, put `seekmemory-gateway.zip` and a trusted builder’s `seekmemory-gateway.zip.sha256` in the same directory. Run the appropriate command there (use `cd dist` first after a local build).
 
