@@ -43,6 +43,20 @@ def _request(base: str, path: str, *, method: str = "GET", body: object = None,
 
 
 class LoopbackServerContractTest(unittest.TestCase):
+    def test_local_listeners_bind_without_hostname_resolution(self) -> None:
+        from scripts.console_http import console
+
+        with patch("socket.getfqdn", side_effect=TimeoutError("offline")) as lookup:
+            with server.LocalHTTPServer(("127.0.0.1", 0), object) as gateway, \
+                    console.ConsoleServer(0, Mock(), "a" * 32) as dashboard:
+                for listener in (gateway, dashboard):
+                    self.assertEqual(listener.server_name, "127.0.0.1")
+                    self.assertEqual(listener.server_port, listener.socket.getsockname()[1])
+                    self.assertGreater(listener.server_port, 0)
+            with self.assertRaises(ValueError):
+                server.LocalHTTPServer(("0.0.0.0", 0), object)
+            lookup.assert_not_called()
+
     def test_transport_and_composition_belong_to_adapter(self) -> None:
         self.assertEqual(server.make_handler.__module__, "adapters.loopback.server")
         self.assertEqual(MemoryService.__module__, "adapters.loopback.runtime")
@@ -149,7 +163,7 @@ class LoopbackServerContractTest(unittest.TestCase):
         worker = Mock()
         worker.max_queue = 1
         with patch.object(server, "ServiceWorker", return_value=worker), patch.object(
-            server, "ThreadingHTTPServer", side_effect=OSError("bind failed")
+            server, "LocalHTTPServer", side_effect=OSError("bind failed")
         ):
             with self.assertRaises(OSError):
                 server.serve(Path("/unused"))
@@ -161,7 +175,7 @@ class LoopbackServerContractTest(unittest.TestCase):
         listener = Mock()
         listener.server_address = ("127.0.0.1", 0)
         with patch.object(server, "ServiceWorker", return_value=worker), patch.object(
-            server, "ThreadingHTTPServer", return_value=listener,
+            server, "LocalHTTPServer", return_value=listener,
         ), patch.object(server, "_publish_runtime", side_effect=OSError("disk unavailable")):
             with self.assertRaises(OSError):
                 server.serve(Path("/unused"))

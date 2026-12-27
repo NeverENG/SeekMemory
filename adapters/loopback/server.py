@@ -16,10 +16,11 @@ import secrets
 import signal
 import tempfile
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Any, Callable, ContextManager
 
+from ..local_http import LocalHTTPServer
 from .bounded_io import DeadlineReader, IngressError
 from .contract import (CAPABILITIES, CONTRACT_MAX, CONTRACT_MIN, CONTRACT_VERSION,
                        route_table)
@@ -316,14 +317,14 @@ def serve(data_dir: Path, *, port: int = 0, token: str = "",
         "runtime_contract": 1,
         "runtime_gate_enabled": bool(settings.get("runtime_gate_enabled", False)),
     }
-    server: ThreadingHTTPServer | None = None
+    server: LocalHTTPServer | None = None
     published: dict[str, Any] | None = None
     try:
         credential = token or secrets.token_urlsafe(24)
         activity = PlatformActivity()
         handler = make_handler(worker, credential, health=health, metrics=metrics, activity=activity,
                                quiet=quiet)
-        server = ThreadingHTTPServer(("127.0.0.1", port), handler)
+        server = LocalHTTPServer(("127.0.0.1", port), handler)
         runtime = {"port": server.server_address[1], "token": credential,
                    "host_contract": HOST_CONTRACT}
         _publish_runtime(data_dir / "runtime.json", runtime)
