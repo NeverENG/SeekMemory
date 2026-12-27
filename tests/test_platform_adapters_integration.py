@@ -2,7 +2,7 @@
 
 import unittest
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 from adapters.astrbot.platforms import private_route, supported_platform, valid_route
 from benchmarks.platform_adapters import ACCOUNT, QQ, TG, WX, sdk_event
@@ -24,6 +24,69 @@ class PlatformAdaptersTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(command_name(text), text)
         for platform in ("wecom", "qq", "aiocqhttp", "onebot", "instance"):
             self.assertFalse(supported_platform(self.event(platform)))
+
+    async def test_recreated_event_does_not_rearm_reminder_or_advance_cursor(self):
+        hooks = self.plugin.hooks
+        first = self.event(TG, "30分钟后提醒我面试")
+        await hooks.buffer_message(first)
+        state = self.plugin.services.runtime.store
+        before = state.get(first.unified_msg_origin)
+        self.now += 60
+        duplicate = self.event(TG, first.message_str)
+        duplicate.should_call_llm = Mock()
+        with patch.object(hooks, "_schedule_proactive") as schedule:
+            await hooks.buffer_message(duplicate)
+            schedule.assert_not_called()
+        self.assertEqual(state.get(first.unified_msg_origin), before)
+        self.assertIsNone(duplicate.get_extra("_seekmemory_read_through_seq"))
+        self.assertEqual(duplicate.get_extra("_seekmemory_source_id"), first.get_extra("_seekmemory_source_id"))
+        duplicate.should_call_llm.assert_called_once_with(True)
+
+    async def test_failed_admission_does_not_block_retry(self):
+        hooks = self.plugin.hooks
+        with patch.object(self.plugin.services.runtime, "accept_user", side_effect=RuntimeError):
+            await hooks.buffer_message(self.event(TG, "你好"))
+        retry = self.event(TG, "你好")
+        await hooks.buffer_message(retry)
+        self.assertEqual(retry.get_extra("_seekmemory_read_through_seq"), 1)
+
+    async def test_recreated_event_cannot_acknowledge_newer_input(self):
+        hooks = self.plugin.hooks
+        await hooks.buffer_message(self.event(TG, "你好"))
+        newer = self.event(TG, "等等")
+        newer.message_obj.message_id = "102"
+        await hooks.buffer_message(newer)
+        state = self.plugin.services.runtime.store
+        before = state.get(newer.unified_msg_origin)
+        self.assertEqual(before.unread_count, 2)
+        duplicate = self.event(TG, "你好")
+        await hooks.buffer_message(duplicate)
+        await hooks.capture_reply(duplicate, SimpleNamespace(completion_text="late"))
+        await hooks.record_delivery(duplicate)
+        self.assertIsNone(duplicate.get_extra("_seekmemory_assistant_source_id"))
+        self.assertEqual(state.get(newer.unified_msg_origin), before)
+
+    async def test_recreated_input_is_stopped_before_attention(self):
+        first = self.event(QQ, "我还想聊聊")
+        await self.plugin.hooks.buffer_message(first)
+        replay = self.event(QQ, first.message_str)
+        with patch.object(self.plugin.services.runtime, "observe") as observe:
+            await self.plugin.attention.attention_gate(replay)
+            observe.assert_not_called()
+        replay.stop_event.assert_called_once()
+        self.assertIsNone(replay.get_extra("_seekmemory_read_through_seq"))
+
+    async def test_recreated_input_requires_exact_identity_and_resets_with_hooks(self):
+        hooks = self.plugin.hooks
+        first = self.event(TG, "你好")
+        await hooks.buffer_message(first)
+        changed = self.event(TG, "换个话题")
+        await hooks.buffer_message(changed)
+        self.assertEqual(changed.get_extra("_seekmemory_read_through_seq"), 2)
+        hooks.reset()
+        fresh = self.event(TG, "你好")
+        await hooks.buffer_message(fresh)
+        self.assertEqual(fresh.get_extra("_seekmemory_read_through_seq"), 3)
 
     async def test_alias_preserves_evidence_and_requires_original_text(self):
         event = self.event(TG, "/sm_list")

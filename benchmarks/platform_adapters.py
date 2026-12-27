@@ -57,6 +57,8 @@ CASES = (
     ("replay", QQ, STATUS, "好感度"),
     *((f"late_replay_{platform}", platform, STATUS, "好感度")
       for platform in (QQ, WEBHOOK, TG, WX, ACCOUNT)),
+    *((f"recreated_{platform}", platform, STATUS, "好感度")
+      for platform in (QQ, WEBHOOK, TG, WX, ACCOUNT)),
     ("send_failure", ACCOUNT, STATUS, "好感度"),
 )
 
@@ -114,6 +116,14 @@ async def evaluate(case, fixture) -> dict:
             bounded = (cursor == 1 and newer.get_extra("_seekmemory_read_through_seq") == 2
                        and event.get_extra("_seekmemory_read_through_seq") == cursor
                        and event.stop_event.call_count == 2 and not newer.send.await_count)
+        if key.startswith("recreated_"):
+            duplicate = sdk_event(fixture, key, platform, text, host.now + 1)
+            await host.plugin.attention.attention_gate(duplicate)
+            await host.plugin.hooks.buffer_message(duplicate)
+            state = host.plugin.services.runtime.store.get(event.unified_msg_origin)
+            bounded = (state.last_unread_seq == 1 and duplicate.stop_event.called
+                       and duplicate.get_extra("_seekmemory_read_through_seq") is None
+                       and not duplicate.send.await_count)
         if key == "replay":
             await host.plugin.hooks.buffer_message(event)
         replies = [call.args[0] for call in event.send.await_args_list]
@@ -133,7 +143,12 @@ def main() -> None:
     if not Path(inspect.getfile(fixture.AstrBotPlugin.start)).resolve().is_relative_to(repo):
         raise RuntimeError("mixed host revisions")
     rows = [asyncio.run(evaluate(case, fixture)) for case in CASES]
+    adapter = hashlib.sha256()
+    for path in sorted((repo / "adapters" / "astrbot").rglob("*.py")):
+        adapter.update(path.relative_to(repo).as_posix().encode())
+        adapter.update(path.read_bytes().replace(b"\r\n", b"\n"))
     print(json.dumps({"revision": revision(repo), "production_sha256": production_digest(repo),
+                      "adapter_sha256": adapter.hexdigest(),
                       "corpus_sha256": hashlib.sha256(json.dumps(CASES).encode()).hexdigest(),
                       "total": len(rows), "passed": sum(row["passed"] for row in rows),
                       "rows": rows}, indent=2))
