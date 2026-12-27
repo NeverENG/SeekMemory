@@ -93,3 +93,15 @@ class LongitudinalTest(unittest.TestCase):
         self.assertEqual(len({row["id"] for row in result["rows"]}), 128)
         self.assertEqual(sum(row["expected"] for row in result["rows"]), 48)
         self.assertFalse([r["id"] for r in result["rows"] if r["emitted"] != r["expected"]])
+
+    def test_goal_start_does_not_replay_past_feelings(self):
+        run = subprocess.run([sys.executable, "-m", "benchmarks.life_goals", "--mixed-starts"],
+                             cwd=Path(__file__).resolve().parents[1], capture_output=True,
+                             check=True, timeout=90)
+        result = json.loads(run.stdout)
+        self.assertEqual(result["corpus_sha256"],
+                         "0c401170e0e1a989ca7a8f7684f4cfd9e603a7907b0bd0c70befd95f88d5d02c")
+        self.assertEqual((result["passed"], result["total"]), (128, 128))
+        self.assertEqual(len({row["id"] for row in result["rows"]}), 128)
+        self.assertEqual(sum(row["expected"] for row in result["rows"]), 40)
+        self.assertFalse([r["id"] for r in result["rows"] if r["emitted"] != r["expected"]])

@@ -55,3 +55,7 @@ Run `python -m benchmarks.life_goals --breaks` with an optional `--repo` to chec
 运行 `python -m benchmarks.life_goals --milestones`，可用 `--repo` 对比版本。8 种目标共 128 个场景，48 个应承接，80 个应克制。覆盖跨月重启、60 条插话、将来计划、转述、重复开始和撤回。这里只评估提示，不评判模型回答。
 
 Run `python -m benchmarks.life_goals --milestones` with an optional `--repo` to compare revisions. The 128 cases cover eight goals with 48 expected cues and 80 abstentions, including restart across a month, 60 intervening turns, future plans, reported speech, competing starts and withdrawal. This suite evaluates prompts only.
+
+运行 `python -m benchmarks.life_goals --mixed-starts`，可用 `--repo` 对比版本。128 个场景中，40 个应能承接目标，88 个应当克制。续聊提示不得复述起步时的感受。该测试不生成模型回复。
+
+Run `python -m benchmarks.life_goals --mixed-starts` with an optional `--repo` to compare revisions. The 128 cases expect 40 goal cues and 88 abstentions. Cues must omit the initial feeling. This suite does not generate model replies.

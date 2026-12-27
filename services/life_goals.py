@@ -43,6 +43,13 @@ def goal_step(line: str, topic: str) -> GoalStep | None:
     # “正式开始”也可用于预告，须有本人已经开始的明确语气。
     if re.fullmatch(rf"我(?:今天|这周|最近)?(?:终于|总算|正式)开始{topic}(?:了|啦)[。！!]*", line):
         return GoalStep.STARTED
+    # Keep the start alone. A past feeling must not influence a later return.
+    # 只提取起步阶段，不把旧感受带到跨周、跨月续聊。
+    if re.fullmatch(
+        rf"我(?:今天|这周|最近)?(?:刚刚|刚|终于|总算|正式)?开始{topic}(?:了|啦)[，,]"
+        r"(?:心里)?(?:有点|有一点|有些|挺|很)(?:紧张|忐忑|开心|期待)(?:的)?[。！!]*", line
+    ):
+        return GoalStep.STARTED
     # Require an explicit temporary qualifier. Bare “放下” can mean giving up.
     # 单说“放下”也可能是放弃，只接纳明确的临时停顿。
     if re.fullmatch(
