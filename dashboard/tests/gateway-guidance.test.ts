@@ -337,3 +337,72 @@ void test("DSH 首次验证只接受同一轮新增捕获和召回，历史活�
     )
   }
 })
+
+void test("首次接入区分本轮仅捕获和仅召回，不能用历史请求补齐另一步", () => {
+  const data = {
+    ...snapshot,
+    dsh: { ...row, requests: 10, captures: 4, recalls: 4, host_errors: 0 },
+  }
+  const initial = observeActivity(null, data)
+  assert.ok(initial)
+  for (const capture of [true, false]) {
+    const next = {
+      ...data,
+      dsh: {
+        ...data.dsh,
+        requests: 11,
+        captures: capture ? 5 : 4,
+        recalls: capture ? 4 : 5,
+      },
+    }
+    const current = observeActivity(initial, next)
+    assert.ok(current)
+    const result = gatewaySetupProgress(next, current, true)
+    assert.equal(result.tested, false)
+    assert.equal(result.captured, capture)
+    assert.equal(result.recalled, !capture)
+    assert.match(result.advice, capture ? /injectRecall/ : /普通文字消息/)
+    assert.doesNotMatch(result.advice, /已命中|已保存|验证完成/)
+    if (capture) {
+      assert.doesNotMatch(
+        gatewayGuidance(next, false, current).detail,
+        /发一条消息/
+      )
+      assert.match(gatewayGuidance(next, false, initial).detail, /发一条消息/)
+    }
+    const reset = gatewaySetupProgress(data, initial, true)
+    assert.equal(reset.captured || reset.recalled, false)
+  }
+})
+
+void test("仅召回且未发现本机链接时引导核对消息捕获，不误判接入成功", () => {
+  const next = { ...snapshot, dsh: { ...row, host_errors: 0 } }
+  const current = observeActivity(
+    observeActivity(null, { ...snapshot, dsh: null }),
+    next
+  )
+  assert.ok(current)
+  const result = gatewaySetupProgress(next, current, true)
+  assert.equal(result.linked, false)
+  assert.equal(result.tested, false)
+  assert.match(result.advice, /未观察到捕获/)
+})
+
+void test("请求异常或宿主错误计数未知时，不把捕获或召回标为验证通过", () => {
+  const initial = observeActivity(null, snapshot)
+  assert.ok(initial)
+  for (const errors of [
+    { newHostErrors: null },
+    { newHostErrors: 1 },
+    { newHostErrors: 0, newErrors: 1 },
+  ]) {
+    const current = { ...initial, ...errors, newCaptures: 1, newRecalls: 1 }
+    const data = { ...snapshot, dsh: { ...row, captures: 1 } }
+    const result = gatewaySetupProgress(data, current, true)
+    assert.equal(result.captured, false)
+    assert.equal(result.recalled, false)
+    assert.equal(result.tested, false)
+    assert.match(result.advice, /错误/)
+    assert.doesNotMatch(result.advice, /injectRecall/)
+  }
+})
