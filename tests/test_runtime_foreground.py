@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import sys
 import unittest
 from pathlib import Path
@@ -133,6 +134,32 @@ class ForegroundSchedulingTest(unittest.TestCase):
 
 
 class ForegroundAsyncAdmissionTest(unittest.IsolatedAsyncioTestCase):
+    async def test_old_waiter_cannot_claim_a_new_resume_of_the_same_task(self) -> None:
+        fg = AgentRuntime(InMemoryStateStore()).foreground
+        fg.submit("chat", "first", TaskPriority.INTERACTIVE)
+        first = fg.claim_next()
+        work = fg.submit("worker", "other", TaskPriority.BACKGROUND)
+        old = asyncio.create_task(fg.claim_when_ready(work.task_id))
+        await asyncio.sleep(0)
+        self.assertFalse(old.done())
+
+        # Another owner admits and requeues the same task before the waiter wakes.
+        self.assertTrue(fg.finish(first.task_id))
+        claimed = fg.claim_next()
+        self.assertEqual(claimed.task_id, work.task_id)
+        incoming = fg.submit("chat", "second", TaskPriority.INTERACTIVE)
+        self.assertTrue(fg.yield_at_checkpoint(work.task_id, generation=claimed.generation))
+        self.assertTrue(fg.resume(work.task_id, generation=claimed.generation))
+        self.assertEqual(fg.claim_next().task_id, incoming.task_id)
+        self.assertTrue(fg.finish(incoming.task_id))
+
+        self.assertIsNone(await asyncio.wait_for(old, 1))
+        self.assertIsNone(fg.current())
+        resumed = await asyncio.wait_for(fg.claim_when_ready(work.task_id), 1)
+        self.assertEqual(resumed.generation, claimed.generation + 1)
+        self.assertTrue(fg.finish(work.task_id, generation=resumed.generation))
+        self.assertIsNone(fg.claim_next())
+
     async def test_waiter_claims_only_the_task_selected_by_policy(self) -> None:
         class AlternatingPolicy:
             def __init__(self):
