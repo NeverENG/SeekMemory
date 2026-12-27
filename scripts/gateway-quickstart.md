@@ -86,7 +86,7 @@ python scripts/offline_upgrade.py --rollback --installed /path/to/SeekMemory-Gat
 
 `--data-dir` 填写存放 `memory.db` 的目录。例如数据库位于 `data/memory.db` 时，使用 `--data-dir data`。提示 `memory.db` 或 `.gateway.lock` 类型错误时，请先核对原数据目录，勿删除或覆盖已有内容。使用相同目录执行 `--doctor` 可只读复查。
 
-默认浏览器无法打开或一直等待时，保留网关终端。在同一目录另开终端，运行 `/bin/sh start-gateway.command --status` 查看状态，或改用 `--watch` 持续查看（诊断需要 Node.js 22.16+）。恢复本机浏览器后，用 `--panel` 重新打开。Windows 请使用 `python scripts/start_gateway.py` 加相同参数。自定义目录请始终附上原来的 `--data-dir`。
+默认浏览器无法打开或一直等待时，保留网关终端。在同一目录另开终端，运行 `/bin/sh start-gateway.command --status` 查看状态，或改用 `--watch` 持续查看。找不到 Node.js 时，这两个命令会改用 Python 只读检查网关。DSH 适配器诊断仍需 Node.js 22.16+。恢复本机浏览器后，用 `--panel` 重新打开。Windows 请使用 `python scripts/start_gateway.py` 加相同参数。自定义目录请始终附上原来的 `--data-dir`。
 
 升级前，用 `/bin/sh start-gateway.command --version` 核对解压目录版本（Windows 用 `python scripts/start_gateway.py --version`）。网关详情显示当前进程启动时的版本，旧网关可能显示未知。打开新目录的管理页可能复用旧进程。相同版本号的构建请用各自的 ZIP 校验和区分。停机后保留旧包，并备份整个数据目录。回退前核对数据兼容性，不要直接用旧程序打开升级后的记忆库。
 
@@ -176,6 +176,6 @@ From the extracted directory or checkout, run `/bin/sh start-gateway.command --d
 
 Pass the directory containing `memory.db` to `--data-dir`. For example, use `--data-dir data` for `data/memory.db`. If the launcher reports an unexpected file type for `memory.db` or `.gateway.lock`, check the original directory without deleting or replacing anything. Run `--doctor` with the same directory for a read-only check.
 
-If the default browser fails to open or keeps waiting, leave the gateway terminal open. In another terminal in the same folder, run `/bin/sh start-gateway.command --status` or use `--watch` for live checks (Node.js 22.16+ required). Once the local browser is available, reopen with `--panel`. On Windows, use `python scripts/start_gateway.py` with the same flags. Always include the original `--data-dir` for a custom directory.
+If the default browser fails to open or keeps waiting, leave the gateway terminal open. In another terminal in the same folder, run `/bin/sh start-gateway.command --status` or use `--watch` for live checks. When Node.js is missing, both commands use Python for read-only Gateway checks. DSH adapter diagnostics still require Node.js 22.16 or later. Once the local browser is available, reopen with `--panel`. On Windows, use `python scripts/start_gateway.py` with the same flags. Always include the original `--data-dir` for a custom directory.
 
 Before upgrading, run `/bin/sh start-gateway.command --version` (Windows: `python scripts/start_gateway.py --version`) to check the extracted folder. Gateway details show the version loaded at process startup, which may be unknown for older gateways. Opening the Dashboard from a new folder may reuse the old process. Compare ZIP checksums to distinguish builds sharing a version. After shutdown, keep the old package and back up the entire data directory. Check data compatibility before rollback. Avoid opening upgraded data directly with an older program.

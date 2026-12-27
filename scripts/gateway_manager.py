@@ -233,10 +233,12 @@ def status(folder: Path, watch: bool) -> int:
         try:
             result = subprocess.run(["node", str(DSH / "scripts/doctor.mjs"), "--data-dir", str(folder)])
         except FileNotFoundError:
-            print("诊断需要 Node.js 22.16+。")
-            return 1
+            from scripts.gateway_doctor import gateway_status
+            code = gateway_status(folder)
+        else:
+            code = result.returncode
         if not watch:
-            return result.returncode
+            return code
         print("\n每 3 秒刷新    Ctrl+C 退出", flush=True)
         time.sleep(3)
 
