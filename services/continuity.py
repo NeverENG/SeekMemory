@@ -32,12 +32,12 @@ _QUESTIONS = {
 }
 _TOPICS = "|".join(_QUESTIONS)
 _PLAN = re.compile(
-    r"我(?P<day>今天|明天|后天|下周)(?:上午|下午|晚上|早上)?(?:有一场|有个|有|要去|要|去|准备参加|参加|得去)?"
+    r"我(?P<day>今天|明天|后天|下周)(?:上午|下午|晚上|早上)?(?:有一场|有个|有|要去|要参加|要|去|准备参加|参加|得去)?"
     rf"(?P<topic>{_TOPICS})(?:了|啦)?"
-    r"(?:[，,](?:我)?(?:有点|有些|挺|很)(?P<feeling>紧张|担心|忐忑|期待)(?:的)?)?[。！!]*"
+    r"(?:[，,](?:我)?(?:心里)?(?:有一点|有点|有些|挺|很|特别)(?P<feeling>紧张|担心|忐忑|期待)(?:的)?)?[。！!]*"
 )
 _FEELING = re.compile(
-    r"我(?:今天|现在)?(?:(?:有点|有些|挺|很)(?:(?P<listen>累|难过|紧张|失落)|开心|高兴|兴奋)(?:的)?"
+    r"我(?:今天|现在)?(?:(?:有一点|有点|有些|挺|很|特别)(?:(?P<listen>累|难过|紧张|失落)|开心|高兴|兴奋)(?:的)?"
     r"|松了(?:一)?口气)[。！!]*"
 )
 _STOP = re.compile(
@@ -86,12 +86,10 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
         if row.role != "user" or row.speaker_id != speaker:
             return ""
         line = row.text.strip()
-        if _STOP.search(line):
-            return ""
         feeling = _FEELING.fullmatch(line)
         plan = _PLAN.fullmatch(line)
         if not plan and not feeling:
-            if re.search(_TOPICS, line) or _RETURN.fullmatch(line):
+            if _STOP.search(line) or re.search(_TOPICS, line) or _RETURN.fullmatch(line):
                 return ""
             latest = False
             continue
@@ -107,7 +105,7 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
             if not latest or "聊" in text or age > timedelta(hours=36):
                 return ""
             offer = "想说什么我都愿意听。" if feeling["listen"] else "有想分享的事，随时跟我说。"
-            return ("【跨天续聊】简短回应问候，给对方留出空间，不追问、不猜测心情。"
+            return ("【跨天续聊】问候后用一句陈述句表示愿意倾听，不追问、不猜测心情。"
                     f"例如“{greeting}！{offer}”")
         if last_week and when >= monday:
             return ""
@@ -122,7 +120,7 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
                 return ""
             offer = (f"想分享{topic}的事，随时找我聊。" if plan["feeling"] == "期待"
                      else f"想聊{topic}的话，我在听。")
-            return (f"【跨天续聊】简短回应问候，给对方选择是否聊{topic}的余地。"
+            return (f"【跨天续聊】问候后只用一句陈述句提到“{topic}”，让对方决定是否聊。"
                     f"不追问、不猜心情或结果。例如“{greeting}！{offer}”")
         if "聊" in text:
             return f"【跨天续聊】本轮只问一个问题。请在问句中明确说出“{topic}”并询问近况，不猜测结果。"

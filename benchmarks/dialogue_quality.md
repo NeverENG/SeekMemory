@@ -83,3 +83,21 @@ python -m benchmarks.companion_quality > companion-after.json
 The separate 32 cases cover eight returns after short feelings, seven plans with feelings, five social closings and twelve restraint or task cases. They add 64 local requests per version. The original 68 cases and scoring remain unchanged. Synthetic preverified relationship events exercise the real projection and expression paths, without testing event extraction or verifier accuracy.
 
 Program checks cover the final cue, tone, instruction to avoid probing, topic and exclusions. The independent model score checks listening, sharing, plan invitations or social closings without question cues in 20 cases. Other cases exclude an earlier topic or require an exact arithmetic answer. Common presumptions, forced intimacy and signs of prompt or evidence leakage fail the case. Lexical checks can miss good paraphrases or accept awkward replies. They do not measure human preference, live delivery or verifier accuracy.
+
+## 陪伴泛化评测 / Companion transfer
+
+```sh
+python -m benchmarks.companion_transfer --dry-run
+python -m benchmarks.companion_transfer --repo "$BASE" > expansion-before.json
+python -m benchmarks.companion_transfer > expansion-after.json
+python -m benchmarks.companion_transfer --holdout --repo "$BASE" > general-before.json
+python -m benchmarks.companion_transfer --holdout > general-after.json
+```
+
+新主集 72 例，独立留出集 36 例。两组在调整提示前冻结，按首轮、末轮、中间输入和间隔去重，与原 100 例无重复。留出集只用于离线检查与最终对照，不根据生成结果调参。合计增加 24 例计划回访、16 例简短感受、22 例社交收尾、18 例数字任务和 28 例应克制的对话。每版新增 216 次本地请求，七组共 208 例、416 次请求。
+
+两组沿用上文模拟 SDK、真实插件、隔离数据库、两轮模型调用及原陪伴集评分。数字题逐题提供不同的精确数字答案，模型提示不包含答案，程序分仅检查未误加续聊或关系提示等隔离条件。分别比较程序分和模型分，接口报错仍算失败。报告不保存原文、答案、提示或令牌。合成用例和字面评分不能代替真实用户评估。
+
+The frozen 72-case expansion and independent 36-case holdout have no duplicate combinations of initial message, return, intervening turn and interval across all 208 cases. Reserve holdout generations for final comparison. The new sets add 24 plan invitations, 16 feelings, 22 social closings, 18 numeric tasks and 28 abstentions. Each version adds 216 local requests for a total of 416.
+
+The runner uses the same simulated SDK, production plugin, isolated databases, two model turns and companion scoring. Each numeric task has its own exact gold answer, withheld from the model. The program score checks isolation from style and continuity cues for these tasks. Compare program and model scores separately. Provider errors fail the case. Reports omit conversation text, prompts, answers and credentials. Lexical checks on synthetic cases cannot establish human preference.

@@ -38,7 +38,8 @@ _GREETING = r"(?:你好|嗨|哈[喽啰]|早(?:安|上好)?|中午好|下午好|�
 _CHECK_IN = r"(?:(?:你)?(?:最近|今天)(?:过得)?(?:怎么样|好吗|还好吗|如何)|你好吗)"
 _SOCIAL = re.compile(
     rf"(?:{_GREETING}[啊呀哇]?(?:[，,！! ]+{_CHECK_IN})?|{_CHECK_IN}|"
-    r"我(?:又)?(?:回来|来找你|到家|下班)[了啦]|"
+    r"我(?:又)?(?:回来|来找你)[了啦]|"
+    r"(?:(?:我)?(?:刚|终于)(?:到家|下班)[了啦]?|(?:我又?)?(?:到家|下班)[了啦])|"
     r"(?:我们|咱们|陪我|和我|跟我)?(?:随便|随意)?(?:聊聊|聊会儿?天?|聊两句|闲聊一会儿?)|"
     r"谢谢(?:你(?:一直)?(?:陪着我|陪我聊天|听我说)?)?|辛苦(?:你)?了|"
     r"(?:(?:我)?先睡了[，, ]+)?晚安|再见|拜拜|明天见|回头聊)"
@@ -50,6 +51,22 @@ _STYLE = {
     Expression.RESERVED: "保持克制、礼貌，仍正常提供帮助",
 }
 _FIXED = re.compile(r"固定语气|不(?:得|要|可)?(?:改变|调整|切换)语气|始终保持正式|严禁改变口吻")
+_NUMERIC = re.compile(r"[，,？?。！!；;] *(?:请)?(?:只|仅)(?:回答|输出|回复|给出)(?:阿拉伯)?数字[。！!]*$")
+
+
+def task_format_hint(text: str) -> str:
+    """Keep an explicit answer format ahead of small talk. Never insert input or a result."""
+    turn = text.strip()
+    if len(turn) > 160 or re.search(r"[“”「」『』‘’《》＂\"'`\r\n]", turn):
+        return ""
+    match = _NUMERIC.search(turn)
+    if not match:
+        return ""
+    task = turn[:match.start() + 1]
+    if (not re.search(r"几|多少|[?？]|计算|算出|算一下|求出|数一数|等于|给出|换算", task)
+            or re.search(r"翻译|转述|举例|引用|改写|(?:他|她|我|你)(?:说|问)[，,：:]", task)):
+        return ""
+    return "【本轮格式】这次用户要求精确的数字答案。权限允许时，只输出数字结果，跳过问候与解释。"
 
 
 @dataclass(frozen=True)
@@ -86,10 +103,12 @@ class RelationshipExpressionService:
         scene = ""
         if re.search(r"晚安|明天见|再见|拜拜|回头聊", turn):
             scene = "简短道别，不追问或另起话题。"
+            if "晚安" not in turn:
+                scene += "例如“好，回见！”"
         elif turn.startswith(("谢谢", "辛苦")):
-            scene = "接住谢意，不追问或要求回报。"
+            scene = "简短回应对方的谢意，不追问。例如“不客气，能帮上忙就好。”"
         elif re.search(r"到家|下班", turn):
-            scene = "关照一句，让对方歇歇，不追问行程。"
+            scene = "用一句陈述句收尾，不追问。例如“辛苦啦，先歇歇吧。”"
         elif re.fullmatch(rf"{_GREETING}[啊呀哇]?[。！!？?～~]*", turn) or turn.startswith(("我回来", "我又回来")):
             scene = "自然接一句招呼，省去自我介绍和客服套话。"
         return f"【本轮语气】仅在符合既有人格和边界时，{style}。{scene}不改变事实、权限或隐私限制。"
