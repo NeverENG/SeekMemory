@@ -204,17 +204,26 @@ class RuntimeWorker:
                         if not selected:
                             return None
                         decision = selected[0].decision
+                    topic_current = None
                     if (topic is not None and self.topic_source is not None
                             and topic.kind in ("requested_followup", "unfinished_topic")):
                         # A different topic can be due at the same time. Let a fresh tick select it.
                         if self._topic_for(session_id, moment) != topic:
                             return None
+
+                        def check_topic() -> bool:
+                            # The model and a foreground yield can outlive permission or evidence.
+                            at = max(moment, self._moment(None)) if self.clock is not None else moment
+                            return self._topic_for(session_id, at) == topic
+
+                        topic_current = check_topic
                     return await self.runtime.dispatch_proactive(
                         self.run_context(session_id, moment),
                         decision,
                         topic=topic,
                         now=moment,
                         before_send=before_send, send_enabled=self._may_send_proactive,
+                        topic_current=topic_current,
                     )
         finally:
             self._dispatching.discard(session_id)
