@@ -149,7 +149,7 @@ const llmCfg = { ...baseCfg, llmProvider: 'p', llmModel: 'm', subjectKey: 's' };
     })();
   const r = await runOnce({ ctx: fakeCtx(throwingStream), config: llmCfg, kernel, logger: log });
   expect('流抛错 → skipped', r.outcome, 'skipped');
-  expect('抛错原因可见', String(r.detail).includes('llm_throw'), true);
+  expect('仅保留模型错误类型', r.detail, 'llm_throw');
   expect('抛错 → 不提交', commits.length, 1);
 }
 

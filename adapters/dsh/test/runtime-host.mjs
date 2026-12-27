@@ -283,3 +283,30 @@ test('only successful final assistant capture signals extraction', async () => {
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(wakes, 1);
 });
+
+test('automatic extraction logs counts and failure codes without raw host errors or IDs', async t => {
+  const { startExtractLoop } = await import('../src/extract-bridge.js');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const ctx = host();
+  let fail = false;
+  ctx.get = () => ({ async *stream() {
+    if (fail) throw Error('PRIVATE_SENTINEL');
+    yield { type: 'text-delta', text: '[]' };
+  } });
+  const kernel = {
+    async plan() { return { ok: true, data: { task_id: 'task', chat_request: { prompt: 'test' } } }; },
+    async commit() { return { ok: true, data: { written: 1, skipped: 0, ids: ['PRIVATE_SENTINEL'] } }; },
+  };
+  const config = { extractEnabled: true, llmModel: 'test', llmProvider: 'test' };
+  const loop = startExtractLoop({ ctx, config, kernel, logger: ctx.logger });
+  t.after(() => loop.stop());
+  t.mock.timers.tick(5000);
+  await new Promise(resolve => setImmediate(resolve));
+  fail = true;
+  t.mock.timers.tick(500);
+  await new Promise(resolve => setImmediate(resolve));
+  const logs = ctx.logs.join(' ');
+  assert.ok(!logs.includes('PRIVATE_SENTINEL'));
+  assert.match(logs, /written=1 skipped=0/);
+  assert.match(logs, /llm_throw/);
+});

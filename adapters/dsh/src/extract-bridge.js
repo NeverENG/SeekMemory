@@ -15,7 +15,6 @@
  */
 
 import { buildUserMessage } from './message.js';
-import { errBrief } from './logger.js';
 
 const IDLE_MS = 60_000;
 const REPLY_DELAY_MS = 2_000;
@@ -36,8 +35,8 @@ async function chatViaHost(ctx, { provider, model, system, user, maxTokens, temp
       logger,
       envelope: false,
     });
-  } catch (err) {
-    return { ok: false, reason: 'no_message_factory', detail: errBrief(err) };
+  } catch {
+    return { ok: false, reason: 'no_message_factory' };
   }
 
   let blockText = '';
@@ -62,11 +61,11 @@ async function chatViaHost(ctx, { provider, model, system, user, maxTokens, temp
       else if (chunk?.type === 'text-delta') deltaText += chunk.text ?? '';
       else if (chunk?.type === 'usage') usage = chunk.usage ?? null;
       else if (chunk?.type === 'finish' && (chunk.reason?.kind === 'error' || chunk.reason?.kind === 'aborted')) {
-        return { ok: false, reason: 'llm_finish_' + chunk.reason.kind, detail: chunk.reason?.failure?.message ?? '' };
+        return { ok: false, reason: 'llm_finish_' + chunk.reason.kind };
       }
     }
-  } catch (err) {
-    return { ok: false, reason: 'llm_throw', detail: errBrief(err) };
+  } catch {
+    return { ok: false, reason: 'llm_throw' };
   }
 
   const text = blockText || deltaText;
@@ -110,7 +109,7 @@ export async function runOnce({ ctx, config, kernel, logger }) {
     temperature: req.temperature,
     logger,
   });
-  if (!reply.ok) return { outcome: 'skipped', detail: reply.reason + (reply.detail ? `: ${reply.detail}` : '') };
+  if (!reply.ok) return { outcome: 'skipped', detail: reply.reason };
 
   const committed = await kernel.commit({
     taskId,
@@ -133,6 +132,7 @@ export function startExtractLoop({ ctx, config, kernel, logger }) {
   let backoff = IDLE_MS;
   const failures = Object.create(null);
 
+  const count = value => Number.isSafeInteger(value) && value >= 0 ? value : '?';
   const logFailure = (r) => {
     const key = r.detail ?? r.outcome;
     const n = (failures[key] = (failures[key] ?? 0) + 1);
@@ -157,7 +157,9 @@ export function startExtractLoop({ ctx, config, kernel, logger }) {
       beat = r.outcome;
       if (r.outcome === 'done') {
         backoff = IDLE_MS;
-        logger?.info?.(`${config.logPrefix} 抽取完成 ${r.detail ?? ''}`);
+        // Only numeric counts belong in logs. The commit response also contains memory IDs.
+        const { written, skipped } = JSON.parse(r.detail);
+        logger?.info?.(`${config.logPrefix} 抽取完成 written=${count(written)} skipped=${count(skipped)}`);
         return schedule(500); // 还有活儿就接着取
       }
       if (r.outcome === 'idle') {
@@ -169,10 +171,10 @@ export function startExtractLoop({ ctx, config, kernel, logger }) {
       logFailure(r);
       backoff = Math.min(backoff * 2, MAX_BACKOFF_MS);
       return schedule(backoff);
-    } catch (err) {
+    } catch {
       // 循环里任何异常都不能冒出去（未处理 rejection 会杀宿主）
       beat = 'throw';
-      logger?.warn?.(`${config.logPrefix} 抽取循环异常（已吞掉）: ${errBrief(err)}`);
+      logger?.warn?.(`${config.logPrefix} 抽取循环异常（已安排退避重试）`);
       backoff = Math.min(backoff * 2, MAX_BACKOFF_MS);
       return schedule(backoff);
     }
