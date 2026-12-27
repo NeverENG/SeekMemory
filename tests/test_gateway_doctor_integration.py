@@ -169,6 +169,56 @@ class DoctorTest(unittest.TestCase):
         for marker in (info["token"], "private-directory", "Traceback"):
             self.assertNotIn(marker, result.stdout + result.stderr)
 
+    @unittest.skipUnless(os.name == "posix", "uses a local executable fixture")
+    def test_status_and_setup_share_node_compatibility_with_doctor(self):
+        info = self.start()
+        profile = self.home / "profiles/web"
+        profile.mkdir(parents=True)
+        (profile / "package.json").write_bytes(b"{}")
+        node = self.home / "node"
+        for version, mode in (("v22.15.9", 0o700), ("private-message", 0o700),
+                              ("v22.16.0", 0o600), ("v22.16.0", 0o700), ("v24.0.0", 0o700)):
+            with self.subTest(version=version, mode=mode):
+                node.write_text(f'#!/bin/sh\nif [ "$1" = --version ]; then echo "{version}"; exit 0; fi\n'
+                                'echo "DSH probe"\nexit 7\n')
+                node.chmod(mode)
+                supported = mode == 0o700 and version in ("v22.16.0", "v24.0.0")
+                report = json.loads(self.doctor(0, "--json"))
+                self.assertEqual(report["checks"]["node_for_dsh"], supported)
+                result = subprocess.run([*self.command, "--status"], cwd=self.home, env=self.env,
+                                        text=True, encoding="utf8", capture_output=True, timeout=10)
+                output = result.stdout + result.stderr
+                for marker in (info["token"], "private-directory", "private-message", "Traceback"):
+                    self.assertNotIn(marker, output)
+                if supported:
+                    self.assertEqual(result.returncode, 7)
+                    self.assertIn("DSH probe", output)
+                    self.assertNotIn("Python", output)
+                else:
+                    self.assertEqual(result.returncode, 0)
+                    self.assertIn("鉴权  已通过", output)
+                    self.assertIn("22.16", output)
+                    self.assertNotIn("DSH probe", output)
+
+    @unittest.skipUnless(os.name == "posix", "uses a local executable fixture")
+    def test_incompatible_node_stops_explicit_connection_before_profile_changes(self):
+        profile = self.home / "profiles/web"
+        profile.mkdir(parents=True)
+        manifest = profile / "package.json"
+        manifest.write_bytes(b"{}")
+        node = self.home / "node"
+        node.write_text('#!/bin/sh\nif [ "$1" = --version ]; then echo v20.0.0; exit 0; fi\n'
+                        'echo "DSH probe"\nexit 7\n')
+        node.chmod(0o700)
+        result = subprocess.run([*self.command, "--connect-dsh", "web"], cwd=self.home, env=self.env,
+                                text=True, encoding="utf8", capture_output=True, timeout=10)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("22.16", result.stderr)
+        self.assertNotIn("DSH probe", result.stdout)
+        self.assertEqual(list(profile.iterdir()), [manifest])
+        self.assertEqual(manifest.read_bytes(), b"{}")
+        self.assertFalse(self.runtime.exists())
+
     def test_status_without_node_reports_missing_gateway_without_starting(self):
         result = subprocess.run([*self.command, "--status"], cwd=self.home, env=self.env,
                                 text=True, encoding="utf8", capture_output=True, timeout=10)

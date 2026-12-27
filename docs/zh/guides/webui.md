@@ -125,7 +125,7 @@ DSH 适配器默认关闭自动抽取。一键接入不会启用模型。请在�
 
 `--data-dir` 填写存放 `memory.db` 的目录。例如数据库位于 `data/memory.db` 时，使用 `--data-dir data`。提示 `memory.db` 或 `.gateway.lock` 类型错误时，请先核对原数据目录，勿删除或覆盖已有内容。使用相同目录执行 `--doctor` 可只读复查。
 
-默认浏览器无法打开或一直等待时，保留网关终端。在同一目录另开终端，运行 `/bin/sh start-gateway.command --status` 查看状态，或改用 `--watch` 持续查看。找不到 Node.js 时，这两个命令会改用 Python 只读检查网关。DSH 适配器诊断仍需 Node.js 22.16+。恢复本机浏览器后，用 `--panel` 重新打开。Windows 请使用 `python scripts/start_gateway.py` 加相同参数。自定义目录请始终附上原来的 `--data-dir`。
+默认浏览器无法打开或一直等待时，保留网关终端。在同一目录另开终端，运行 `/bin/sh start-gateway.command --status` 查看状态，或改用 `--watch` 持续查看。若 Node.js 缺失、低于 22.16 或版本检查失败，这两个命令会改用 Python 只读检查网关，跳过 DSH 适配器诊断。要接入 DSH，请先用 `node --version` 确认版本与执行权限。恢复本机浏览器后，用 `--panel` 重新打开。Windows 请使用 `python scripts/start_gateway.py` 加相同参数。自定义目录请始终附上原来的 `--data-dir`。
 
 如果网关验证成功后暂时读不到状态，保留当前页面，稍后点击「重试读取状态」。重试只读取状态，不会再次使用启动链接或重复提交操作。
 

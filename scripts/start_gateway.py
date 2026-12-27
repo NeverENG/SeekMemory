@@ -119,7 +119,7 @@ def main() -> int:
         except SystemExit:
             if not automatic:
                 raise
-            print("DSH 自动接入未完成，请核对上方提示。继续打开 Dashboard。", file=sys.stderr)
+            print("DSH 自动接入未完成。请检查 Node.js 22.16+ 和配置，运行 --doctor 复查。继续打开 Dashboard。", file=sys.stderr)
 
     try:
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)

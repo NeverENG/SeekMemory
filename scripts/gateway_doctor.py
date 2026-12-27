@@ -9,7 +9,6 @@ import json
 from pathlib import Path
 import re
 import stat
-import subprocess
 import sys
 
 from adapters.loopback.runtime import HOST_CONTRACT
@@ -55,12 +54,7 @@ def _installation(result: _Report) -> None:
         result.messages.append(f"Dashboard  源码资源待构建，安装 pnpm 后执行 {_COMMAND} --panel。")
     else:
         result.messages.append("Dashboard  资源不完整，请校验安装包后重新完整解压，保留数据目录。")
-    try:
-        version = subprocess.run(["node", "--version"], capture_output=True, timeout=2, check=True)
-        match = re.fullmatch(rb"v(\d{1,3})\.(\d{1,3})\.\d{1,4}", version.stdout.strip())
-        node = bool(match and tuple(map(int, match.groups())) >= (22, 16))
-    except (OSError, subprocess.SubprocessError):
-        node = False
+    node = manager.node_for_dsh()
     result.checks["node_for_dsh"] = node
     result.messages.append("DSH  " + ("Node.js 版本符合要求。" if node else "接入 DSH 需另备 Node.js 22.16+，本次检查可继续。"))
     result.messages.append("DSH  " + {
@@ -257,7 +251,7 @@ def _probe(folder: Path, result: _Report) -> bool:
 def gateway_status(folder: Path) -> int:
     """Poll the running service without rescanning package assets or requiring Node.js."""
     result = _Report(strict=False)
-    print("未找到 Node.js，使用 Python 只读检查网关。DSH 适配器诊断需要 Node.js 22.16+。")
+    print("未检测到可用的 Node.js 22.16+，使用 Python 只读检查网关。未执行 DSH 适配器诊断。")
     print("平台统计仅反映本次启动以来的请求，不能证明账号在线。")
     ok = _probe(folder, result)
     print("\n".join(result.messages))

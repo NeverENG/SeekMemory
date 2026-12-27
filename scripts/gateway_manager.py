@@ -190,12 +190,24 @@ def service(folder: Path, enable: bool) -> None:
     print("已启用用户自启，请用 --status 检查连接。" if enable else "已关闭用户自启。")
 
 
+def node_for_dsh() -> bool:
+    """Check the optional runtime before launching DSH tools / 启动 DSH 工具前检查可选运行环境。"""
+    try:
+        version = subprocess.run(["node", "--version"], capture_output=True, timeout=2, check=True)
+        match = re.fullmatch(rb"v(\d{1,3})\.(\d{1,3})\.\d{1,4}", version.stdout.strip())
+        return bool(match and tuple(map(int, match.groups())) >= (22, 16))
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def adapter(folder: Path, name: str, action: str = "connect") -> None:
+    if not node_for_dsh():
+        raise SystemExit("操作 DSH 配置需要可用的 Node.js 22.16+。请检查 node --version，确认版本和执行权限后重试。")
     try:
         subprocess.run(["node", str(DSH / "tools/connect-local.mjs"), name,
                         str(folder / "runtime.json"), action], check=True)
-    except FileNotFoundError:
-        raise SystemExit("连接 DSH 需要 Node.js 22.16+。") from None
+    except OSError:
+        raise SystemExit("无法启动 Node.js，请检查 node --version 和执行权限。") from None
     except subprocess.CalledProcessError:
         raise SystemExit(1) from None
 
@@ -230,12 +242,17 @@ def status(folder: Path, watch: bool) -> int:
             print(f"DSH  {name}    " + ("● 已接入源码" if link.is_symlink() and link.resolve() == DSH
                                        else "△ 其他安装" if link.exists() else "○ 未接入"))
         print("─" * 42, flush=True)
-        try:
-            result = subprocess.run(["node", str(DSH / "scripts/doctor.mjs"), "--data-dir", str(folder)])
-        except FileNotFoundError:
+        result = None
+        if node_for_dsh():
+            try:
+                result = subprocess.run(["node", str(DSH / "scripts/doctor.mjs"), "--data-dir", str(folder)])
+            except OSError:
+                pass
+        if result is None:
             from scripts.gateway_doctor import gateway_status
             code = gateway_status(folder)
         else:
+            # A real DSH diagnostic failure must remain visible / 保留实际适配器诊断的失败状态。
             code = result.returncode
         if not watch:
             return code
