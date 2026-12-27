@@ -14,42 +14,10 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 if __package__:
     from .dashboard_assets import verify_assets
+    from .release_layout import ASSET_EXTENSIONS, RUNTIME_FILES, RUNTIME_PACKAGES
 else:
     from dashboard_assets import verify_assets
-
-RUNTIME_FILES = {
-    "main.py",
-    "metadata.yaml",
-    "_conf_schema.json",
-    "store/schema.sql",
-    "LICENSE-MIT",
-    "LICENSE-APACHE",
-}
-RUNTIME_PACKAGES = {
-    "app",
-    "adapters",
-    "core",
-    "store",
-    "recall",
-    "perceive",
-    "maintain",
-    "webui",
-    "services",
-}
-ASSET_EXTENSIONS = {
-    ".js",
-    ".css",
-    ".woff",
-    ".woff2",
-    ".ttf",
-    ".svg",
-    ".png",
-    ".jpg",
-    ".jpeg",
-    ".webp",
-    ".avif",
-    ".ico",
-}
+    from release_layout import ASSET_EXTENSIONS, RUNTIME_FILES, RUNTIME_PACKAGES
 
 
 def package_plugin(root: Path, output: Path, tag: str = "") -> Path:

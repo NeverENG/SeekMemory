@@ -31,6 +31,25 @@ python scripts/check_upgrade.py dist/seekmemory-gateway.zip --installed /path/to
 - 退出码 1 表示校验或文件检查失败、目标类型不匹配、宿主过旧或检测到降级。先停止安装并核对提示。
 - 退出码 3 表示需人工核对，例如建表文件变化、配置定义移除或默认值变化，或已知宿主版本缺少管理页接口。切换前请先阅读迁移与回退说明，停机、保留原包并备份整个数据目录。
 
+### 离线升级和回退
+
+先停止 AstrBot 或 Gateway、DSH 和相关自动重启服务，备份完整数据目录，核对发行说明。请在目标目录外保留一份带升级工具的可信源码或可信 Gateway 目录，切换到该目录执行命令。请勿在目标目录中操作，也不要直接运行待验证包内的代码。
+
+1. 将 ZIP 和可信校验文件放在同一目录，按实际路径选择下方一条命令预览。插件必须填写宿主的实际版本。`--installed` 指向原程序根目录，数据、用户配置和源码须与程序分开存放。
+2. 确认已停机、备份并核对兼容性后，在所选命令末尾追加 `--confirm-stopped` 再执行。工具无法判断其他主机是否仍在写入。预检失败或需人工核对时不会切换。确认后会在同级目录暂存和复核目标程序，将原程序整体保存在同级隐藏目录 `.程序目录名.seekmemory-upgrades`，再将新版放入原路径。
+3. 手动重启并验证。Gateway 可用 `--doctor` 核对运行版本和接入状态，插件可从管理页进行收发验收。工具不启停进程、不修改宿主配置、不迁移或恢复用户数据。
+
+```bash
+python scripts/offline_upgrade.py dist/seekmemory-gateway.zip --installed /path/to/SeekMemory-Gateway
+python scripts/offline_upgrade.py dist/astrbot_plugin_seekmemory.zip --installed /path/to/astrbot_plugin_seekmemory --astrbot-version 4.30.5
+```
+
+切换失败时工具会尝试恢复原程序。若进程中断、原程序目录缺失或要回退，请保留隐藏备份目录，保持停机，用下面的命令预览最近的程序备份。确认旧版仍兼容当前数据后，追加 `--confirm-stopped` 执行。插件替换为自己的原路径即可。当前程序或备份内容已变化时会停止，避免覆盖。若旧版不再兼容当前数据，请勿启动，先按发行说明处理数据备份。
+
+```bash
+python scripts/offline_upgrade.py --rollback --installed /path/to/SeekMemory-Gateway
+```
+
 ### 一条命令检查接入
 
 自检分别显示当前目录版本与运行中进程报告的版本、运行时门控状态。版本不一致时，核对启动目录和自启服务。门控关闭本身不算失败。若队列已满、宿主曾上报错误，或 DSH 尚未捕获或召回，自检会提示排查方向。累计计数不能确认当前一轮是否成功。
@@ -46,7 +65,7 @@ python scripts/check_upgrade.py dist/seekmemory-gateway.zip --installed /path/to
 1. macOS 双击 `start-gateway.command`，选 7 打开管理界面。也可在解压目录运行 `/bin/sh start-gateway.command --panel`。此操作保留宿主配置。
 2. 仅供个人使用。需要接入时，先打开一次 DSH 创建配置，随后退出宿主。运行 `/bin/sh start-gateway.command --launch`，只有一个配置时将备份并接入。多个配置时先用 `/bin/sh start-gateway.command --status` 核对名称与接入状态，再在网关详情「如何接入 DSH 配置」中输入目标配置名，复制并运行接入命令。重启宿主并发送消息，查看管理页顶部的捕获计数。自动抽取默认关闭。
 3. 前台运行时保留终端，按 Ctrl+C 停止。默认记忆库在 `~/.seekmemory/kernel`，请勿同时用其他进程写入。使用自定义目录时，每次都附上相同的 `--data-dir` 参数。
-4. 删除、移动或升级目录前，退出宿主并停止前台网关。在原目录运行 `/bin/sh start-gateway.command --uninstall 配置名`，恢复适配器配置并关闭用户自启。记忆和备份会保留。若提示配置已变化，请先核对备份，勿直接删除目录。
+4. 删除或移动程序目录前，退出宿主并停止前台网关。在原目录运行 `/bin/sh start-gateway.command --uninstall 配置名`，恢复适配器配置并关闭用户自启。记忆和备份会保留。若提示配置已变化，请先核对备份，勿直接删除目录。
 
 升级前，用 `/bin/sh start-gateway.command --version` 核对解压目录版本（Windows 用 `python scripts/start_gateway.py --version`）。网关详情显示当前进程启动时的版本，旧网关可能显示未知。打开新目录的管理页可能复用旧进程。相同版本号的构建请用各自的 ZIP 校验和区分。停机后保留旧包，并备份整个数据目录。回退前核对数据兼容性，不要直接用旧程序打开升级后的记忆库。
 
@@ -81,6 +100,25 @@ Substitute the actual paths and AstrBot version. Either package accepts `--insta
 - Exit 1 indicates an integrity or package failure, mismatched product, unsupported host version or downgrade. Stop and resolve the reported issue first.
 - Exit 3 requires manual review. Examples include changed schema files, removed settings, changed setting types or defaults and known missing management APIs. Review migration and rollback notes, stop the host, retain the old package and back up the entire data directory before switching.
 
+### Offline upgrade and rollback
+
+Stop AstrBot or Gateway, DSH and any automatic restart services. Back up the entire data directory and review the release notes. Keep a trusted source checkout or trusted Gateway copy containing the upgrade tool outside the target. Run the commands from that separate folder. Never run code from an unverified download.
+
+1. Place the ZIP and trusted checksum together. Select one preview command below and substitute your paths. For the plugin, supply the actual AstrBot version. Point `--installed` at the installed program root. Keep source checkouts, user settings and databases separate.
+2. After confirming shutdown, backup and compatibility, append `--confirm-stopped` to the selected command and run it again. The tool cannot tell whether another host is still writing. Failed checks or changes requiring review block replacement. The tool stages and verifies the new program alongside the original, moves the original into the hidden sibling folder `.<program-folder>.seekmemory-upgrades` and puts the new version at the original path.
+3. Restart and verify manually. For Gateway, use `--doctor` to check the running version and connection. For the plugin, verify the owner chat in the dashboard. The tool leaves services, host settings and user data alone.
+
+```bash
+python scripts/offline_upgrade.py dist/seekmemory-gateway.zip --installed /path/to/SeekMemory-Gateway
+python scripts/offline_upgrade.py dist/astrbot_plugin_seekmemory.zip --installed /path/to/astrbot_plugin_seekmemory --astrbot-version 4.30.5
+```
+
+The tool attempts to restore the original program if activation fails. After an interruption, a missing target or a decision to roll back, keep the hidden backup folder intact and services stopped. Preview the latest available backup below. For the plugin, substitute the original plugin folder. Append `--confirm-stopped` only after confirming that the old program can still use your current data. Unexpected changes to either program block the switch. Rollback restores program files only. If the previous version cannot use your data, follow the release’s recovery instructions before restarting.
+
+```bash
+python scripts/offline_upgrade.py --rollback --installed /path/to/SeekMemory-Gateway
+```
+
 ### Check setup with one command
 
 The doctor shows the local build separately from the running process version and runtime gate state. Check the launch folder and autostart service if versions differ. A disabled gate alone is valid. The doctor suggests recovery steps for full queues, historical host errors and missing DSH capture or recall activity. Cumulative counts cannot verify the current turn.
@@ -96,6 +134,6 @@ If the default browser fails to open or keeps waiting, leave the gateway termina
 1. On macOS double-click `start-gateway.command` and choose 7, or run `/bin/sh start-gateway.command --panel` from this folder. This preserves host configuration.
 2. For single-user DSH integration, start DSH once to create a profile and then quit it. Run `/bin/sh start-gateway.command --launch`. A unique profile is backed up and connected automatically. For multiple profiles, run `/bin/sh start-gateway.command --status` first. Replace PROFILE in `/bin/sh start-gateway.command --launch --connect-dsh PROFILE` with the exact name of a disconnected profile. Restart DSH, send a message and check captures in the top bar. Automatic extraction defaults to off.
 3. Keep the terminal open. Press Ctrl+C to stop. Only one process should write to the default data directory `~/.seekmemory/kernel`. For a custom directory always pass the same `--data-dir`.
-4. Before moving, deleting or upgrading this folder, quit DSH and stop the foreground gateway. From the original folder run `/bin/sh start-gateway.command --uninstall PROFILE` to restore the adapter configuration and disable autostart. Memory and backups remain. If the profile changed, review backups before removing anything.
+4. Before moving or deleting this folder, quit DSH and stop the foreground gateway. From the original folder run `/bin/sh start-gateway.command --uninstall PROFILE` to restore the adapter configuration and disable autostart. Memory and backups remain. If the profile changed, review backups before removing anything.
 
 Before upgrading, run `/bin/sh start-gateway.command --version` (Windows: `python scripts/start_gateway.py --version`) to check the extracted folder. Gateway details show the version loaded at process startup, which may be unknown for older gateways. Opening the Dashboard from a new folder may reuse the old process. Compare ZIP checksums to distinguish builds sharing a version. After shutdown, keep the old package and back up the entire data directory. Check data compatibility before rollback. Avoid opening upgraded data directly with an older program.

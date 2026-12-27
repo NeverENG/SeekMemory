@@ -80,6 +80,21 @@ def doctor(repo: Path, folder: Path) -> dict[str, bool]:
     return result
 
 
+def plugin_files() -> dict[str, str]:
+    """Minimal published layout with an indexed lazy chunk and code that must never run."""
+    metadata = 'name: astrbot_plugin_seekmemory\nversion: 1.0.0-rc.10\nastrbot_version: ">=4.24.1"\n'
+    settings = '{"a":{"type":"int","default":1}}'
+    entries = {"metadata.yaml": metadata, "_conf_schema.json": settings, "store/schema.sql": "legacy",
+               "main.py": "raise RuntimeError()", "adapters/astrbot/plugin.py": "raise RuntimeError()"}
+    refs = ["assets/app.css", "assets/app.js", "assets/lazy.js"]
+    digest = hashlib.sha256(b"asset").hexdigest()
+    index = base64.b64encode("\n".join(name + " " + digest for name in refs).encode()).decode()
+    entries["pages/memory/index.html"] = (f'<body data-seekmemory-assets="v1:{index}">'
+                                          '<link href="./assets/app.css"><script src="./assets/app.js">')
+    entries.update({"pages/memory/" + name: "asset" for name in refs})
+    return entries
+
+
 def preflight(repo: Path, folder: Path) -> dict[str, bool] | None:
     """A missing CLI is reported separately rather than treated as failed package validation."""
     script = repo / "scripts/check_upgrade.py"
@@ -88,18 +103,10 @@ def preflight(repo: Path, folder: Path) -> dict[str, bool] | None:
     installed = folder / "private-fixture"
     (installed / "store").mkdir(parents=True)
     archive = folder / "astrbot_plugin_seekmemory.zip"
-    metadata = 'name: astrbot_plugin_seekmemory\nversion: 1.0.0-rc.10\nastrbot_version: ">=4.24.1"\n'
-    settings = '{"a":{"type":"int","default":1}}'
-    entries = {"metadata.yaml": metadata, "_conf_schema.json": settings, "store/schema.sql": "legacy",
-               "main.py": "raise RuntimeError()", "adapters/astrbot/plugin.py": "raise RuntimeError()"}
+    entries = plugin_files()
+    metadata, settings = entries["metadata.yaml"], entries["_conf_schema.json"]
     for name in ("main.py", "metadata.yaml", "_conf_schema.json", "store/schema.sql"):
         (installed / name).write_text(entries[name])
-    refs = ["assets/app.css", "assets/app.js", "assets/lazy.js"]
-    digest = hashlib.sha256(b"asset").hexdigest()
-    index = base64.b64encode("\n".join(name + " " + digest for name in refs).encode()).decode()
-    entries["pages/memory/index.html"] = (f'<body data-seekmemory-assets="v1:{index}">'
-                                          '<link href="./assets/app.css"><script src="./assets/app.js">')
-    entries.update({"pages/memory/" + name: "asset" for name in refs})
     result = {}
     for name, code, advice, patch in (
         ("upgrade_rc", 0, "预检通过", {"metadata.yaml": metadata.replace("rc.10", "rc.11")}),
