@@ -59,3 +59,14 @@ Run `python -m benchmarks.life_goals --milestones` with an optional `--repo` to 
 运行 `python -m benchmarks.life_goals --mixed-starts`，可用 `--repo` 对比版本。128 个场景中，40 个应能承接目标，88 个应当克制。续聊提示不得复述起步时的感受。该测试不生成模型回复。
 
 Run `python -m benchmarks.life_goals --mixed-starts` with an optional `--repo` to compare revisions. The 128 cases expect 40 goal cues and 88 abstentions. Cues must omit the initial feeling. This suite does not generate model replies.
+
+## 准备阶段的续聊措辞 / Preparation follow-ups
+
+```sh
+python -m benchmarks.preparation_dialogue --repo "$BASE" --base-url "$LOCAL_URL" --model "$MODEL"
+python -m benchmarks.preparation_dialogue --base-url "$LOCAL_URL" --model "$MODEL"
+```
+
+使用同一台本地模型、相同的评测器摘要和关闭思考输出的配置。七个话题各重放上周和上个月两个窗口，每例插入 96 条日常消息并重启插件。只评测末轮生成。grounded 检查话题、准备、过去时间词和少量风险词。每个窗口内，先将话题替换为同一标记并去掉标点和空白，再统计与前面回答整句相同的次数 repeated 和前四个字符相同的次数 same_opening。末轮无回复时中止，不把缺失输出算成措辞变化。报告不输出对话。这是用词检查，不能证明用户更喜欢某种表达。
+
+Use the same loopback model, evaluator digest and disabled reasoning output for both runs. Each of seven topics is replayed across a week and a month with 96 intervening messages and a plugin restart. Only the final turn uses inference. The grounded check looks for the topic, preparation, a past reference and a few risk markers. Within each window, the evaluator masks the topic, removes punctuation and whitespace, and counts later matches of the entire answer (repeated) or its first four characters (same_opening). Missing replies abort the run. Reports omit transcripts. These lexical checks do not measure human preference.

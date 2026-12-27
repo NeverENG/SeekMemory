@@ -28,6 +28,27 @@ class StageTest(unittest.TestCase):
         self.assertIn("上次你说在准备演出", cue)
         self.assertIn("不猜", cue)
 
+    def test_preparation_invitations_vary_without_losing_stage(self):
+        from benchmarks.preparation_dialogue import TOPICS, shape
+        for period in ("上周", "上个月"):
+            forms = set()
+            for topic in TOPICS:
+                cue = progress_hint(topic, period, [Stage.PREPARING])
+                for marker in (period, topic, "上次", "准备", "不猜"):
+                    self.assertIn(marker, cue)
+                forms.add(shape(cue, topic))
+            self.assertGreaterEqual(len(forms), 4)
+
+    def test_wording_score_cannot_replace_grounding(self):
+        from benchmarks.preparation_dialogue import grounded, shape
+        first = "上次你说在准备搬家，后来怎么样了？"
+        other = "上次你说在准备面试, 后来怎么样了?"
+        self.assertEqual(shape(first, "搬家"), shape(other, "面试"))
+        self.assertTrue(grounded(first, "搬家"))
+        for answer in ("上次搬家怎么样？", "你还在准备搬家？", "上次准备搬家，恭喜你成功了！",
+                       "之前准备搬家时最让你头疼的是哪部分？"):
+            self.assertFalse(grounded(answer, "搬家"))
+
     def test_latest_update_must_not_imply_an_outcome(self):
         stages = [Stage.WAITING, Stage.ACTIVE, Stage.PREPARING]
         cue = progress_hint("面试", "上周", stages)
