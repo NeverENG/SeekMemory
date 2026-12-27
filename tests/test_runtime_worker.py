@@ -535,6 +535,80 @@ class WorkerTest(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(self.started.wait(), 1)
         return job
 
+    async def _pending_topic_timeout(self, candidates):
+        async def timeout(*args):
+            self.started.set()
+            await self.release.wait()
+            raise asyncio.TimeoutError("private model error")
+
+        self.runtime.model_gateway.complete = timeout
+        return await self._pending_check_in(candidates)
+
+    async def test_model_timeout_cannot_delay_replacement_with_same_due_time(self):
+        topics = [TopicCandidate("same", kind="unfinished_topic", memory_ids=("old",))]
+        job = await self._pending_topic_timeout(lambda *args, **kwargs: topics)
+        topics[0] = TopicCandidate("same", kind="unfinished_topic", memory_ids=("new",))
+        self.now = 120
+        self.release.set()
+        result = await asyncio.wait_for(job, 1)
+        self.assertEqual((result.delivered, result.error), (False, "superseded"))
+        state = self.store.get("s1")
+        self.assertEqual((state.proactive_attempts, state.last_proactive_at, state.proactive_due_at),
+                         (0, 0, 100))
+        self.runtime.model_gateway.complete = self.complete
+        self.worker.session_ids = lambda limit: ["s1"]
+        self.assertEqual(await self.worker.tick(now=120), 1)
+        self.assertEqual(self.sessions, ["s1"])
+
+    async def test_cancelled_generation_after_topic_withdrawal_releases_foreground(self):
+        self.use_guarded_foreground()
+        topics = [TopicCandidate("old", kind="unfinished_topic")]
+        job = await self._pending_check_in(lambda *args, **kwargs: topics)
+        topics.clear()
+        job.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await job
+        self.assertIsNone(self.runtime.foreground.current())
+        self.assertIsNone(self.runtime.current_run("s1"))
+        state = self.store.get("s1")
+        self.assertEqual((state.proactive_attempts, state.last_proactive_at), (0, 0))
+
+    async def test_model_timeout_when_topic_lookup_fails_does_not_consume_attempt(self):
+        def candidates(session, *, now, limit):
+            if self.release.is_set():
+                raise OSError("private topic backend error")
+            return [TopicCandidate("old", kind="unfinished_topic")]
+
+        job = await self._pending_topic_timeout(candidates)
+        self.release.set()
+        result = await asyncio.wait_for(job, 1)
+        self.assertEqual(result.error, "state_unavailable")
+        self.assertEqual(self.store.get("s1").proactive_attempts, 0)
+
+    async def test_model_timeout_for_unchanged_topic_still_backs_off(self):
+        topic = TopicCandidate("old", kind="unfinished_topic")
+        job = await self._pending_topic_timeout(lambda *args, **kwargs: [topic])
+        self.now = 140
+        self.release.set()
+        result = await asyncio.wait_for(job, 1)
+        self.assertEqual(result.error, asyncio.TimeoutError.__name__)
+        state = self.store.get("s1")
+        self.assertEqual((state.proactive_attempts, state.last_proactive_at), (1, 140))
+
+    async def test_started_send_failure_is_not_reclassified_when_topic_disappears(self):
+        topics = [TopicCandidate("old", kind="unfinished_topic")]
+
+        async def failed_send(*args):
+            topics.clear()
+            return False
+
+        self.runtime.message_sender.send = failed_send
+        job = await self._pending_check_in(lambda *args, **kwargs: topics)
+        self.release.set()
+        result = await asyncio.wait_for(job, 1)
+        self.assertEqual(result.error, "RuntimeError")
+        self.assertEqual(self.store.get("s1").proactive_attempts, 1)
+
     async def test_topic_lookup_failure_after_model_suppresses_send_without_retry(self):
         def candidates(session, *, now, limit):
             if self.release.is_set():
