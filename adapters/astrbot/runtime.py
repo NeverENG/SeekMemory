@@ -160,6 +160,21 @@ class AstrBotRuntimeAdapter:
         return str(cls.get_extra(event, "_seekmemory_runtime_reason", "") or "")
 
     @classmethod
+    def repeats_input(cls, event, turn: RuntimeInput) -> bool:
+        """Recognize a bound callback by its stable Source, never by text or time alone.
+
+        用已绑定的稳定原始消息身份识别重复回调，不凭正文或时间猜测。
+        """
+        key = cls.event_id(event)
+        source = cls.user_source_id(event)
+        if not key or not source or not cls.matches_input(event):
+            return False
+        return source == make_source_id(
+            event_id=key, session_id=turn.session_id, speaker_id=turn.speaker_id,
+            role="user", text=turn.text.strip(),
+        )
+
+    @classmethod
     def bind_user(cls, event, receipt: UserRunReceipt) -> None:
         """Bind a saved user receipt and decision to this host event / 将已保存用户回执及决策绑定到宿主事件。"""
         cls.set_extra(event, "_seekmemory_input_session", str(getattr(event, "unified_msg_origin", "") or ""))

@@ -181,6 +181,23 @@ class AdapterTest(unittest.TestCase):
         self.assertEqual(event.extras["_seekmemory_runtime_action"], "observe")
         self.assertEqual(event.extras["_seekmemory_runtime_reason"], "ambient_message")
 
+    def test_input_replay_requires_stable_event_and_exact_source_identity(self) -> None:
+        event = Event(False)
+        event.message_id = "101"
+        session = event.unified_msg_origin
+        source = make_source_id(event_id="101", session_id=session, speaker_id="u1",
+                                role="user", text="hello")
+        receipt = UserRunReceipt(RunDecision(WakeAction.REPLY, "direct_attention"),
+                                 source, "101", read_through_seq=1)
+        AstrBotRuntimeAdapter.bind_user(event, receipt)
+        for text, speaker, expected in (("hello", "u1", True), ("hello", "u2", False),
+                                        ("changed", "u1", False)):
+            turn = AstrBotRuntimeAdapter.from_event(event, text, session, speaker)
+            self.assertEqual(AstrBotRuntimeAdapter.repeats_input(event, turn), expected)
+        event.message_id = ""
+        turn = AstrBotRuntimeAdapter.from_event(event, "hello", session, "u1")
+        self.assertFalse(AstrBotRuntimeAdapter.repeats_input(event, turn))
+
     def test_accepted_cursor_survives_reply_metadata_binding(self) -> None:
         event = Event(False)
         receipt = UserRunReceipt(
