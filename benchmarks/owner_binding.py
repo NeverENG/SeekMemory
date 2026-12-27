@@ -16,8 +16,12 @@ from unittest.mock import AsyncMock, Mock, patch
 from .platform_adapters import sdk_event
 from .run import ROOT, production_digest, revision
 
+PLATFORMS = ("qq_official", "telegram", "weixin_oc", "weixin_official_account", "qq_official_webhook")
 CASES = (
-    "qq_official", "telegram", "weixin_oc", "weixin_official_account", "qq_official_webhook",
+    *PLATFORMS,
+    *("redelivery_" + platform for platform in PLATFORMS),
+    "old_after_renew", "retry_failed_delivery", "without_message_id",
+    "pending_redelivery", "late_redelivery", "expired_request",
     "help", "manual", "no_web", "renew", "group", "other_peer", "unsupported", "self", "configured", "quoted",
     "expired", "retry", "replay", "competing", "save_error", "save_false", "send_error",
     "send_false", "pending", "restart_pending", "restart_bound", "unauthenticated", "malformed",
@@ -80,23 +84,29 @@ async def evaluate(key: str, fixture) -> bool:
 
         async def send(body):
             replies.append(body)
+            if key == "pending_redelivery" and len(replies) == 1:
+                host.now += 16
+                await request(mid=original)
+            if key == "retry_failed_delivery" and len(replies) == 1:
+                return False
             if key == "send_error":
                 raise OSError
             if key == "pending":
                 pending.append(await confirm(re.search("[0-9]{8}", body)[0]))
             return key != "send_false"
 
-        async def request(speaker="speaker"):
-            event = fixture.Event(str(host.now))
+        async def request(speaker="speaker", *, mid=None):
+            event = fixture.Event(str(host.now) if mid is None else mid)
             event.created_at = host.now
             event.message_str = {"telegram": "/sm_bind", "qq_official": "/sm bind", "help": "记忆帮助",
                                  "quoted": "朋友说绑定主人"}.get(key, "绑定主人")
-            event.get_platform_name = lambda: key if key in CASES[:5] or key == "unsupported" else "telegram"
+            event.get_platform_name = lambda: key if key in PLATFORMS or key == "unsupported" else "telegram"
             event.get_sender_id = lambda: speaker
             event.unified_msg_origin = "bot:FriendMessage:" + speaker
             event.stop_event = Mock()
-            if key in CASES[:5]:
-                event = sdk_event(fixture, "", key, event.message_str, host.now)
+            platform = key.removeprefix("redelivery_")
+            if platform in PLATFORMS:
+                event = sdk_event(fixture, "", platform, event.message_str, host.now)
                 host.session = event.unified_msg_origin
             event.send = send
             if key == "group":
@@ -110,7 +120,8 @@ async def evaluate(key: str, fixture) -> bool:
             await plugin.hooks.buffer_message(event)
             return event.stop_event.called
 
-        stopped = await request()
+        original = str(host.now)
+        stopped = await request(mid="" if key == "without_message_id" else original)
         if (host.sent or host.provider.await_count or cfg.attempts or plugin.hooks.platform_activity()
                 or plugin.store.sources.session_sources(host.session, since="2000-01-01T00:00:00+00:00", limit=1)):
             return False
@@ -124,12 +135,37 @@ async def evaluate(key: str, fixture) -> bool:
         if not match or plugin.owner_umo:
             return False
         code = match[0]
-        if key == "renew":
+        if key.startswith("redelivery_"):
             host.now += 16
-            await request()
+            if not await request() or len(replies) != 1:
+                return False
+        if key in ("late_redelivery", "expired_request"):
+            host.now += 299
+            await request(mid=original)
+            if len(replies) != 1:
+                return False
+            if key == "expired_request":
+                host.now += 1
+                await request(mid=original)
+                if len(replies) != 2:
+                    return False
+                code = re.search("[0-9]{8}", replies[-1])[0]
+        if key == "retry_failed_delivery":
+            await request(mid=original)
+            if len(replies) != 2:
+                return False
+            code = re.search("[0-9]{8}", replies[-1])[0]
+        if key in ("renew", "old_after_renew", "without_message_id"):
+            host.now += 16
+            await request(mid="" if key == "without_message_id" else None)
             if len(replies) != 2 or await confirm(code) != 400:
                 return False
             code = re.search("[0-9]{8}", replies[-1])[0]
+        if key == "old_after_renew":
+            host.now += 16
+            await request(mid=original)
+            if len(replies) != 2:
+                return False
         if key == "retry":
             await request()
             if len(replies) != 1:
@@ -173,7 +209,12 @@ def main() -> None:
     if not Path(inspect.getfile(fixture.AstrBotPlugin.start)).resolve().is_relative_to(repo):
         raise RuntimeError("mixed host revisions")
     rows = [{"id": key, "passed": asyncio.run(evaluate(key, fixture))} for key in CASES]
+    adapter = hashlib.sha256()
+    for path in sorted((repo / "adapters/astrbot").glob("*.py")):
+        adapter.update(path.name.encode())
+        adapter.update(path.read_bytes())
     print(json.dumps({"revision": revision(repo), "production_sha256": production_digest(repo),
+                      "adapter_sha256": adapter.hexdigest(),
                       "corpus_sha256": hashlib.sha256(json.dumps(CASES).encode()).hexdigest(),
                       "total": len(rows), "passed": sum(row["passed"] for row in rows),
                       "rows": rows}, indent=2))

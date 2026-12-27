@@ -178,7 +178,7 @@ The optional `ownerBindingAvailable` field on `GET /manage/status` is true only 
 
 An authenticated AstrBot administrator submits `POST /manage/bindOwner` with a JSON object containing only the string `code`, preserving leading zeros. The endpoint accepts at most 256 bytes and rejects query parameters, user IDs and session identifiers. Binding saves the existing `owner_umo` setting without replacing a configured owner. A successful response contains only `bound` and `reloadRequired`. Reload the plugin when indicated. The form clears the input on submission and errors never echo the code.
 
-Each plugin instance holds up to 64 pending private chats in memory. Duplicate requests within 15 seconds are ignored. A new code replaces the previous one and becomes valid only when sending succeeds. Restarting or completing a binding clears all pending codes. A failed save restores the prior in-memory configuration and permissions. Rolling back the plugin preserves the saved `owner_umo`.
+Each plugin instance holds up to 64 pending private chats in memory. Duplicate requests within 15 seconds are ignored. For platforms with stable message IDs, redelivery of the same private request within five minutes neither replaces the code nor extends its lifetime. To renew, send a new message after at least 15 seconds. A failed initial delivery can be retried. A new code replaces the previous one and becomes valid only when sending succeeds. Restarting or completing a binding clears all pending codes. A failed save restores the prior in-memory configuration and permissions. Rolling back the plugin preserves the saved `owner_umo`.
 
 ## QQ Official Bot, Telegram and WeChat private chats
 
