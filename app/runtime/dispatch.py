@@ -351,7 +351,7 @@ class Dispatch:
         # 在读取可能失败的时钟或执行写入前，交付凭据已经存在。
         receipt.moment = self._completion_time(moment)
         self.writebacks.retry(self.store, self.recorder, session_id)
-        return receipt.result(self.writebacks.for_session(session_id) is not None)
+        return receipt.result(self.writebacks.pending(session_id, run_id) is not None)
 
 
     async def dispatch_proactive(
@@ -489,7 +489,7 @@ class Dispatch:
         ))
         receipt.moment = self._completion_time(moment)
         self.writebacks.retry(self.store, self.recorder, session_id)
-        return receipt.result(self.writebacks.for_session(session_id) is not None)
+        return receipt.result(self.writebacks.pending(session_id, run_id) is not None)
 
     def _trace(self, *args, **kwargs) -> None:
         """Keep diagnostics outside business failure handling / 诊断不影响业务失败处理。"""

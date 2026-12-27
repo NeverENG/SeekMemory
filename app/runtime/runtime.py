@@ -451,11 +451,23 @@ class AgentRuntime:
 
     def _retry_before_dispatch(self, context: RunContext) -> RunResult | None:
         """Finish old delivery before starting new background work / 后台新任务开始前补完旧交付。"""
-        pending = self._writebacks.for_session(context.session_id)
+        session_id, run_id = context.session_id, context.run_id
+        # Anonymous retries only repair the previous delivery on this pass.
+        # 未指定运行编号的重试沿用旧行为，本轮只补写已有交付。
+        previous = self._writebacks.for_session(session_id) if not run_id else None
         self.retry_writebacks()
-        if pending is not None:
-            return pending.result(self._writebacks.for_session(context.session_id) is not None)
-        return self._writebacks.completed(context.session_id, context.run_id)
+        if previous is not None:
+            return previous.result(self._writebacks.pending(session_id, previous.run_id) is not None)
+        if run_id:
+            completed = self._writebacks.completed(session_id, run_id)
+            if completed is not None:
+                return completed
+            own = self._writebacks.pending(session_id, run_id)
+            if own is not None:
+                return own.result(True)
+        if self._writebacks.for_session(session_id) is not None:
+            return RunResult(run_id, session_id, False, error="writeback_pending")
+        return None
 
     def _trace(self, *args, **kwargs) -> None:
         """Keep diagnostic failures separate from state changes / 诊断失败与状态变化分开。"""

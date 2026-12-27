@@ -75,6 +75,57 @@ class WritebackTest(unittest.IsolatedAsyncioTestCase):
             max_attempts=lambda: 3, base_seconds=lambda: 2, clock=lambda: self.now,
         )
 
+    def record_normal(self, run_id):
+        self.runtime.record_delivery(
+            run_id=run_id, session_id="s1", decision="reply", reason="direct",
+            assistant_source_id=f"source-{run_id}", response_chars=17,
+        )
+
+    async def test_other_delivery_cannot_confirm_blocked_background_runs(self):
+        self.failure_stage = "audit"
+        self.record_normal("older")
+        for result in (
+            await self.runtime.dispatch_deferred(self.context),
+            await self.runtime.dispatch_proactive(self.context, ProactiveDecision(True, "due")),
+        ):
+            self.assertFalse(result.delivered)
+            self.assertEqual((result.run_id, result.error), ("run-1", "writeback_pending"))
+            self.assertEqual((result.assistant_source_id, result.response_chars), ("", 0))
+        self.assertEqual((self.calls, self.sends), (0, 0))
+
+    async def test_retry_selects_own_receipt_before_and_after_repair(self):
+        self.failure_stage = "audit"
+        self.record_normal("older")
+        self.record_normal("run-1")
+        for failure, error in (("audit", "writeback_pending"), ("", "")):
+            self.failure_stage = failure
+            result = await self.runtime.dispatch_deferred(self.context)
+            self.assertTrue(result.delivered)
+            self.assertEqual((result.run_id, result.assistant_source_id), ("run-1", "source-run-1"))
+            self.assertEqual(result.error, error)
+        self.assertEqual((self.calls, self.sends, len(self.episodes)), (0, 0, 2))
+
+    async def test_overlapping_normal_receipt_cannot_taint_success_or_replay(self):
+        def audit(episode):
+            if episode.run_id == "other":
+                raise OSError("busy")
+            self.audit(episode)
+
+        async def send(*args):
+            self.record_normal("other")
+            return await self.send(*args)
+
+        self.runtime.message_sender.send = send
+        with patch.object(self.runtime.recorder.episodes, "record", side_effect=audit):
+            result = await self.runtime.dispatch_deferred(self.context)
+            self.assertTrue(result.delivered)
+            self.assertEqual(result.error, "")
+            self.assertEqual(await self.runtime.dispatch_deferred(self.context), result)
+        self.runtime.retry_writebacks()
+        self.assertCountEqual([e.run_id for e in self.episodes], ["run-1", "other"])
+        self.assertEqual(self.runtime.retry_writebacks(), 0)
+        self.assertEqual((self.calls, self.sends), (1, 1))
+
     async def test_each_write_stage_can_fail_without_resending(self):
         for phase in ("source", "projection", "audit"):
             with self.subTest(phase=phase):
