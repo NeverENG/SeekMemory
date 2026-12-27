@@ -15,7 +15,7 @@ from contextlib import contextmanager
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.runtime import (
-    AgentRuntime, EpisodeRecord, EpisodeRecorder, InMemoryStateStore,
+    AgentRuntime, DefaultProactivePolicy, EpisodeRecord, EpisodeRecorder, InMemoryStateStore,
     JsonStateStore, JsonlEpisodeStore, ProactiveDecision, RepoEpisodeStore,
     RunContext, RunRecorder, RuntimeInput, RuntimeWorker, Scheduler, SessionState,
 )
@@ -27,7 +27,7 @@ class WritebackTest(unittest.IsolatedAsyncioTestCase):
         self.now = 100.0
         self.calls = self.sends = 0
         self.sources, self.projections, self.episodes = [], [], []
-        self.fail = ""
+        self.failure_stage = ""
         self.store = InMemoryStateStore()
         self.runtime = AgentRuntime(
             self.store, wait_seconds=5, clock=lambda: self.now,
@@ -52,18 +52,18 @@ class WritebackTest(unittest.IsolatedAsyncioTestCase):
         return True
 
     def append_sources(self, sources):
-        if self.fail == "source" and sources[0].role == "assistant":
+        if self.failure_stage == "source" and sources[0].role == "assistant":
             raise OSError("private source error")
         self.sources.extend(sources)
         return len(sources)
 
     def project(self, *args, **kwargs):
-        if self.fail == "projection" and kwargs.get("role") == "assistant":
+        if self.failure_stage == "projection" and kwargs.get("role") == "assistant":
             raise OSError("private projection error")
         self.projections.append(args)
 
     def audit(self, episode):
-        if self.fail == "audit":
+        if self.failure_stage == "audit":
             raise OSError("private audit error")
         self.episodes.append(episode)
 
@@ -79,14 +79,14 @@ class WritebackTest(unittest.IsolatedAsyncioTestCase):
         for phase in ("source", "projection", "audit"):
             with self.subTest(phase=phase):
                 self.setUp()
-                self.fail = phase
+                self.failure_stage = phase
                 result = await self.runtime.dispatch_deferred(self.context)
                 self.assertTrue(result.delivered)
                 self.assertEqual(result.error, "writeback_pending")
                 repeated = await self.runtime.dispatch_deferred(self.context)
                 self.assertTrue(repeated.delivered)
                 self.assertEqual((self.calls, self.sends), (1, 1))
-                self.fail = ""
+                self.failure_stage = ""
                 self.runtime.retry_writebacks()
                 again = await self.runtime.dispatch_deferred(self.context)
                 self.assertTrue(again.delivered)
@@ -120,20 +120,20 @@ class WritebackTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((self.calls, self.sends), (1, 1))
 
     async def test_disabled_worker_retries_only_writes(self):
-        self.fail = "audit"
+        self.failure_stage = "audit"
         await self.runtime.dispatch_deferred(self.context)
-        self.fail = ""
+        self.failure_stage = ""
         self.assertEqual(await self.worker().tick(), 0)
         self.assertEqual(len(self.episodes), 1)
         self.assertEqual((self.calls, self.sends), (1, 1))
 
     async def test_worker_stop_retries_pending_writes(self):
-        self.fail = "source"
+        self.failure_stage = "source"
         await self.runtime.dispatch_deferred(self.context)
         worker = self.worker()
         task = asyncio.create_task(worker.run_forever())
         await asyncio.sleep(0)
-        self.fail = ""
+        self.failure_stage = ""
         task.cancel()
         with self.assertRaises(asyncio.CancelledError):
             await task
@@ -152,7 +152,7 @@ class WritebackTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len([s for s in self.sources if s.role == "assistant"]), 0)
 
     async def test_normal_delivery_audit_failure_still_acknowledges_and_retries(self):
-        self.fail = "audit"
+        self.failure_stage = "audit"
         self.runtime.record_delivery(
             run_id="normal", session_id="s1", decision="reply", reason="direct",
             read_through_seq=self.receipt.read_through_seq, now=106,
@@ -160,7 +160,7 @@ class WritebackTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.store.get("s1").unread_count, 0)
         self.now = 110
         self.runtime.accept_user(RuntimeInput("s1", "new", event_time=110), event_id="u2")
-        self.fail = ""
+        self.failure_stage = ""
         self.runtime.retry_writebacks()
         self.assertEqual(self.store.get("s1").unread_count, 1)
         self.assertEqual(len(self.episodes), 1)
@@ -168,7 +168,7 @@ class WritebackTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((self.calls, self.sends), (0, 0))
 
     async def test_normal_source_failure_still_binds_delivery_and_later_audit(self):
-        self.fail = "source"
+        self.failure_stage = "source"
         reply = self.runtime.record_reply(
             run_id="normal", session_id="s1", text="reply", speaker_id="bot", turn_id="t1",
         )
@@ -180,11 +180,95 @@ class WritebackTest(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(self.store.get("s1").unread_count, 0)
         self.assertEqual(self.episodes, [])
-        self.fail = ""
+        self.failure_stage = ""
         self.runtime.retry_writebacks()
         self.assertEqual(len(self.episodes), 1)
         self.assertEqual(self.episodes[0].assistant_source_id, reply.assistant_source_id)
         self.assertEqual(self.sources[-1].id, reply.assistant_source_id)
+
+    async def test_slow_proactive_delivery_keeps_full_cooldown_after_writeback(self):
+        self.runtime.schedule_proactive("s1", 0, now=105)
+
+        async def slow_send(*args):
+            self.now = 225
+            return await self.send(*args)
+
+        self.runtime.message_sender.send = slow_send
+        with patch.object(self.store, "put", side_effect=OSError("busy")):
+            result = await self.runtime.dispatch_proactive(self.context, ProactiveDecision(True, "due"))
+        self.assertTrue(result.delivered)
+        self.assertEqual(result.error, "writeback_pending")
+        self.now = 235
+        self.assertEqual(self.runtime.retry_writebacks(), 1)
+        self.runtime.schedule_proactive("s1", 0, now=self.now)
+        policy = DefaultProactivePolicy(enabled=True, cooldown_seconds=60)
+        state = self.store.get("s1")
+        self.assertFalse(policy.evaluate(state, now=284).should_speak)
+        self.assertTrue(policy.evaluate(state, now=285).should_speak)
+        self.assertEqual(self.episodes[0].at, "1970-01-01T00:03:45+00:00")
+        self.assertEqual((self.calls, self.sends), (1, 1))
+
+    async def test_proactive_retry_delay_starts_at_timeout_or_cancellation(self):
+        for phase in ("model", "send", "cancel"):
+            with self.subTest(phase=phase):
+                self.setUp()
+                self.runtime.schedule_proactive("s1", 0, now=105)
+
+                async def interrupt(*args):
+                    self.now = 225
+                    if phase == "cancel":
+                        raise asyncio.CancelledError()
+                    raise asyncio.TimeoutError()
+
+                if phase == "model":
+                    self.runtime.model_gateway.complete = interrupt
+                else:
+                    self.runtime.message_sender.send = interrupt
+                task = self.runtime.dispatch_proactive(self.context, ProactiveDecision(True, "due"))
+                if phase == "cancel":
+                    with self.assertRaises(asyncio.CancelledError):
+                        await task
+                else:
+                    self.assertFalse((await task).delivered)
+                state = self.store.get("s1")
+                policy = DefaultProactivePolicy(enabled=True, cooldown_seconds=0, retry_seconds=30)
+                self.assertEqual(policy.evaluate(state, now=254).reason, "retry_wait")
+                self.assertTrue(policy.evaluate(state, now=255).should_speak)
+                self.assertEqual(self.episodes[0].at, "1970-01-01T00:03:45+00:00")
+                self.assertEqual(state.proactive_attempts, 1)
+
+    async def test_bad_completion_clock_cannot_lose_confirmed_delivery(self):
+        for value in (90, float("inf"), OSError("clock unavailable")):
+            with self.subTest(value=value):
+                self.setUp()
+                self.runtime.schedule_proactive("s1", 0, now=105)
+
+                def clock():
+                    if isinstance(value, Exception):
+                        raise value
+                    return value
+
+                self.runtime.clock = clock
+                result = await self.runtime.dispatch_proactive(
+                    self.context, ProactiveDecision(True, "due"), now=105,
+                )
+                self.assertTrue(result.delivered)
+                self.assertEqual(result.error, "")
+                self.assertEqual(self.store.get("s1").last_proactive_at, 105)
+                self.assertEqual(len(self.episodes), 1)
+
+    async def test_deferred_timeout_survives_unavailable_completion_clock(self):
+        async def timeout(*args):
+            raise asyncio.TimeoutError()
+
+        def unavailable():
+            raise OSError("clock unavailable")
+
+        self.runtime.clock = unavailable
+        self.runtime.model_gateway.complete = timeout
+        result = await self.runtime.dispatch_deferred(self.context, now=105)
+        self.assertEqual(result.error, asyncio.TimeoutError.__name__)
+        self.assertEqual(self.store.get("s1").next_retry_at, 107)
 
     async def test_proactive_writeback_failure_keeps_new_schedule(self):
         self.runtime.schedule_proactive("s1", 0, now=105)
@@ -195,13 +279,13 @@ class WritebackTest(unittest.IsolatedAsyncioTestCase):
             self.runtime.schedule_proactive("s1", 20, now=110)
             return True
         self.runtime.message_sender.send = send
-        self.fail = "audit"
+        self.failure_stage = "audit"
         result = await self.runtime.dispatch_proactive(
             self.context, ProactiveDecision(True, "due"),
         )
         self.assertTrue(result.delivered)
         self.assertEqual(result.error, "writeback_pending")
-        self.fail = ""
+        self.failure_stage = ""
         self.runtime.retry_writebacks()
         self.assertEqual(self.store.get("s1").proactive_due_at, 130)
         self.assertEqual((self.calls, self.sends), (1, 1))

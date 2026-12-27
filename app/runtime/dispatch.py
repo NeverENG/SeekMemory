@@ -116,6 +116,16 @@ class Dispatch:
     def _save(self, state: SessionState) -> None:
         save_state(self.store, state)
 
+    def _completion_time(self, started: float) -> float:
+        """Use a recordable end time without losing an outcome to clock faults / 时钟异常不应丢失运行结果。"""
+        try:
+            ended = float(self.clock())
+            # Reject times that cannot be written to the UTC episode timeline.
+            # 排除无法写入 UTC 审计时间线的时间值。
+            datetime.datetime.fromtimestamp(ended, datetime.timezone.utc)
+            return max(started, ended)
+        except Exception:
+            return started
 
     def _supersession_result(
         self, exc: BaseException, guard: RunHandle | None, *, run_id: str,
@@ -296,7 +306,7 @@ class Dispatch:
             try:
                 # Refresh after model/send; explicit start time remains the lower bound.
                 # 模型或发送结束后刷新时间，显式开始时间仍为下界。
-                moment = max(moment, float(self.clock()))
+                moment = self._completion_time(moment)
                 self.schedule_retry(
                     session_id,
                     moment,
@@ -339,10 +349,7 @@ class Dispatch:
         ))
         # The receipt exists before reading a fallible clock or writing anything.
         # 在读取可能失败的时钟或执行写入前，交付凭据已经存在。
-        try:
-            receipt.moment = max(moment, float(self.clock()))
-        except Exception:
-            pass
+        receipt.moment = self._completion_time(moment)
         self.writebacks.retry(self.store, self.recorder, session_id)
         return receipt.result(self.writebacks.for_session(session_id) is not None)
 
@@ -442,9 +449,10 @@ class Dispatch:
             if superseded is not None:
                 return superseded
             try:
+                moment = self._completion_time(moment)
                 state = transitions.snapshot(self.store.get(session_id))
                 if not transitions.proactive_changed(state, claimed):
-                    state.last_proactive_at = moment
+                    state.last_proactive_at = max(state.last_proactive_at, moment)
                     state.proactive_attempts = int(state.proactive_attempts or 0) + 1
                     state.last_action = "wait"
                     state.last_reason = decision.reason
@@ -472,6 +480,7 @@ class Dispatch:
             speaker_id=str(context.bot_id or "bot"), user_source_id=context.source_id,
             response_chars=len(str(reply).strip()), claimed=claimed,
         ))
+        receipt.moment = self._completion_time(moment)
         self.writebacks.retry(self.store, self.recorder, session_id)
         return receipt.result(self.writebacks.for_session(session_id) is not None)
 
