@@ -54,6 +54,13 @@ class TimingPolicyTest(unittest.TestCase):
             DueRun("s1", "retry", 100),
         )
 
+    def test_wait_and_retry_must_both_mature_before_dispatch(self):
+        for wait, retry in ((100, 150), (150, 100)):
+            with self.subTest(wait=wait, retry=retry):
+                state = SessionState("s1", wait_until=wait, next_retry_at=retry)
+                self.assertIsNone(self.policy.evaluate(state, 149))
+                self.assertEqual(self.policy.evaluate(state, 150), DueRun("s1", "retry", 150))
+
     def test_retry_only_due(self):
         state = SessionState("s1", next_retry_at=80)
         self.assertEqual(

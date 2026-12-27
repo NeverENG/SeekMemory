@@ -60,9 +60,12 @@ class SendClaim:
                 )
             else:
                 # A new ambient message can extend the existing wait in legacy mode.
-                # Revoking the wait or covering this batch disarms the old send.
+                # An explicit request to wait supersedes only an older batch.
+                # 明确要求等发完时只拦截之前的批次，新批次到期仍能发送。
                 revoked = (
                     (current.wait_until <= 0 and current.next_retry_at <= 0)
+                    or (current.last_unread_seq > self.claimed.last_unread_seq
+                        and current.last_reason == "unfinished_turn")
                     or current.last_dispatched_source_id != self.claimed.last_dispatched_source_id
                     or current.dispatch_attempts != self.claimed.dispatch_attempts
                     or current.next_retry_at != self.claimed.next_retry_at

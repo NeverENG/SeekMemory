@@ -21,13 +21,12 @@ class TimingPolicy:
     """Pure wait/retry deadline selection / 纯等待及重试期限判断。"""
 
     def evaluate(self, state: SessionState, now: float) -> DueRun | None:
-        """Select a due retry before a due wait; return None when not due / 优先选到期重试，其次到期等待，未到期返回空。"""
+        """Honor both deadlines and retain retry identity / 等待和重试均到期后才派发，保留重试身份。"""
         wait_until = float(state.wait_until or 0.0)
         retry_at = float(state.next_retry_at or 0.0)
-        if retry_at > 0 and retry_at <= now:
-            return DueRun(state.session_id, "retry", retry_at)
-        if wait_until > 0 and wait_until <= now:
-            return DueRun(state.session_id, "wait", wait_until)
+        deadline = max(wait_until, retry_at)
+        if 0 < deadline <= now:
+            return DueRun(state.session_id, "retry" if retry_at > 0 else "wait", deadline)
         return None
 
 

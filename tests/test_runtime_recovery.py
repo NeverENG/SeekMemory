@@ -106,6 +106,34 @@ class RecoveryTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result.delivered, result.error)
         self.assertEqual(self.store.get("s1").unread_count, 0)
 
+    async def test_unfinished_turn_replaces_retry_and_resumes_after_restart(self):
+        self.runtime.schedule_retry("s1", 98, attempts=1)
+        sent = []
+
+        async def complete(*args):
+            self.runtime.accept_user(RuntimeInput("s1", "请等我发完", private=True),
+                                     event_id="new", now=101)
+            return "old reply"
+
+        async def send(session, text):
+            sent.append(text)
+            return True
+
+        self.runtime.model_gateway.complete = complete
+        self.runtime.message_sender.send = send
+        result = await self.runtime.dispatch_deferred(self.context)
+        self.assertEqual(result.error, "superseded")
+        self.assertEqual(sent, [])
+        self.restart()
+        self.assertEqual(self.store.get("s1").unread_count, 2)
+        self.assertFalse(Scheduler(self.store).due(["s1"], 105))
+        self.assertTrue(Scheduler(self.store).due(["s1"], 106))
+        self.runtime.message_sender.send = send
+        result = await self.runtime.dispatch_deferred(RunContext("s1", "请等我发完", source_id="u2"), now=106)
+        self.assertTrue(result.delivered, result.error)
+        self.assertEqual(sent, ["reply"])
+        self.assertEqual(self.store.get("s1").unread_count, 0)
+
     async def test_cancelled_generation_recovers_after_close_and_reopen(self) -> None:
         await self.cancel_dispatch("model")
         self.restart()
