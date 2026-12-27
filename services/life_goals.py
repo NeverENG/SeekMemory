@@ -75,9 +75,16 @@ def goal_hint(topic: str, period: str, newest_first: list[GoalStep]) -> str:
         return ""
     step = newest_first[0]
     if step == GoalStep.PAUSED:
+        # A validated pause has a predecessor. Keep only that adjacent step.
+        # 合法暂停一定有前序阶段，只承接相邻的一步。
+        example = {
+            GoalStep.STARTED: f"上次你说先暂停{topic}，我听你慢慢说。",
+            GoalStep.KEEPING: f"我记得你之前在坚持{topic}，后来暂停了。你慢慢讲。",
+            GoalStep.RESUMED: f"那时你重新开始{topic}，后来先暂停了。慢慢说，我在听。",
+        }[steps[-2]]
         return (f"【跨天续聊】对方想聊{period}的{topic}，当时暂停了。"
-                f"轻轻接住当时的停顿，例如“上次你说先暂停{topic}，我听你慢慢说。”"
-                "不追问原因，不催促恢复，不假定现在的状态。")
+                f"按时间顺序轻轻接住，例如“{example}”只用陈述句，不追问原因，不催促恢复，"
+                "不评价、不推算时长、不假定现在的状态。")
     if step == GoalStep.RESUMED:
         return (f"【跨天续聊】对方想聊{period}的{topic}，当时重新开始了。"
                 f"用一个简短的问句，问对方那时重新开始{topic}的感受。"

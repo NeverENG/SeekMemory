@@ -128,7 +128,16 @@ def main() -> None:
         raise RuntimeError("mixed host revisions")
     corpus = colloquial_cases() if args.colloquial else break_cases() if args.breaks else cases()
     digest = hashlib.sha256(json.dumps([asdict(c) for c in corpus], sort_keys=True).encode()).hexdigest()
-    rows = [asyncio.run(evaluate(c, fixture, labels=LABELS)) for c in corpus]
+    # A pause alone is insufficient when the prior stage is explicitly known.
+    sequences = {
+        "break_after_effort": ("坚持", "暂停"),
+        "second_break": ("重新", "暂停"),
+        "break_again": ("重新", "暂停"),
+    }
+    rows = []
+    for case in corpus:
+        ordered = sequences.get(case.key.rsplit("_", 1)[0], ())
+        rows.append(asyncio.run(evaluate(case, fixture, labels=LABELS, ordered=ordered)))
     print(json.dumps({"revision": revision(repo), "production_sha256": production_digest(repo),
                       "corpus_sha256": digest, "evaluator_sha256": hashlib.sha256(Path(__file__).read_bytes() + Path(life_progress.__file__).read_bytes()).hexdigest(),
                       "total": len(rows), "passed": sum(r["passed"] for r in rows), "rows": rows}, indent=2))

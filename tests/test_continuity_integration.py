@@ -241,6 +241,39 @@ class ContinuityTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("不催促恢复", cue)
         self.assertNotIn("？", cue)
 
+    async def test_pause_remembers_effort_without_repeating_duration(self):
+        for line in ("我开始跑步了", "我坚持跑步两天了", "我把跑步先放下了"):
+            await fixture.FollowupTest.accept(self, line)
+            self.now += 86400
+        cue = (await self.return_prompt("接着聊上个月的跑步", seconds=27 * 86400)).partition("【跨天续聊】")[2]
+        self.assertIn("当时暂停了", cue)
+        self.assertIn("坚持", cue)
+        self.assertNotIn("两天", cue)
+        self.assertNotIn("重新", cue)
+        self.assertNotIn("？", cue)
+
+    async def test_pause_after_restart_uses_only_the_immediately_prior_stage(self):
+        for line in ("我开始练琴了", "我一直在坚持练琴", "我暂停练琴了",
+                     "我又把练琴捡起来了", "我把练琴先放下了"):
+            await fixture.FollowupTest.accept(self, line)
+            self.now += 86400
+        cue = (await self.return_prompt("接着聊上个月的练琴", seconds=25 * 86400)).partition("【跨天续聊】")[2]
+        self.assertIn("当时暂停了", cue)
+        self.assertIn("重新", cue)
+        self.assertNotIn("坚持", cue)
+        self.assertNotIn("又停", cue)
+        self.assertNotIn("？", cue)
+
+    async def test_listening_request_omits_effort_and_pause(self):
+        for line in ("我开始跑步了", "我最近一直在跑步", "我把跑步先放下了"):
+            await fixture.FollowupTest.accept(self, line)
+            self.now += 86400
+        prompt = await self.return_prompt("继续聊上个月的跑步，先听我说", seconds=27 * 86400)
+        cue = prompt.partition("【跨天续聊】")[2]
+        self.assertIn("不追问", cue)
+        self.assertNotIn("坚持", cue)
+        self.assertNotIn("暂停", cue)
+
     async def test_putting_a_goal_down_without_temporary_qualifier_is_ambiguous(self):
         await fixture.FollowupTest.accept(self, "我开始练琴了")
         self.now += 86400
