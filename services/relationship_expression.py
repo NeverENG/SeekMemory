@@ -66,7 +66,10 @@ def task_format_hint(text: str) -> str:
     if (not re.search(r"几|多少|[?？]|计算|算出|算一下|求出|数一数|等于|给出|换算", task)
             or re.search(r"翻译|转述|举例|引用|改写|(?:他|她|我|你)(?:说|问)[，,：:]", task)):
         return ""
-    return "【本轮格式】用户问的是数字问题。不要回答问候语，请在权限允许时给出正确结果，仅输出阿拉伯数字。"
+    # A calculation may follow a greeting. Keep factual lookups on the shorter format cue.
+    if re.search(r"计算|算出|算一下|求出|[零〇一二三四五六七八九十百千万两\d]\s*(?:加|减|乘|除|[+×÷*/−-])", task):
+        return "【本轮格式】用户问的是数字问题。不要回答问候语，请在权限允许时给出正确结果，仅输出阿拉伯数字。"
+    return "【本轮格式】这次用户要求精确的数字答案。权限允许时，只输出数字结果，跳过问候与解释。"
 
 
 @dataclass(frozen=True)

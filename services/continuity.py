@@ -154,7 +154,7 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
             return ""
         topic = plan["topic"]
         if target:
-            return f"【跨天续聊】对方主动提到上周的{topic}。接着聊{topic}，只问一句近况，不猜测结果。"
+            return f"【跨天续聊】对方想接着聊上周的{topic}。请用一句话提到“{topic}”并问近况，不猜测结果。例如“上次说的{topic}，后来怎么样了？”"
         contact = last_contact.get(topic)
         if contact and (contact.date() > when.date() or contact - when >= timedelta(hours=8)):
             return ""

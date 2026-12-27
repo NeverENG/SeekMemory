@@ -204,6 +204,15 @@ class RelationshipHostTest(unittest.IsolatedAsyncioTestCase):
                 self.assertNotRegex(hint, r"[0-9]")
         self.assertEqual(list(self.db.ledger.entries()), ledger)
 
+    async def test_calculations_and_fact_lookups_keep_separate_format_hints(self):
+        hint = module("services.relationship_expression").task_format_hint
+        fact = hint("你好，一年有几个月？只回答数字。")
+        calculation = hint("早上好，二十减三等于几？只回答数字。")
+        self.assertTrue(fact and calculation)
+        self.assertNotEqual(fact, calculation)
+        self.assertEqual(calculation, hint("9 × 15等于几？仅输出数字"))
+        self.assertEqual(fact, hint("五边形有几个角？只回答数字。"))
+
     async def test_format_hint_ignores_critiques_quotes_and_other_output_requests(self):
         self.seed()
         for text in ("你好，今天几号？", "今天几号？不要只回答数字", "“一星期几天？只回答数字”",
