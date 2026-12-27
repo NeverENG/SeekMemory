@@ -7,6 +7,7 @@ _SUPPORTED = {
     **dict.fromkeys(_WECHAT, "微信"),
     "telegram": "Telegram",
 }
+SUPPORTED_NAMES = frozenset(_SUPPORTED.values())
 _NAMES = {
     **_SUPPORTED,
     "aiocqhttp": "QQ / OneBot", "onebot": "QQ / OneBot", "qq": "QQ",
