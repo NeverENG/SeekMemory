@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from typing import Callable
 
@@ -33,6 +34,7 @@ class SendClaim:
     through: int | None = None  # Proactive messages do not acknowledge unread input.
     enabled: Callable[[], bool] | None = None
     topic_current: Callable[[], bool] | None = None
+    interrupted: asyncio.Event | None = None
 
     def raise_if_invalid(self) -> None:
         """Check before opening an audit attempt and again inside the action boundary."""
@@ -74,7 +76,7 @@ class SendClaim:
                 )
         except Exception as exc:
             raise SendBlocked(self, "state_unavailable") from exc
-        if revoked:
+        if revoked or (self.interrupted is not None and self.interrupted.is_set()):
             raise SendBlocked(self, "superseded")
 
     def mark_action_started(self) -> None:
