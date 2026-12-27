@@ -11,6 +11,8 @@ except ImportError:
 
 from . import management_queries as queries, management_commands as commands
 from .management_queries import timestamp
+from .access_service import AccessService
+from .memory_quality import review
 from .recall_service import RecallService
 from .self_management import PrivateMemories
 
@@ -71,6 +73,12 @@ class ManagementService:
         view = PrivateMemories(self.artifacts, self.cache, self.sources, self.recall_service.owner_umo(),
                                self.recall_service.privacy_policy)
         return view.respond(text, session=session, speaker=speaker, source_id=source_id)
+
+    def memory_quality(self, access: AccessService) -> dict | None:
+        """Inspect only the configured owner's disclosable private facts. Never write or infer access."""
+        view = PrivateMemories(self.artifacts, self.cache, self.sources, self.recall_service.owner_umo(),
+                               self.recall_service.privacy_policy)
+        return review(view, access)
 
     def catalog(self) -> list[dict]:
         """Read management records including inactive memories / 读取含非有效记忆的管理记录。"""

@@ -2,6 +2,7 @@ import { consoleClient } from "./console-client.ts"
 import type { Bridge } from "./console-client.ts"
 import { z } from "zod"
 import type { ApiRequest, ApiResponse } from "../contracts/api.ts"
+import { qualitySchema } from "../features/memory/quality.ts"
 import { memoryCollectionSchema } from "../features/memory/model.ts"
 import { tracesSchema } from "../features/control/trace-model.ts"
 import {
@@ -20,7 +21,20 @@ const idResponseSchema = z.object({ id: z.string() }) satisfies z.ZodType<
 export function managementClient(
   bridge: () => Promise<Bridge>
 ): ManagementClient {
+  async function library() {
+    const host = await bridge()
+    const data = await host.apiGet("manage/records")
+    const { records, quality } = z
+      .object({
+        records: memoryCollectionSchema,
+        quality: z.unknown().optional(),
+      })
+      .parse(data)
+    const report = qualitySchema.safeParse(quality)
+    return report.success ? { records, quality: report.data } : { records }
+  }
   return {
+    library,
     console: consoleClient(bridge),
     async traces(query = {}) {
       const host = await bridge()
@@ -32,9 +46,7 @@ export function managementClient(
       return tracesSchema.parse(await host.apiGet("manage/traces", fields))
     },
     async records() {
-      const host = await bridge()
-      const data = await host.apiGet("manage/records")
-      return z.object({ records: memoryCollectionSchema }).parse(data).records
+      return (await library()).records
     },
     async status() {
       const host = await bridge()

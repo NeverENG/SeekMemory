@@ -46,9 +46,23 @@ def recognizes(text: str) -> bool:
     return len(text) <= 48 and bool(_LIST.fullmatch(text) or _DETAIL.fullmatch(text))
 
 
-def _code(session: str, speaker: str, art: Artifact, offset: int = 0) -> str:
-    parts = (session, speaker, art.header.id, str(art.header.revision + offset))
+def memory_code(session: str, speaker: str, node_id: str, revision: int) -> str:
+    """Label a revision after disclosure checks. This identifier never authorizes a read or write."""
+    parts = (session, speaker, node_id, str(revision))
     return hashlib.sha256("\0".join(parts).encode()).hexdigest()[:12]
+
+
+def _code(session: str, speaker: str, art: Artifact, offset: int = 0) -> str:
+    return memory_code(session, speaker, art.header.id, art.header.revision + offset)
+
+
+def simple_private_fact(art: Artifact, subjects: frozenset[str]) -> bool:
+    """Shared shape and validity gate. Evidence and disclosure are still required."""
+    h, text = art.header, art.payload.get("text")
+    return (h.family == "memory" and h.scope == "private" and h.shareable != "secret"
+            and h.subject_id in subjects and not h.lineage.derived_from and valid_at(art)
+            and art.payload.get("level") == "fact" and isinstance(text, str)
+            and bool(text.strip()) and len(text) <= 100 and not re.search(r"[\r\n\x00-\x1f]", text))
 
 
 def _date(value: str) -> str:
@@ -65,12 +79,8 @@ class PrivateMemories:
 
     def _evidence(self, art: Artifact, session: str, speaker: str) -> list:
         h = art.header
-        text = art.payload.get("text")
-        if (h.family != "memory" or h.scope != "private" or h.shareable == "secret"
-                or h.subject_id not in profile_subjects(speaker, self.owner)
-                or h.lineage.derived_from or not valid_at(art) or art.payload.get("level") != "fact"
-                or not isinstance(text, str) or not text.strip() or len(text) > 100
-                or re.search(r"[\r\n\x00-\x1f]", text) or not 1 <= len(h.lineage.sources) <= 64):
+        if (not simple_private_fact(art, profile_subjects(speaker, self.owner))
+                or not 1 <= len(h.lineage.sources) <= 64):
             return []
         evidence = self.sources.sources_by_ids(list(h.lineage.sources))
         if any(key not in evidence or evidence[key].session_id != session

@@ -322,6 +322,10 @@ git clone https://github.com/NeverENG/SeekMemory.git \
 
 已有主人不会被覆盖。旧版或不支持绑定的宿主仍可手动将插件的 `owner_umo` 设为本人私聊标识，例如 `napcat:FriendMessage:100000000`，替换为实际的平台实例和用户编号，保存并重载。需要提醒时再开启运行时与主动发言开关。微信公众号仅支持被动回复。详见[平台与命令表](docs/zh/architecture/modules/adapters.md#qq-官方机器人telegram-与微信私聊)。
 
+绑定后，在主人私聊发送 **记忆体检** 或 `/sm_quality`，查看疑似重复、冲突和证据不足的事实。在管理页打开 **系统 → 记忆库 → 记忆体检**，点击 **核对来源** 查看可定位的版本。检查只读，处理前请先核实原话。
+
+升级前可在可信源码目录执行 `python scripts/check_upgrade.py dist/astrbot_plugin_seekmemory.zip --astrbot-version 4.30.5`，请替换为实际包路径和宿主版本。详见[离线预检](docs/zh/guides/webui.md#离线检查安装包和升级差异)。
+
 ### 状态与平台诊断
 
 - 在 QQ 官 Bot、Telegram 等 AstrBot 标准私聊中发 **查看陪伴状态**，可查看本人好感度与近 7 天活跃天数、输入量。关系证据不足时不估分。主人可另发 **查看平台状态**。

@@ -9,6 +9,7 @@ _NAMES = {
     "platforms": "查看平台状态",
     "bind": "绑定主人",
     "check": "收发验收",
+    "quality": "记忆体检",
 }
 _ALIASES = {
     "/sm": "记忆帮助",

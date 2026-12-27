@@ -47,7 +47,24 @@ A checksum verifies file integrity only. If the source is unknown, the trusted c
 
 Optionally pass `--tag vX.Y.Z` to the packaging command to check `metadata.yaml`. A mismatch leaves previous artifacts untouched.
 
+### Check packages and upgrades offline
+
+Run the following commands with Python 3.10+ from a trusted source checkout or an existing trusted Gateway folder. Keep the original ZIP filename and place its trusted checksum alongside it. Use `SHA256SUMS` for the plugin or `seekmemory-gateway.zip.sha256` for Gateway. Do not run scripts from the candidate ZIP before verification.
+
+```bash
+python scripts/check_upgrade.py dist/astrbot_plugin_seekmemory.zip --astrbot-version 4.30.5
+python scripts/check_upgrade.py dist/seekmemory-gateway.zip --installed /path/to/SeekMemory-Gateway
+```
+
+Substitute the actual paths and AstrBot version. Either package accepts `--installed` pointing to an existing program folder of the same kind. Omit it for first installation. Without `--astrbot-version`, the check only displays the minimum host requirement. It makes no network requests, never extracts or runs ZIP contents, leaves user settings and databases unopened and makes no installation changes.
+
+- Exit 0 means the selected file checks passed. A checksum alone cannot establish provenance. Matching program files cannot guarantee compatibility with existing data.
+- Exit 1 indicates an integrity or package failure, mismatched product, unsupported host version or downgrade. Stop and resolve the reported issue first.
+- Exit 3 requires manual review. Examples include changed schema files, removed settings, changed setting types or defaults and known missing management APIs. Review migration and rollback notes, stop the host, retain the old package and back up the entire data directory before switching.
+
 ### Check setup with one command
+
+The doctor shows the local build separately from the running process version and runtime gate state. Check the launch folder and autostart service if versions differ. A disabled gate alone is valid. The doctor suggests recovery steps for full queues, historical host errors and missing DSH capture or recall activity. Cumulative counts cannot verify the current turn.
 
 From the extracted directory or checkout, run `/bin/sh start-gateway.command --doctor` or use `python scripts/start_gateway.py --doctor` on Windows. Menu option 8 runs the same check. Keep the original `--data-dir` for custom locations. The check does not start a server, write test messages, connect DSH or call a model.
 
@@ -111,6 +128,8 @@ The home page shows up to 50 recent runs and the last successful read time. The 
 For development, run `pnpm --dir dashboard dev:standalone` and add `--allow-origin http://127.0.0.1:5176` to the service command. Enter `http://127.0.0.1:8766/api/` on the connection page. Allowed origins must be explicit local HTTP origins; other page origins are rejected by default. Stop with Ctrl+C. Restart reads the token from the environment and creates no token file.
 
 ## Memory library
+
+After binding an owner in AstrBot, open the unfiltered library and expand “记忆体检”. Each list fetch checks up to 120 facts from the owner’s private chat and shows up to 12 findings. Use “核对来源” to compare the current revision with the dated source before deciding whether a preference changed. Findings with insufficient evidence have no links. The check never edits, merges or forgets records. The library remains available on older hosts, standalone gateways and when the check fails.
 
 - Filter records by category, state, scope, keyword, and source session. Details can show the Artifact, versions, version-scoped evidence, Sources, and ledger entries.
 - When editing payload, scope, or state, enter a reason and confirm. The server validates the family and checks expectedRevision. If another task changed the record, refresh its detail before deciding whether to retry.

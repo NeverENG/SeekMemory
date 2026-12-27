@@ -62,6 +62,45 @@ class ApiContractTests(unittest.IsolatedAsyncioTestCase):
                     "status", {**result, "budget": {**result["budget"], **change}}
                 )
 
+    async def test_records_link_owner_quality_to_current_visible_revisions(self):
+        access = importlib.import_module("_seekmemory_contract.services.access_service")
+        source = importlib.import_module("_seekmemory_contract.core.source").Source
+        db = self.plugin.store
+        session = "bot:FriendMessage:alice"
+        self.plugin.owner_umo = session
+        services = self.plugin.services
+        services.recall_service.owner_umo = lambda: self.plugin.owner_umo
+        services.access_service = access.AccessService(access.AccessPolicy(owner_umo=session))
+        ids = set()
+        for index in range(2):
+            key = f"quality-source-{index}"
+            text = "我叫林溪"
+            db.sources.append_sources([source(key, key, session, "alice", "user", text,
+                                              "2026-10-01T12:00:00+00:00")])
+            art = artifact.make("memory", {"text": text, "level": "fact"},
+                                scope="private", subject_id="alice", said_by="alice",
+                                shareable="private_only", lineage=artifact.Lineage(sources=(key,)))
+            db.artifacts.commit(art, expected_revision=0, op="create", source_ids=(key,))
+            ids.add(art.header.id)
+        before = list(db.ledger.entries())
+        await self.call("records", username=None, expected=401)
+        payload = await self.call("records")
+        report = payload["quality"]
+        self.assertEqual(report["duplicate"], 1)
+        self.assertEqual({r["id"] for r in report["targets"]}, ids)
+        self.assertTrue(all(r["revision"] == 1 for r in report["targets"]))
+        self.assertNotIn("林溪", str(report))
+        self.assertNotIn(session, str(report))
+        self.assertEqual(before, list(db.ledger.entries()))
+        self.plugin.owner_umo = ""
+        self.assertNotIn("quality", await self.call("records"))
+        self.plugin.owner_umo = session
+        with patch.object(services.recall_service, "owner_umo", return_value="bot:FriendMessage:bob"):
+            self.assertNotIn("quality", await self.call("records"))
+        with patch.object(services.management_service, "memory_quality", side_effect=OSError("private")):
+            fallback = await self.call("records")
+        self.assertEqual(fallback, {"records": payload["records"]})
+
     async def test_companion_status_is_owner_bound_read_only_and_content_free(self):
         access = importlib.import_module("_seekmemory_contract.services.access_service")
         source = importlib.import_module("_seekmemory_contract.core.source").Source

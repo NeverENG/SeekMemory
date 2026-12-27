@@ -14,6 +14,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { afterEach, test } from "node:test"
 import { z } from "zod"
+import { qualitySchema } from "../../src/features/memory/quality.ts"
 import { memoryCollectionSchema } from "../../src/features/memory/model.ts"
 import {
   detailSchema,
@@ -63,7 +64,10 @@ void test("真实后端响应同时满足 OpenAPI 与前端 Zod，覆盖全部�
     packArtwork: artworkSchema,
     packExport: bundleSchema,
     persona: personaResultSchema,
-    records: z.object({ records: memoryCollectionSchema }),
+    records: z.object({
+      records: memoryCollectionSchema,
+      quality: qualitySchema.optional(),
+    }),
     detail: detailSchema,
     status: statusSchema,
     bindOwner: ownerBindingSchema,

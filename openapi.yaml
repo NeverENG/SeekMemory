@@ -1490,9 +1490,72 @@ components:
       - relatedIds
       additionalProperties: false
       description: 统一记忆库投影。版本号唯一且降序，最新版本内容与 text 一致；这些跨字段规则由 Zod 和业务测试补充验证。
+    MemoryQuality:
+      type: object
+      additionalProperties: false
+      required: [checked, limited, duplicate, conflict, evidence, issues, targets]
+      properties:
+        checked:
+          type: integer
+          minimum: 0
+          maximum: 120
+        limited:
+          type: boolean
+        duplicate:
+          type: integer
+          minimum: 0
+        conflict:
+          type: integer
+          minimum: 0
+        evidence:
+          type: integer
+          minimum: 0
+        issues:
+          type: array
+          maxItems: 12
+          items:
+            type: object
+            additionalProperties: false
+            required: [kind, reason, advice, codes]
+            properties:
+              kind:
+                type: string
+                enum: [duplicate, conflict, evidence]
+              reason:
+                type: string
+                minLength: 1
+              advice:
+                type: string
+                minLength: 1
+              codes:
+                type: array
+                maxItems: 4
+                items:
+                  type: string
+                  pattern: '^[0-9a-f]{12}$'
+        targets:
+          type: array
+          maxItems: 48
+          items:
+            type: object
+            additionalProperties: false
+            required: [code, id, revision]
+            properties:
+              code:
+                type: string
+                pattern: '^[0-9a-f]{12}$'
+              id:
+                type: string
+                minLength: 1
+              revision:
+                type: integer
+                minimum: 1
     RecordsResponse:
       type: object
       properties:
+        quality:
+          $ref: '#/components/schemas/MemoryQuality'
+          description: 可选的主人私聊事实体检，关联仅限本次列表中唯一匹配的有效版本。
         records:
           type: array
           items:
