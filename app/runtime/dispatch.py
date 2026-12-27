@@ -410,6 +410,9 @@ class Dispatch:
             event_time=context.event_time,
             received_at=context.received_at,
         )
+        claim = SendClaim(self.store, self.writebacks, session_id, claimed, run_id, guard,
+                          enabled=send_enabled, topic_current=topic_current)
+        generating = request is None
         try:
             if request is not None:
                 # Never pass a reminder or related private memories into a model prompt.
@@ -433,11 +436,8 @@ class Dispatch:
                     guard.raise_if_invalid()
                 if not str(reply or "").strip():
                     raise RuntimeError("empty_response")
-            blocked = await self._send_claimed(
-                SendClaim(self.store, self.writebacks, session_id, claimed, run_id, guard,
-                          enabled=send_enabled, topic_current=topic_current),
-                reply, f"proactive:{run_id}", before_send,
-            )
+            generating = False
+            blocked = await self._send_claimed(claim, reply, f"proactive:{run_id}", before_send)
             if blocked is not None:
                 return blocked
         except (Exception, asyncio.CancelledError) as exc:
@@ -449,6 +449,13 @@ class Dispatch:
             if superseded is not None:
                 return superseded
             try:
+                # A model failure belongs only to the topic that is still eligible.
+                # 生成失败只消耗仍有效的原话题机会，已进入发送的动作按实际结果处理。
+                if generating and topic_current is not None:
+                    try:
+                        claim.raise_if_invalid()
+                    except SendBlocked as revoked:
+                        return RunResult(run_id, session_id, False, error=revoked.code)
                 moment = self._completion_time(moment)
                 state = transitions.snapshot(self.store.get(session_id))
                 if not transitions.proactive_changed(state, claimed):
