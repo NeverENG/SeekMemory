@@ -90,3 +90,18 @@ class Dialogues(unittest.TestCase):
                     target.write_text(json.dumps({**current, field: invalid}))
                     with self.assertRaises(ValueError):
                         compare(path)
+
+    def test_monthly_replay_reaches_the_real_source_boundary_without_a_model(self):
+        run = subprocess.run([sys.executable, "-m", "benchmarks.long_dialogue", "--dry-run"],
+                             cwd=Path(__file__).resolve().parents[1], capture_output=True,
+                             check=True, timeout=150)
+        report = json.loads(run.stdout)
+        self.assertEqual(report["corpus_sha256"],
+                         "a12f618da9450afd216522cf163a7bc5e5b420d3bb3d993c7ad24038f878dc11")
+        self.assertEqual((report["total"], report["program_passed"]), (10, 10))
+        self.assertIsNone(report["model_passed"])
+        for row in report["rows"]:
+            self.assertEqual((row["turns"], row["sources_at_request"]), (26, 51))
+            self.assertIsNone(row["model_passed"])
+        for token in ("FriendMessage", "上个月", "搬家", "speaker", "听我说"):
+            self.assertNotIn(token, json.dumps(report, ensure_ascii=False))

@@ -23,3 +23,23 @@ python -m benchmarks.long_memory > calendar-after.json
 使用同一个评测器运行两个检出，按语料摘要和用例 ID 配对。140 个对话检查覆盖七个主题、跨月、重启、拒绝和多轮转场，另有 64 个偏好检查。按场景族分出 138 个开发样本和 66 个复核样本。两组共用模板和同一作者，不代表独立盲测。这里仅检查插件决策，不评估生成回复。
 
 Run the same evaluator against both checkouts and pair by corpus digest and case ID. The suite has 140 conversation checks across seven topics and 64 preference checks. Scenario families are split into 138 development and 66 review examples. These template-based checks share an author and measure plugin decisions only. They do not establish blind model performance.
+
+## 高频私聊与进展 / Dense conversations and progress
+
+```sh
+for suite in dense_history life_goals life_progress memory_evolution; do
+    python -m benchmarks."$suite" --repo "$BASE" > "$suite-before.json"
+    python -m benchmarks."$suite" > "$suite-after.json"
+done
+python -m benchmarks.long_dialogue --dry-run
+python -m benchmarks.long_dialogue --repo "$BASE" --base-url "$LOCAL_URL" --model "$MODEL" > story-before.json
+python -m benchmarks.long_dialogue --base-url "$LOCAL_URL" --model "$MODEL" > story-after.json
+```
+
+四组离线检查分别包含 159、128、135、84 个模板场景。高频组统计末轮接收和注入耗时，含插件与临时 SQLite 开销，不含建库或模型推理。8192 条是时间窗口内含本次输入和助手回复的总数，超过上限时预期放弃。用同一检出下的评测器和同一语料对照，逐项核对 ID、正确率、退步及时间，不能以新功能的覆盖率推断所有用户体验。
+
+长对话另测十组，每组 26 轮，跨 30 个模拟日。每次请求回放同组真实生成的最近 8 或最多 25 对消息，末轮读取到 51 条记录。程序决策、末轮话题或阶段、倾听意图、收尾和全程提示泄漏分别核对。使用本机回环模型，建议关闭推理输出。干跑使用固定回复，不给模型得分。规则依赖关键词，不代表真人偏好或独立盲测。报告不保存对话正文。
+
+The four offline suites contain 159, 128, 135 and 84 template cases. Dense timing covers final-turn plugin ingestion and injection, including temporary SQLite but excluding setup and inference. The total window includes the latest input and assistant messages. More than 8192 records must suppress the cue. Use one evaluator, matched IDs and the same corpus across both checkouts.
+
+The separate local model replay spans 30 simulated days in ten 26-turn conversations. It retains the last 8 or up to 25 generated user/assistant pairs per story and reaches 51 records before the final answer. It checks program decisions, final stage or listening behavior, closure and prompt marker leakage. Disable reasoning output. Dry runs use fixed replies with no model score. These keyword checks neither measure human preference nor constitute an independent blind test. Reports omit transcripts.
