@@ -218,6 +218,18 @@ class AstrBotRuntimeAdapter:
         )
 
     @classmethod
+    def accepts_reply_callback(cls, event, run_id: str, *, new_response: bool = False) -> bool:
+        """Keep terminal callbacks scoped to their original send / 将终态回调限定在原发送尝试内。"""
+        if cls.episode_recorded(event) or not cls.matches_input(event):
+            return False
+        if cls.get_extra(event, "_seekmemory_failed_run") == run_id:
+            return False
+        if cls.get_extra(event, "_seekmemory_delivery") is None:
+            return True
+        # RunRecorder accepts a single reply per run / 每次运行只接纳一条回复。
+        return not new_response and cls.delivery(event, run_id) is not None
+
+    @classmethod
     def episode_recorded(cls, event) -> bool:
         """Read the existing per-event audit completion marker / 读取既有每事件审计完成标记。"""
         return bool(cls.get_extra(event, "_seekmemory_episode_recorded", False))
