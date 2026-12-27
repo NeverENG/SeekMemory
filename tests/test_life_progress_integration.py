@@ -23,6 +23,11 @@ class StageTest(unittest.TestCase):
             self.assertIsNone(progress_stage(f"我在等{topic}结果", topic))
             self.assertFalse(progress_hint(topic, "上周", [Stage.WAITING]))
 
+    def test_preparation_is_a_past_observation_not_a_current_status(self):
+        cue = progress_hint("演出", "上周", [Stage.PREPARING])
+        self.assertIn("上次你说在准备演出", cue)
+        self.assertIn("不猜", cue)
+
     def test_latest_update_must_not_imply_an_outcome(self):
         stages = [Stage.WAITING, Stage.ACTIVE, Stage.PREPARING]
         cue = progress_hint("面试", "上周", stages)

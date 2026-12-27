@@ -40,10 +40,15 @@ _QUESTIONS = {
 _TOPICS = "|".join(_QUESTIONS)
 _NAMED_TOPICS = "|".join((*_QUESTIONS, *GOALS))
 _RESUME = r"(?:我们|咱们|我想|我还想)?(?:(?:继续|接着)聊(?:聊)?|再?聊聊)"
-_PERIOD = r"(?:上周|上个?星期|上个?月)(?:我跟你|我和你|我们?)?(?:(?:说过|说|提到|提过|聊过)的?|的)?(?:那场|那次|那个)?"
+_PERIOD = (
+    r"(?:我)?(?:上周|上个?星期|上个?月)"
+    r"(?:(?:我跟你|我和你|我们?|跟你|和你)?(?:说过|说|提到|提过|聊过)的?|(?:我跟你|我和你|我们?)?的?)"
+    r"(?:那场|那次|那个)?"
+)
+_SUFFIX = r"(?:的事|那件事|的话题)?"
 _NAMED = re.compile(
-    rf"(?:(?:可以|能不能)?{_RESUME}{_PERIOD}(?P<after>{_NAMED_TOPICS})(?:的事|的话题)?|"
-    rf"(?:还记得)?{_PERIOD}(?P<before>{_NAMED_TOPICS})(?:的事|的话题)?(?:吗[？?])?[，, ]*{_RESUME})"
+    rf"(?:(?:可以|能不能)?{_RESUME}{_PERIOD}(?P<after>{_NAMED_TOPICS}){_SUFFIX}|"
+    rf"(?:(?:你)?还记得)?{_PERIOD}(?P<before>{_NAMED_TOPICS}){_SUFFIX}(?:吗[？?])?[，, ]*{_RESUME})"
     r"(?:吧|呀|好吗|吗)?[。！!？?～~]*"
 )
 _LISTEN = re.compile(

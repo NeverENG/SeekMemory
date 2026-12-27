@@ -185,6 +185,26 @@ class ContinuityTest(unittest.IsolatedAsyncioTestCase):
         prompt = await self.return_prompt("继续聊上周的演出，帮我写个总结", seconds=7 * 86400)
         self.assertNotIn("【跨天续聊】", prompt)
 
+    async def test_spoken_month_reference_keeps_only_latest_stage_after_chatter(self):
+        await fixture.FollowupTest.accept(self, "我明天要面试")
+        self.now += 86400
+        await fixture.FollowupTest.accept(self, "我正在等面试结果")
+        for _ in range(96):
+            self.now += 120
+            await fixture.FollowupTest.accept(self, "今天阳光很好")
+        prompt = await self.return_prompt("还记得我上个月跟你提过的那次面试吗？我想接着聊", seconds=29 * 86400)
+        cue = prompt.partition("【跨天续聊】")[2]
+        self.assertIn("等消息", cue)
+        self.assertNotIn("阳光", cue)
+        self.assertNotIn("我正在等面试结果", cue)
+
+    async def test_spoken_return_keeps_listening_request(self):
+        await fixture.FollowupTest.accept(self, "我明天要搬家")
+        prompt = await self.return_prompt("上个月跟你说的搬家那件事，接着聊吧，先听我说", seconds=30 * 86400)
+        cue = prompt.partition("【跨天续聊】")[2]
+        self.assertIn("不追问", cue)
+        self.assertNotIn("？", cue)
+
     async def test_natural_week_reference_passes_an_unrelated_greeting(self):
         await fixture.FollowupTest.accept(self, "我明天有个面试")
         self.now += 300
