@@ -3,6 +3,8 @@ import { Button } from "@/ui"
 import { SetupProgress } from "@/ui/setup-progress"
 import type { RuntimeStatus } from "../model"
 
+const retrySeconds = 15
+
 export function AstrBotSetup({
   status,
   onRefresh,
@@ -25,6 +27,9 @@ export function AstrBotSetup({
     ].flatMap((row) =>
       row && row.lastAttempt + 300 > now ? [row.lastAttempt + 300] : []
     )
+    const check = status.ownerCheck
+    if (check && !check.confirmed && check.lastAttempt + retrySeconds > now)
+      deadlines.push(check.lastAttempt + retrySeconds)
     if (!deadlines.length) return
     const timer = setTimeout(
       () => setNow(Date.now() / 1000),
@@ -75,12 +80,15 @@ export function AstrBotSetup({
       owner.name +
       "私聊确认收到。试试发送「查看陪伴状态」。"
   else if (!rows) advice = "暂时无法读取收发验收，请检查插件版本并刷新。"
-  else if (owner?.accepted)
-    advice =
-      "SDK 已正常返回，尚未确认送达。请在原私聊按回执提示回复，再刷新验收。"
-  else if (owner)
-    advice =
-      "已尝试发送，未记录 SDK 正常返回。请检查平台连接和发送权限，再发起收发验收。"
+  else if (owner) {
+    const retry =
+      owner.lastAttempt + retrySeconds > now
+        ? "同一私聊 15 秒内不会重复发码。"
+        : "没收到或连续输错 3 次，可重新发送 /sm_check。只用最新回执。"
+    advice = owner.accepted
+      ? `SDK 已正常返回，尚未确认送达。在 ${owner.name} 私聊复制回执最后一行，原样回复后刷新验收。${retry}`
+      : `未记录 SDK 正常返回。请检查平台连接和发送权限。${retry}`
+  }
   return (
     <details
       className="surface-panel p-5 sm:p-6"
