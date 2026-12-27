@@ -241,6 +241,23 @@ class ContinuityTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("不催促恢复", cue)
         self.assertNotIn("？", cue)
 
+    async def test_putting_a_goal_down_without_temporary_qualifier_is_ambiguous(self):
+        await fixture.FollowupTest.accept(self, "我开始练琴了")
+        self.now += 86400
+        await fixture.FollowupTest.accept(self, "我把练琴放下了")
+        prompt = await self.return_prompt("接着聊上个月的练琴", seconds=29 * 86400)
+        self.assertNotIn("【跨天续聊】", prompt)
+
+    async def test_colloquial_restart_does_not_override_listening_request(self):
+        for line in ("我开始跑步了", "我把跑步先放下了", "我又把跑步捡起来了"):
+            await fixture.FollowupTest.accept(self, line)
+            self.now += 86400
+        prompt = await self.return_prompt("继续聊上个月的跑步，先听我说", seconds=27 * 86400)
+        cue = prompt.partition("【跨天续聊】")[2]
+        self.assertIn("不追问", cue)
+        self.assertNotIn("重新开始", cue)
+        self.assertNotIn("捡起来", cue)
+
     async def test_resumed_goal_yields_to_listening_request(self):
         for line in ("我开始跑步了", "我暂停了跑步", "我又开始跑步了"):
             await fixture.FollowupTest.accept(self, line)

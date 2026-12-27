@@ -39,6 +39,19 @@ def goal_step(line: str, topic: str) -> GoalStep | None:
         return GoalStep.INTENT
     if re.fullmatch(rf"我(?:今天|这周|最近)?(?:刚刚|刚)?开始{topic}{_END}", line):
         return GoalStep.STARTED
+    # Require an explicit temporary qualifier. Bare “放下” can mean giving up.
+    # 单说“放下”也可能是放弃，只接纳明确的临时停顿。
+    if re.fullmatch(
+        rf"我(?:最近|这周|今天)?(?:(?:暂时|先)把{topic}(?:这件事)?|"
+        rf"把{topic}(?:这件事)?(?:暂时|先))(?:放下|搁置)(?:了|啦)[。！!]*", line
+    ):
+        return GoalStep.PAUSED
+    if re.fullmatch(
+        rf"我(?:最近|这周|今天)?(?:又|重新)?把{topic}(?:这件事)?(?:重新|又)?捡起来(?:了|啦)[。！!]*", line
+    ):
+        return GoalStep.RESUMED
+    if re.fullmatch(rf"我(?:最近|这段时间|这阵子)(?:每天都在|一直在){topic}{_END}", line):
+        return GoalStep.KEEPING
     if re.fullmatch(rf"我(?:最近|这周|今天)?(?:暂时|先)?暂停了?{topic}{_END}", line):
         return GoalStep.PAUSED
     if re.fullmatch(rf"我(?:最近|这周|今天)?(?:重新|又)开始{topic}{_END}", line):
@@ -65,11 +78,14 @@ def goal_hint(topic: str, period: str, newest_first: list[GoalStep]) -> str:
         return (f"【跨天续聊】对方想聊{period}的{topic}，当时暂停了。"
                 f"轻轻接住当时的停顿，例如“上次你说先暂停{topic}，我听你慢慢说。”"
                 "不追问原因，不催促恢复，不假定现在的状态。")
+    if step == GoalStep.RESUMED:
+        return (f"【跨天续聊】对方想聊{period}的{topic}，当时重新开始了。"
+                f"用一个简短的问句，问对方那时重新开始{topic}的感受。"
+                "不追问原因，不假定现状、感受、成果或持续时长。")
     example = {
         GoalStep.INTENT: f"上次你说想开始{topic}，后来有机会试试吗？",
         GoalStep.STARTED: f"上次你刚开始{topic}，后来感觉怎么样？",
         GoalStep.KEEPING: f"上次你说还在坚持{topic}，后来怎么样了？",
-        GoalStep.RESUMED: f"上次你说重新开始{topic}了，那时感觉怎么样？",
     }[step]
     return (f"【跨天续聊】对方想接着聊{period}的{topic}，{step.value}{topic}。"
             f"只承接当时的状态，例句：“{example}”"

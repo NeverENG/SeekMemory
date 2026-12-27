@@ -69,3 +69,15 @@ class LongitudinalTest(unittest.TestCase):
         self.assertEqual(len({row["id"] for row in result["rows"]}), 128)
         self.assertEqual(sum(row["expected"] for row in result["rows"]), 48)
         self.assertFalse([r["id"] for r in result["rows"] if r["emitted"] != r["expected"]])
+
+    def test_colloquial_goals_require_an_explicit_first_person_update(self):
+        run = subprocess.run([sys.executable, "-m", "benchmarks.life_goals", "--colloquial"],
+                             cwd=Path(__file__).resolve().parents[1], capture_output=True,
+                             check=True, timeout=90)
+        result = json.loads(run.stdout)
+        self.assertEqual(result["corpus_sha256"],
+                         "3c9d5312220faa09d1d7605618089af66acecb8d1575de215453af0c17bbc0d5")
+        self.assertEqual((result["passed"], result["total"]), (160, 160))
+        self.assertEqual(len({row["id"] for row in result["rows"]}), 160)
+        self.assertEqual(sum(row["expected"] for row in result["rows"]), 64)
+        self.assertFalse([r["id"] for r in result["rows"] if r["emitted"] != r["expected"]])

@@ -78,17 +78,55 @@ def break_cases() -> list[Case]:
     return result
 
 
+def colloquial_cases() -> list[Case]:
+    """Keep informal reports separate from hypothetical, quoted or withdrawn updates."""
+    result = []
+    for i, topic in enumerate(("画画", "练琴", "读书", "学英语", "游泳", "跑步", "练字", "学车")):
+        start = f"我开始{topic}了"
+        pause = f"我把{topic}先放下了"
+        resume = f"我又把{topic}捡起来了"
+        keeping = f"我这段时间每天都在{topic}"
+        history = ("路上买了花", "下雨了") * 30
+
+        def add(key: str, *lines: str, **options) -> None:
+            result.append(Case(f"{key}_{i}", topic, lines, **options))
+
+        add("shelved", start, pause, stage=LABELS[3])
+        add("aside", start, f"我最近把{topic}这件事暂时搁置了。", stage=LABELS[3], monthly=False)
+        add("picked", start, pause, resume, stage=LABELS[4])
+        add("again", start, pause, *history, f"我把{topic}重新捡起来了！", stage=LABELS[4], restart=True)
+        add("habit", start, keeping, stage=LABELS[2])
+        add("steady", start, f"我最近一直在{topic}", stage=LABELS[2])
+        add("habit_after", start, pause, resume, keeping, stage=LABELS[2])
+        add("break_again", start, pause, resume, f"我暂时把{topic}放下了", stage=LABELS[3])
+        add("intent", start, f"我准备把{topic}先放下了")
+        add("denied", start, f"我没把{topic}放下")
+        add("someone", start, f"我朋友把{topic}先放下了")
+        add("quoted", start, f"他说“{pause}”")
+        add("future", start, pause, f"我打算把{topic}捡起来了")
+        add("maybe", start, pause, f"我又把{topic}捡起来了？")
+        add("no_anchor", pause, resume)
+        add("no_pause", start, resume)
+        add("implicit", start, pause, keeping)
+        add("withdraw", start, pause, "这件事别再问了", resume)
+        add("privacy", start, pause, resume, "这事要保密")
+        add("group", start, pause, resume, group=True)
+    return result
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=ROOT)
-    parser.add_argument("--breaks", action="store_true", help="Evaluate pauses and restarts separately")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--colloquial", action="store_true", help="Evaluate informal progress reports")
+    mode.add_argument("--breaks", action="store_true", help="Evaluate pauses and restarts separately")
     args = parser.parse_args()
     repo = args.repo.resolve()
     sys.path.insert(0, str(repo / "tests"))
     import test_dialogue_correction_integration as fixture
     if not Path(inspect.getfile(fixture.fixture.AstrBotPlugin.start)).resolve().is_relative_to(repo):
         raise RuntimeError("mixed host revisions")
-    corpus = break_cases() if args.breaks else cases()
+    corpus = colloquial_cases() if args.colloquial else break_cases() if args.breaks else cases()
     digest = hashlib.sha256(json.dumps([asdict(c) for c in corpus], sort_keys=True).encode()).hexdigest()
     rows = [asyncio.run(evaluate(c, fixture, labels=LABELS)) for c in corpus]
     print(json.dumps({"revision": revision(repo), "production_sha256": production_digest(repo),
