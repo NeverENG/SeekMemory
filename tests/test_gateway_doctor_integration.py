@@ -53,6 +53,36 @@ class DoctorTest(unittest.TestCase):
             time.sleep(0.03)
         return json.loads(self.runtime.read_bytes())
 
+    def test_directory_mistakes_stop_before_setup_and_keep_files_private(self):
+        profile = self.home / "profiles/private-profile"
+        profile.mkdir(parents=True)
+        (profile / "package.json").write_bytes(b"{}")
+        for conflict in ("file", "memory.db", ".gateway.lock"):
+            with self.subTest(conflict=conflict):
+                self.folder = self.home / f"private-directory-{conflict}"
+                self.command[-1] = str(self.folder)
+                if conflict == "file":
+                    self.folder.write_bytes(b"private-message")
+                else:
+                    (self.folder / conflict).mkdir(parents=True)
+                before = set(self.home.rglob("*"))
+                report = json.loads(self.doctor(1, "--strict", "--json"))
+                self.assertFalse(report["checks"]["discovery"])
+                hint = report["messages"][-1]
+                self.assertIn("--data-dir", hint)
+                self.assertIn("memory.db" if conflict == "file" else conflict, hint)
+                for mode in ([], ["--launch"]):
+                    result = subprocess.run([*self.command, *mode], cwd=self.home, env=self.env,
+                                            text=True, encoding="utf8", capture_output=True, timeout=10)
+                    self.assertEqual(result.returncode, 1)
+                    output = result.stdout + result.stderr
+                    self.assertIn("--data-dir", output)
+                    for marker in ("Traceback", "private-", "DSH 自动接入"):
+                        self.assertNotIn(marker, output)
+                self.assertEqual(set(self.home.rglob("*")), before)
+                if conflict == "file":
+                    self.assertEqual(self.folder.read_bytes(), b"private-message")
+
     def test_missing_runtime_is_read_only_and_node_is_optional(self):
         profile = self.home / "profiles/private-profile"
         profile.mkdir(parents=True)

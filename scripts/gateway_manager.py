@@ -25,6 +25,25 @@ DSH = ROOT / "adapters/dsh"
 PROFILE_NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]*")
 
 
+def data_directory_issue(folder: Path) -> str | None:
+    """Detect common path mistakes before setup, without opening or creating user files."""
+    try:
+        if not stat.S_ISDIR(folder.stat().st_mode):
+            return "--data-dir 应指向存放 memory.db 的目录，请勿传入数据库文件。"
+        for name in ("memory.db", ".gateway.lock"):
+            try:
+                mode = (folder / name).stat().st_mode
+            except FileNotFoundError:
+                continue
+            if not stat.S_ISREG(mode):
+                return f"--data-dir 中的 {name} 应为普通文件。请核对原数据目录，不要删除或覆盖已有内容。"
+    except FileNotFoundError:
+        return None  # A fresh installation creates the directory on startup.
+    except OSError:
+        return "无法访问 --data-dir，请检查上级目录和访问权限。"
+    return None
+
+
 def profile_root() -> Path:
     return Path(os.environ.get("DSH_HOME") or Path.home() / ".dsh") / "profiles"
 
