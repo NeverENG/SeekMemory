@@ -47,3 +47,7 @@ The separate local model replay spans 30 simulated days in ten 26-turn conversat
 目标对话的末轮还要提到坚持状态。两组目标样本未提供作品、题材或坚持时长，评分会用关键词排查这几类额外断言。该检查无法识别所有编造内容，比较时须保持评分脚本摘要一致。
 
 The final goal reply must recall the reported effort. The two goal fixtures specify no work, subject matter or duration. Keyword checks flag some unsupported details and cannot detect every fabrication. Compare only runs with matching evaluator hashes.
+
+单独运行 `python -m benchmarks.life_goals --breaks`，可用 `--repo` 选择待测版本。128 个补充场景覆盖 8 种目标，其中 48 个需要承接，80 个应当克制。原有目标测试集保持独立。测试只核对私聊提示，不生成模型回复。
+
+Run `python -m benchmarks.life_goals --breaks` with an optional `--repo` to check 128 additional pause and restart cases across eight goals. The separate suite expects 48 cues and 80 abstentions. It checks private prompt injection without generating model responses.

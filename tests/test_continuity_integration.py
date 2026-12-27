@@ -231,6 +231,26 @@ class ContinuityTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("等消息", cue)
         self.assertNotIn("？", cue)
 
+    async def test_paused_goal_does_not_prompt_for_a_restart(self):
+        await fixture.FollowupTest.accept(self, "我开始练琴了")
+        self.now += 86400
+        await fixture.FollowupTest.accept(self, "我暂停练琴了")
+        prompt = await self.return_prompt("接着聊上个月的练琴", seconds=29 * 86400)
+        cue = prompt.partition("【跨天续聊】")[2]
+        self.assertIn("当时暂停了", cue)
+        self.assertIn("不催促恢复", cue)
+        self.assertNotIn("？", cue)
+
+    async def test_resumed_goal_yields_to_listening_request(self):
+        for line in ("我开始跑步了", "我暂停了跑步", "我又开始跑步了"):
+            await fixture.FollowupTest.accept(self, line)
+            self.now += 86400
+        prompt = await self.return_prompt("继续聊上个月的跑步，先听我说", seconds=27 * 86400)
+        cue = prompt.partition("【跨天续聊】")[2]
+        self.assertIn("不追问", cue)
+        self.assertNotIn("重新开始", cue)
+        self.assertNotIn("？", cue)
+
     async def test_named_listening_does_not_bypass_a_refusal(self):
         await fixture.FollowupTest.accept(self, "我明天要面试")
         self.now += 86400

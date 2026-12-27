@@ -57,3 +57,15 @@ class LongitudinalTest(unittest.TestCase):
         self.assertEqual((result["passed"], result["total"]), (128, 128))
         self.assertEqual(len({row["id"] for row in result["rows"]}), 128)
         self.assertFalse([r["id"] for r in result["rows"] if r["emitted"] != r["expected"]])
+
+    def test_explicit_breaks_and_restarts_require_a_consistent_history(self):
+        run = subprocess.run([sys.executable, "-m", "benchmarks.life_goals", "--breaks"],
+                             cwd=Path(__file__).resolve().parents[1], capture_output=True,
+                             check=True, timeout=90)
+        result = json.loads(run.stdout)
+        self.assertEqual(result["corpus_sha256"],
+                         "445a7effe9549aa503837b24bbd1a31a1dc897858335c58bb84dadaedba149ce")
+        self.assertEqual((result["passed"], result["total"]), (128, 128))
+        self.assertEqual(len({row["id"] for row in result["rows"]}), 128)
+        self.assertEqual(sum(row["expected"] for row in result["rows"]), 48)
+        self.assertFalse([r["id"] for r in result["rows"] if r["emitted"] != r["expected"]])
