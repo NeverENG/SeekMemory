@@ -15,6 +15,22 @@ The console loads the editor when you first open “编辑与审计”. If loadi
 
 The sidebar refresh button reads the console status again. Switching pages, opening an editor or entering text while waiting discards the late refresh. If the read fails, the current page stays open and you can select “重试刷新”. Expired sessions still disconnect.
 
+## First-run guide
+
+### AstrBot owner chat
+
+Open “系统 → 运行与任务” and expand “AstrBot 接入向导”. The home page also links to setup before binding. Existing owners start with the guide collapsed.
+
+1. Check the engine, ledger and journal. Resolve any errors first and keep a backup if ledger verification fails.
+2. Configure a default chat model in AstrBot. After binding, the guide checks the owner chat's model configuration. It makes no model request. Send an ordinary chat message separately to test generation.
+3. Enable the plugin and platform adapter. Send “绑定主人” in your own private chat with the bot and confirm the eight-digit binding code in the dashboard. If prompted, reload the plugin and reopen the dashboard.
+4. Send `/sm_check` in the same owner chat. Within five minutes, reply with “确认收到”, a space and the six digits from the receipt. Select “刷新验收” in the guide.
+5. Completion requires the first three steps and confirmation of the latest owner receipt. The five-minute platform totals include other chats. A normal SDK return does not prove delivery. Other users cannot confirm the owner receipt. Expired checks can be repeated without reinstalling or rebinding.
+
+### Standalone gateway
+
+Open “网关连接详情” from the header and follow “DSH 接入向导” to check the gateway, adapter and host model. This flow needs no AstrBot owner. Confirm that you configured a chat model in DeepSeek Harness. Leave the drawer open, send an ordinary message and wait for both capture and recall counters to increase in the current window. Confirm that you received the reply. Resolve HTTP or host errors before restarting the count. Update the gateway if host error counts are unavailable. Closing the drawer, losing the connection or restarting the count clears the confirmations. The guide verifies setup only. Use recall diagnostics to check memory matches.
+
 ## Build the local gateway bundle
 
 Before opening the Dashboard, the launcher checks the scripts, styles, fonts and images for this build. In a source checkout it attempts a rebuild when files are missing or damaged. If the launcher reports incomplete Dashboard assets, verify the ZIP checksum and extract the complete bundle again. Keep your memory directory intact.

@@ -1,3 +1,4 @@
+import { GatewaySetup } from "./gateway-setup"
 import { AutomaticMemory } from "./automatic-memory"
 import { useEffect, useRef, useState } from "react"
 import { GatewayCommand } from "./gateway-command"
@@ -94,6 +95,9 @@ export function GatewayStatus({
             <p className="mt-1 text-xs leading-5 wrap-anywhere text-muted-foreground">
               运行中网关版本 · {data.appVersion ?? "未知"}
             </p>
+          )}
+          {observation && data && !data.ledgerInvalid && (
+            <GatewaySetup data={data} observation={observation} />
           )}
           <div className="my-4 rounded-xl border bg-muted/30 p-4" role="status">
             <h3

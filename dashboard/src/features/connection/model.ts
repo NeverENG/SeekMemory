@@ -103,6 +103,33 @@ export function observeActivity(
   }
 }
 
+export function gatewaySetupProgress(
+  data: GatewayActivity,
+  observation: ActivityWindow,
+  model: boolean
+) {
+  const linked = data.dshSetup === "linked" || !!data.dsh?.captures
+  const error =
+    observation.newErrors > 0 ||
+    (observation.newHostErrors ?? 0) > 0 ||
+    data.dsh?.health === "error"
+  const tested =
+    observation.newCaptures > 0 &&
+    observation.newRecalls > 0 &&
+    !error &&
+    observation.newHostErrors !== null
+  let advice = "请先按下方提示接入 DSH 适配器。"
+  if (error) advice = "请先排查请求或宿主错误，再重新计数。"
+  else if (linked && !model)
+    advice = "请在 DeepSeek Harness 中配置对话模型。网关无法代为检测模型。"
+  else if (linked && observation.newHostErrors === null)
+    advice = "无法核对宿主错误次数，请更新网关后重新计数。"
+  else if (linked && !tested)
+    advice =
+      "保持详情打开，在 DSH 中发一句「你好」，等待本轮捕获和召回请求都增加。"
+  return { linked, tested, advice }
+}
+
 function setupAdvice(setup: GatewayActivity["dshSetup"]) {
   switch (setup) {
     case "none":

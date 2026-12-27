@@ -73,6 +73,18 @@ export function HomePage({
             </a>
           )}
         </div>
+        {status &&
+          !client.traceSource &&
+          status.ownerBindingAvailable &&
+          !status.companion &&
+          !status.config["owner_umo"] && (
+            <a
+              className="console-link mt-4 min-h-9"
+              href="#/system?section=runtime"
+            >
+              首次接入 AstrBot · 检查配置并绑定主人 <ArrowUpRight size={16} />
+            </a>
+          )}
       </section>
       <div className="console-home-grid">
         <section className="console-panel event-terminal">
