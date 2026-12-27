@@ -113,21 +113,26 @@ export function gatewaySetupProgress(
     observation.newErrors > 0 ||
     (observation.newHostErrors ?? 0) > 0 ||
     data.dsh?.health === "error"
-  const tested =
-    observation.newCaptures > 0 &&
-    observation.newRecalls > 0 &&
-    !error &&
-    observation.newHostErrors !== null
+  const verifiable = !error && observation.newHostErrors !== null
+  const captured = verifiable && observation.newCaptures > 0
+  const recalled = verifiable && observation.newRecalls > 0
+  const tested = captured && recalled
   let advice = "请先按下方提示接入 DSH 适配器。"
   if (error) advice = "请先排查请求或宿主错误，再重新计数。"
   else if (linked && !model)
     advice = "请在 DeepSeek Harness 中配置对话模型。网关无法代为检测模型。"
-  else if (linked && observation.newHostErrors === null)
+  else if (observation.newHostErrors === null)
     advice = "无法核对宿主错误次数，请更新网关后重新计数。"
+  else if (captured && !recalled)
+    advice =
+      "本轮已有捕获，尚未观察到召回。若只需捕获，可停在这一步。若对话结束后仍无召回，请检查适配器是否启用了 injectRecall。"
+  else if (recalled && !captured)
+    advice =
+      "本轮已观察到召回，尚未观察到捕获。请在 DSH 中发一条普通文字消息。若捕获仍为零，请检查宿主日志中的捕获错误。"
   else if (linked && !tested)
     advice =
       "保持详情打开，在 DSH 中发一句「你好」，等待本轮捕获和召回请求都增加。"
-  return { linked, tested, advice }
+  return { linked, captured, recalled, tested, advice }
 }
 
 function setupAdvice(setup: GatewayActivity["dshSetup"]) {
@@ -148,7 +153,11 @@ function setupAdvice(setup: GatewayActivity["dshSetup"]) {
 }
 
 /** Gateway reachability, latest DSH request and global backlog are separate signals. */
-export function gatewayGuidance(data: GatewayActivity | null, error: boolean) {
+export function gatewayGuidance(
+  data: GatewayActivity | null,
+  error: boolean,
+  observation?: ActivityWindow | null
+) {
   if (error)
     return {
       label: "状态读取失败",
@@ -202,14 +211,12 @@ export function gatewayGuidance(data: GatewayActivity | null, error: boolean) {
         "后台检查也会产生请求。请在 DeepSeek Harness 中发一条消息，观察捕获次数是否增加。若仍为零，请核对宿主是否已加载适配器。",
       problem: false,
     }
-  return {
-    label,
-    title: "DSH 最近一次请求成功",
-    problem: false,
-    detail: data.pending
-      ? "网关仍有待抽取消息。请查看下方的宿主抽取设置说明。"
-      : "在宿主中发一条消息，观察本轮捕获请求是否增加。",
-  }
+  let detail = "在宿主中发一条消息，观察本轮捕获请求是否增加。"
+  if (data.pending)
+    detail = "网关仍有待抽取消息。请查看下方的宿主抽取设置说明。"
+  else if (observation?.newCaptures)
+    detail = "本轮已观察到捕获请求。计数包含助手回复和重试。"
+  return { label, title: "DSH 最近一次请求成功", problem: false, detail }
 }
 
 export type GatewayMode = "panel" | "single" | "multiple"

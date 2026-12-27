@@ -69,7 +69,11 @@ export function GatewayStatus({
   }, [read, open, attempt])
 
   const row = data?.dsh
-  const { label, title, detail, problem } = gatewayGuidance(data, error)
+  const { label, title, detail, problem } = gatewayGuidance(
+    data,
+    error,
+    observation
+  )
   return (
     <div className="relative">
       <Button

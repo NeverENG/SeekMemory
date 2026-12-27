@@ -31,6 +31,8 @@ Open “系统 → 运行与任务” and expand “AstrBot 接入向导”. The
 
 Open “网关连接详情” from the header and follow “DSH 接入向导” to check the gateway, adapter and host model. This flow needs no AstrBot owner. Confirm that you configured a chat model in DeepSeek Harness. Leave the drawer open, send an ordinary message and wait for both capture and recall counters to increase in the current window. Confirm that you received the reply. Resolve HTTP or host errors before restarting the count. Update the gateway if host error counts are unavailable. Closing the drawer, losing the connection or restarting the count clears the confirmations. The guide verifies setup only. Use recall diagnostics to check memory matches.
 
+The wizard shows capture and recall requests separately. If only capture appears, wait for the conversation to finish. Capture-only users can stop here. For recall, check the DSH adapter’s `injectRecall` setting. If only recall appears, send a plain text message and check the host logs if capture stays at zero. Neither signal alone completes verification.
+
 ## Build the local gateway bundle
 
 Before opening the Dashboard, the launcher checks the scripts, styles, fonts and images for this build. In a source checkout it attempts a rebuild when files are missing or damaged. If the launcher reports incomplete Dashboard assets, verify the ZIP checksum and extract the complete bundle again. Keep your memory directory intact.

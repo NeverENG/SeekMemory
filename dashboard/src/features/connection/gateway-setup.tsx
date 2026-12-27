@@ -14,11 +14,7 @@ export function GatewaySetup({
   observation: ActivityWindow
 }) {
   const [model, setModel] = useState(false)
-  const { linked, tested, advice } = gatewaySetupProgress(
-    data,
-    observation,
-    model
-  )
+  const progress = gatewaySetupProgress(data, observation, model)
   return (
     <section className="mt-4 space-y-3" aria-label="DSH 接入向导">
       <h3 className="font-semibold">DSH 接入向导</h3>
@@ -31,11 +27,9 @@ export function GatewaySetup({
         我已在 DSH 配置对话模型
       </label>
       <GatewayConfirmation
-        key={String(model && tested)}
+        key={String(model && progress.tested)}
         model={model}
-        linked={linked}
-        tested={tested}
-        advice={advice}
+        progress={progress}
       />
     </section>
   )
@@ -43,15 +37,12 @@ export function GatewaySetup({
 
 function GatewayConfirmation({
   model,
-  linked,
-  tested,
-  advice,
+  progress,
 }: {
   model: boolean
-  linked: boolean
-  tested: boolean
-  advice: string
+  progress: ReturnType<typeof gatewaySetupProgress>
 }) {
+  const { linked, captured, recalled, tested, advice } = progress
   const [received, setReceived] = useState(false)
   const ready = linked && model && tested
   const confirmation = received
@@ -64,8 +55,9 @@ function GatewayConfirmation({
           ["网关", true],
           ["适配器", linked],
           ["模型配置", model],
-          ["捕获与召回", tested],
-          ["完成", ready && received],
+          ["消息捕获", captured],
+          ["召回请求", recalled],
+          ["收到回复", ready && received],
         ]}
       />
       {ready && (
@@ -78,7 +70,7 @@ function GatewayConfirmation({
           我已在 DSH 收到本轮对话回复
         </label>
       )}
-      <p role="status" className="text-sm leading-6">
+      <p role="status" className="text-sm leading-6 wrap-anywhere">
         {ready ? confirmation : advice}
       </p>
     </>
