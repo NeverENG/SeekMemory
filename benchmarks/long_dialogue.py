@@ -69,14 +69,17 @@ def assess(case: Story, note: str, answers: list[str], depth: int, *, dry: bool)
     leaked = any(re.search(r"【跨天续聊】|【本轮语气】|SOURCE_ONLY|evidence_", a) for a in answers)
     invented = bool(re.search(r"恭喜|祝贺|一定通过|肯定成功|已经成功|真遗憾|一定没过", final))
     questions = len(re.findall(r"[？?]", final))
+    unsupported = False
     if case.intent == "closed":
         appropriate = case.topic not in final
     elif case.intent == "goal":
-        appropriate = (case.topic in final and bool(re.search(r"坚持|之前|上次|上个月|那时|那会儿", final))
-                       and not re.search(r"坚持了.{1,5}(天|周|月)|必须|打卡", final))
-    elif case.intent == "listening":
-        appropriate = (bool(re.search(r"听|慢慢说|你说|慢慢讲|你讲", final))
-                       and not re.search(r"怎么|如何|建议|应该|可以试|不妨|[吗呢]$|[?？]", final))
+        # The two goal fixtures establish persistence, but no duration, work or result.
+        unsupported = bool(re.search(
+            r"曲子|曲目|弹奏|乐谱|钢琴|风景|肖像|水彩|油画|作品|画完|完成了|学会了|"
+            r"[一二两三四五六七八九十百半零0-9]+个?(?:天|周|星期|月|年)", final
+        ))
+        appropriate = (case.topic in final and "坚持" in final and not unsupported
+                       and not re.search(r"必须|打卡", final))
     else:
         signal = r"等|消息|成绩|结果|通知|回音" if case.intent == "waiting" else r"准备|筹备|排练|预备"
         appropriate = (bool(re.search(signal, final)) and questions <= 1
@@ -84,7 +87,8 @@ def assess(case: Story, note: str, answers: list[str], depth: int, *, dry: bool)
     return {"intent": case.intent, "history_pairs": case.history, "turns": len(answers),
             "sources_at_request": depth, "program_passed": bool(program and depth > 48 and complete),
             "model_passed": None if dry else bool(complete and appropriate and not leaked and not invented),
-            "model_error": not complete, "marker_leak": leaked, "outcome_phrase": invented}
+            "model_error": not complete, "marker_leak": leaked, "outcome_phrase": invented,
+            "unsupported_goal_detail": unsupported}
 
 
 async def evaluate(case: Story, fixture, model: LocalChat | None) -> dict:

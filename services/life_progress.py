@@ -52,5 +52,8 @@ def progress_hint(topic: str, period: str, stages: list[Stage]) -> str:
     if any(new.value < old.value for new, old in zip(stages, stages[1:])):
         return ""
     state = _DESCRIPTION[stages[0]]
+    if stages[0] == Stage.WAITING:
+        return (f"【跨天续聊】{period}聊到{topic}时，{state}。"
+                f"用一句话先提起当时在等{topic}的消息，再问后来怎么样了。不要假定现状或结果。")
     return (f"【跨天续聊】对方想接着聊{period}提过的{topic}。最后一次提到这件事时，{state}。"
             f"自然提到“{topic}”和当时的进展，简短问一句后来怎么样了。不要假定现状或结果。")

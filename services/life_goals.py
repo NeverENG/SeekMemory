@@ -47,5 +47,12 @@ def goal_hint(topic: str, period: str, newest_first: list[GoalStep]) -> str:
         rest = rest[1:]
     if any(step != GoalStep.KEEPING for step in rest):
         return ""
-    return (f"【跨天续聊】对方想接着聊{period}提过的{topic}，{newest_first[0].value}{topic}。"
-            "接住当时的进展，给对方自己说近况的空间。不要假定现在仍在坚持、推算时长或催促打卡。")
+    step = newest_first[0]
+    example = {
+        GoalStep.INTENT: f"上次你说想开始{topic}，后来有机会试试吗？",
+        GoalStep.STARTED: f"上次你刚开始{topic}，后来感觉怎么样？",
+        GoalStep.KEEPING: f"上次你说还在坚持{topic}，后来怎么样了？",
+    }[step]
+    return (f"【跨天续聊】对方想接着聊{period}的{topic}，{step.value}{topic}。"
+            f"只承接当时的状态，例句：“{example}”"
+            "用自己的话简短问一次，不补充感受、作品或成果，不假定现状、推算时长或催促打卡。")
