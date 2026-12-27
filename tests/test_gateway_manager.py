@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import plistlib
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -57,6 +58,18 @@ class GatewayManagement(unittest.TestCase):
         (folder / "package.json").write_text("{}")
         self.assertEqual(manager.menu(), ["--connect-dsh", "web", "--enable-autostart"])
         prompt.assert_called_once()
+
+    def test_optional_node_version_probe_is_bounded(self):
+        with patch.object(manager.subprocess, "run", side_effect=subprocess.TimeoutExpired("node", 2)) as run:
+            self.assertFalse(manager.node_for_dsh())
+            run.assert_called_once_with(["node", "--version"], capture_output=True, timeout=2, check=True)
+
+    def test_status_recovers_if_node_disappears_after_version_check(self):
+        with patch.object(manager, "node_for_dsh", return_value=True), \
+             patch.object(manager.subprocess, "run", side_effect=PermissionError), \
+             patch("scripts.gateway_doctor.gateway_status", return_value=1) as fallback:
+            self.assertEqual(manager.status(self.folder, False), 1)
+            fallback.assert_called_once_with(self.folder)
 
     def test_setup_hint_is_bounded_and_does_not_read_profile_contents(self):
         self.assertEqual(manager.dsh_setup(), "none")
