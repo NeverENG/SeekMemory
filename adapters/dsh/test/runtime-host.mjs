@@ -200,3 +200,86 @@ test('disabling memory injection does not disable the independent server runtime
   assert.deepEqual(result, { ...turn.decision, kind: 'reject' });
   assert.equal(calls.some((call) => ['/runtime/context', '/recall'].includes(call.route)), false);
 });
+
+test('automatic extraction coalesces replies, respects backoff and stops on disposal', async t => {
+  const { startExtractLoop } = await import('../src/extract-bridge.js');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let calls = 0;
+  const kernel = { async plan() {
+    calls++;
+    return calls === 3 ? { ok: false, reason: 'timeout' } : { ok: true, data: null };
+  } };
+  const tick = async ms => {
+    t.mock.timers.tick(ms);
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  const config = { extractEnabled: true, llmModel: 'test', llmProvider: 'test' };
+  const loop = startExtractLoop({ ctx: {}, config, kernel });
+  t.after(() => loop.stop());
+  await tick(5000);
+  assert.equal(calls, 1);
+  loop.wake();
+  await tick(1000);
+  loop.wake();
+  await tick(1000);
+  assert.equal(calls, 2);
+  await tick(58000);
+  assert.equal(calls, 2, 'previous idle timer was cancelled');
+  await tick(2000);
+  assert.equal(calls, 3);
+  loop.wake();
+  await tick(60000);
+  assert.equal(calls, 3, 'failure backoff cannot be shortened');
+  await tick(60000);
+  assert.equal(calls, 4);
+  loop.wake();
+  loop.stop();
+  loop.wake();
+  const disabled = startExtractLoop({ ctx: {}, config: { ...config, extractEnabled: false }, kernel });
+  disabled.wake();
+  await tick(120000);
+  assert.equal(calls, 4);
+});
+
+test('reply arriving during a plan request wakes only after an idle result', async t => {
+  const { startExtractLoop } = await import('../src/extract-bridge.js');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let calls = 0, resolve;
+  const kernel = { plan() { calls++; return new Promise(done => { resolve = done; }); } };
+  const loop = startExtractLoop({ ctx: {}, config: { extractEnabled: true, llmModel: 'test', llmProvider: 'test' }, kernel });
+  t.after(() => loop.stop());
+  t.mock.timers.tick(5000);
+  loop.wake();
+  t.mock.timers.tick(60000);
+  assert.equal(calls, 1);
+  resolve({ ok: true, data: null });
+  await new Promise(done => setImmediate(done));
+  t.mock.timers.tick(2000);
+  assert.equal(calls, 2);
+  loop.stop();
+  resolve({ ok: true, data: null });
+});
+
+test('only successful final assistant capture signals extraction', async () => {
+  const { registerHostHooks } = await import('../src/host-dsh.js');
+  const ctx = host();
+  let wakes = 0;
+  const runtime = { async event(kind, subject, data) {
+    return { ok: data.text !== 'failed', attempted: true };
+  } };
+  const config = { enabled: true, subjectKey: 'fixture' };
+  const { disposers } = registerHostHooks({ ctx, config, runtime, onReplyCaptured: () => wakes++ });
+  const { session } = user(ctx);
+  const emit = data => ctx.handlers.get('session/event')[0](session, { type: 'assistant/message', data });
+  emit({ text: 'failed' });
+  emit({ text: 'tool', message: { content: [{ type: 'tool-call' }] } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(wakes, 0);
+  emit({ text: 'final' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(wakes, 1);
+  emit({ text: 'late' });
+  for (const dispose of disposers) dispose();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(wakes, 1);
+});

@@ -224,12 +224,11 @@ export function apply(ctx, rawConfig) {
   };
   try {
     logger?.info?.('开始注册钩子');
-    registerHostHooks({ ctx, config: cfg, kernel, logger, runtime, disposers: hooks.disposers });
-    logger?.info?.(`钩子注册完成，共 ${hooks.disposers.length} 个 disposer`);
-
-    // M5：拉取式抽取循环（默认关）。它自己不抢资源，空闲 60s 一次 plan。
     const extract = startExtractLoop({ ctx, config: cfg, kernel, logger });
     hooks.disposers.push(() => extract.stop());
+    registerHostHooks({ ctx, config: cfg, kernel, logger, runtime,
+      onReplyCaptured: extract.wake, disposers: hooks.disposers });
+    logger?.info?.(`钩子注册完成，共 ${hooks.disposers.length} 个 disposer`);
   } catch (err) {
     dispose();
     logger?.error?.(`钩子注册失败，插件降级为不工作: ${errBrief(err)}`);
