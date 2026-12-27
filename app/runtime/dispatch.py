@@ -301,9 +301,12 @@ class Dispatch:
                 reply, f"deferred:{run_id}", before_send,
             )
             if blocked is not None:
-                if blocked.error == "disabled" and exclusive:
+                # Reuse only a claim that never reached the host and cannot
+                # make an older concurrent attempt valid again.
+                # 仅归还未进入宿主且不会使旧并发请求重新生效的尝试。
+                if exclusive and blocked.error in {"disabled", "state_unavailable", "writeback_pending"}:
                     try:
-                        self.states.apply(session_id, transitions.release_disabled_attempt, claimed)
+                        self.states.apply(session_id, transitions.release_unsent_attempt, claimed)
                     except Exception:
                         return RunResult(run_id, session_id, False, error="state_unavailable")
                 return blocked

@@ -60,7 +60,7 @@ Workers acquire capacity before requesting foreground so that a yielded worker a
 
 Even without run admission, workers recheck the speaking switch at delivery. AstrBot also checks its proactive switch. Changed quiet time, cooldown or ignore count blocks a pending proactive send. A closed switch returns `disabled` and a failed read returns `state_unavailable`. Both preserve the due marker. An older model failure cannot reschedule a newer attempt.
 
-When speaking is explicitly disabled before a deferred send, unchanged work regains that attempt unless an older call on the same lane was active at admission. Prior failures and deadlines remain intact. A failed release write returns `state_unavailable`. Cancellation, model failures and sends already started still count.
+When a deferred send is blocked by disabled speaking, an unreadable setting or session state, or pending delivery writes in the same session, unchanged work regains that attempt unless an older call on the same lane was active at admission. Prior failures and deadlines remain intact. A failed release write returns `state_unavailable`. Cancellation, model failures and sends already started still count.
 
 ## Proactive policy and action audit
 

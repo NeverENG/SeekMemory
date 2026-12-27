@@ -147,6 +147,54 @@ class SendClaimTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([e.run_id for e in self.episodes], ["normal"])
         self.assertEqual(self.store.get("a").unread_count, 0)
 
+    async def test_unrelated_audit_pending_does_not_exhaust_last_attempt(self):
+        self.wait()
+
+        def busy(episode):
+            raise OSError("audit busy")
+
+        async def complete(*_):
+            self.runtime.recorder.episodes.record = busy
+            self.runtime.record_delivery(run_id="other", session_id="a", decision="reply",
+                                         reason="direct", read_through_seq=0)
+            return "blocked"
+
+        self.runtime.model_gateway.complete = complete
+        result = await self.runtime.dispatch_deferred(self.context, max_attempts=1)
+        self.assertEqual((result.delivered, result.error), (False, "writeback_pending"))
+        self.assertEqual(self.sent, [])
+        self.runtime.recorder.episodes.record = self.episodes.append
+        self.runtime.model_gateway.complete = self.complete
+        self.runtime.retry_writebacks()
+        result = await self.runtime.dispatch_deferred(self.context, max_attempts=1)
+        self.assertTrue(result.delivered, result.error)
+        self.assertEqual(self.sent, [("a", "reply")])
+        self.assertEqual(self.store.get("a").unread_count, 0)
+
+    async def test_transient_state_check_preserves_previous_failures(self):
+        self.runtime = self.make_runtime(True)
+        self.wait()
+        state = self.store.get("a")
+        state.dispatch_attempts = 2
+        state.last_dispatched_source_id = "src"
+        state.next_retry_at = 105
+        self.store.put(state)
+        original = self.store.get
+
+        def fail_once(*_):
+            self.store.get = original
+            raise OSError("state busy")
+
+        async def before_send():
+            self.store.get = fail_once
+
+        result = await self.runtime.dispatch_deferred(self.context, before_send=before_send)
+        self.assertEqual(result.error, "state_unavailable")
+        self.assertEqual(self.sent, [])
+        state = self.store.get("a")
+        self.assertEqual((state.dispatch_attempts, state.next_retry_at), (2, 105))
+        self.assertTrue((await self.runtime.dispatch_deferred(self.context)).delivered)
+
     async def test_unavailable_state_prevents_send_without_leaking_exception_or_clearing_wait(self):
         self.wait()
         original = self.store.get
