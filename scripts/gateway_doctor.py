@@ -143,6 +143,9 @@ def _activity(report: dict, result: _Report) -> bool:
 
 def _gateway(folder: Path, result: _Report) -> bool:
     result.checks["discovery"] = False
+    issue = manager.data_directory_issue(folder)
+    if issue:
+        raise _CheckFailed(issue)
     path = folder / "runtime.json"
     try:
         meta = path.lstat()

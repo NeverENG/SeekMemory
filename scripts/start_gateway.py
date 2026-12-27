@@ -42,7 +42,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="SeekMemory 本机单用户网关", allow_abbrev=False)
     parser.add_argument("--version", action="version", help="显示本目录版本并退出",
                         version=f"SeekMemory Gateway (本目录) {manager.GATEWAY_VERSION or 'unknown'}")
-    parser.add_argument("--data-dir", type=Path, default=Path.home() / ".seekmemory" / "kernel")
+    parser.add_argument("--data-dir", type=Path, default=Path.home() / ".seekmemory" / "kernel",
+                        help="存放 memory.db 的数据目录，请勿填写数据库文件路径")
     parser.add_argument("--connect-dsh", nargs="?", const="", metavar="PROFILE", help="接入指定或唯一的 DSH 配置")
     parser.add_argument("--strict", action="store_true", help="要求正式包资源、运行版本、协议和队列均就绪，仅限 --doctor")
     parser.add_argument("--json", action="store_true", help="输出只读诊断 JSON，仅限 --doctor")
@@ -64,6 +65,10 @@ def main() -> int:
     if args.doctor:
         from scripts.gateway_doctor import diagnose
         return diagnose(folder, strict=args.strict, as_json=args.json)
+    if not (args.status or args.watch or args.disable_autostart or args.uninstall is not None):
+        issue = manager.data_directory_issue(folder)
+        if issue:
+            raise SystemExit(issue)
     launch = args.panel or args.launch
     if launch:
         manager.ensure_dashboard()
@@ -101,8 +106,12 @@ def main() -> int:
                 raise
             print("DSH 自动接入未完成，请核对上方提示。继续打开 Dashboard。", file=sys.stderr)
 
-    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with (folder / ".gateway.lock").open("a+b") as handle:
+    try:
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        lock_file = (folder / ".gateway.lock").open("a+b")
+    except OSError:
+        raise SystemExit("无法创建数据目录或打开 .gateway.lock。请检查 --data-dir 和写入权限。") from None
+    with lock_file as handle:
         try:
             manager.lock(handle)
         except OSError:

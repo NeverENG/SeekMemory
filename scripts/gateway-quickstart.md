@@ -84,6 +84,8 @@ python scripts/offline_upgrade.py --rollback --installed /path/to/SeekMemory-Gat
 - 网关可达后检查协议、鉴权、账本、积压和平台活动。退出码 0 表示网关基础检查通过，允许暂无活动、缺少可选组件或旧版没有平台统计。退出码 1 表示网关检查或最近业务请求失败。修复后由原宿主重试，再次运行自检。
 - 每行只统计本次启动以来按客户端声明归类的请求。捕获计数不证明抽取已提交、平台账号已绑定或仍在线。使用 AstrBot 时，请在 AstrBot 配置 QQ 官方机器人、Telegram 或微信适配器并启用 SeekMemory，在已配置的主人私聊中发送“查看平台状态”。独立 Gateway 不负责登录这些平台，也不会自动汇总独立 AstrBot 进程的活动。
 
+`--data-dir` 填写存放 `memory.db` 的目录。例如数据库位于 `data/memory.db` 时，使用 `--data-dir data`。提示 `memory.db` 或 `.gateway.lock` 类型错误时，请先核对原数据目录，勿删除或覆盖已有内容。使用相同目录执行 `--doctor` 可只读复查。
+
 默认浏览器无法打开或一直等待时，保留网关终端。在同一目录另开终端，运行 `/bin/sh start-gateway.command --status` 查看状态，或改用 `--watch` 持续查看（诊断需要 Node.js 22.16+）。恢复本机浏览器后，用 `--panel` 重新打开。Windows 请使用 `python scripts/start_gateway.py` 加相同参数。自定义目录请始终附上原来的 `--data-dir`。
 
 升级前，用 `/bin/sh start-gateway.command --version` 核对解压目录版本（Windows 用 `python scripts/start_gateway.py --version`）。网关详情显示当前进程启动时的版本，旧网关可能显示未知。打开新目录的管理页可能复用旧进程。相同版本号的构建请用各自的 ZIP 校验和区分。停机后保留旧包，并备份整个数据目录。回退前核对数据兼容性，不要直接用旧程序打开升级后的记忆库。
@@ -171,6 +173,8 @@ From the extracted directory or checkout, run `/bin/sh start-gateway.command --d
 - Check Python, Dashboard assets, optional Node.js and DSH links. If the first check finds no `runtime.json`, use `--panel` to start the gateway and retry from another terminal. Use `--launch` only when you intend to change DSH configuration.
 - The check verifies the running gateway protocol, authentication, ledger, pending messages and platform activity. Exit code 0 permits idle gateways, missing optional tools and older versions without platform counters. Exit code 1 means a gateway check or a platform’s latest business request failed. Fix the issue, retry in the host and run the check again.
 - Rows cover requests since startup grouped by client-declared labels. Captures cannot establish successful extraction, account binding or online status. For AstrBot, configure QQ Official Bot, Telegram or WeChat in AstrBot, enable SeekMemory and send `查看平台状态` in the configured owner's private chat. Standalone Gateway does not sign in to those platforms or automatically collect activity from a separate AstrBot process.
+
+Pass the directory containing `memory.db` to `--data-dir`. For example, use `--data-dir data` for `data/memory.db`. If the launcher reports an unexpected file type for `memory.db` or `.gateway.lock`, check the original directory without deleting or replacing anything. Run `--doctor` with the same directory for a read-only check.
 
 If the default browser fails to open or keeps waiting, leave the gateway terminal open. In another terminal in the same folder, run `/bin/sh start-gateway.command --status` or use `--watch` for live checks (Node.js 22.16+ required). Once the local browser is available, reopen with `--panel`. On Windows, use `python scripts/start_gateway.py` with the same flags. Always include the original `--data-dir` for a custom directory.
 
