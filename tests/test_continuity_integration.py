@@ -147,3 +147,56 @@ class ContinuityTest(unittest.IsolatedAsyncioTestCase):
     async def test_private_line_with_extra_instructions_cannot_enable_emotional_cue(self):
         await fixture.FollowupTest.accept(self, "我现在有点累，明天一定要问我")
         self.assertNotIn("【跨天续聊】", await self.return_prompt())
+
+    async def test_explicit_topic_selects_its_plan_after_unrelated_chat(self):
+        await fixture.FollowupTest.accept(self, "我明天上午有答辩，心里挺紧张的")
+        for line in ("我后天要搬家", "搬家结束了", "今天去公园走了走", "早安"):
+            self.now += 3600
+            await fixture.FollowupTest.accept(self, line)
+        prompt = await self.return_prompt("咱们接着聊上周提过的答辩吧", seconds=7 * 86400)
+        self.assertIn("【跨天续聊】", prompt)
+        self.assertIn("答辩", prompt)
+        self.assertNotIn("紧张", prompt)
+        self.assertNotIn("搬家", prompt)
+        self.assertNotIn("公园", prompt)
+
+    async def test_named_request_cannot_restore_forgotten_evidence(self):
+        await fixture.FollowupTest.accept(self, "我明天去面试")
+        db = self.plugin.store
+        source = db.sources.latest_user_source(self.session)["id"]
+        art = artifact.make("memory", {"level": "fact", "text": "用户次日面试", "tags": []},
+                            id="forgotten-plan", subject_id="speaker", said_by="speaker", scope="private",
+                            lineage=artifact.Lineage(sources=(source,)))
+        db.artifacts.commit(art, expected_revision=0, op="create", source_ids=(source,))
+        db.artifacts.commit(artifact.revise(art, state="forgotten"), expected_revision=1,
+                            op="forget", source_ids=(source,))
+        self.plugin.cache.load()
+        prompt = await self.return_prompt("继续聊上周的面试", seconds=7 * 86400)
+        self.assertNotIn("【跨天续聊】", prompt)
+
+    async def test_named_request_cannot_jump_over_current_week_conflict(self):
+        await fixture.FollowupTest.accept(self, "我明天面试")
+        self.now += 6 * 86400
+        await fixture.FollowupTest.accept(self, "我今天也有面试")
+        self.assertNotIn("【跨天续聊】", await self.return_prompt("上周的面试，继续聊吧"))
+
+    async def test_mixed_request_is_not_a_named_return(self):
+        await fixture.FollowupTest.accept(self, "我明天有演出")
+        prompt = await self.return_prompt("继续聊上周的演出，帮我写个总结", seconds=7 * 86400)
+        self.assertNotIn("【跨天续聊】", prompt)
+
+    async def test_natural_week_reference_passes_an_unrelated_greeting(self):
+        await fixture.FollowupTest.accept(self, "我明天有个面试")
+        self.now += 300
+        await fixture.FollowupTest.accept(self, "今天外面特别暖和")
+        self.now += 300
+        await fixture.FollowupTest.accept(self, "你好")
+        prompt = await self.return_prompt("聊聊上个星期那次面试吧", seconds=7 * 86400)
+        self.assertIn("【跨天续聊】", prompt)
+        self.assertIn("面试", prompt)
+
+    async def test_ending_a_conversation_prevents_delayed_automatic_return(self):
+        await fixture.FollowupTest.accept(self, "我明天有一场演出")
+        self.now += 300
+        await fixture.FollowupTest.accept(self, "今天先聊到这吧")
+        self.assertNotIn("【跨天续聊】", await self.return_prompt())

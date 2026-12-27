@@ -289,6 +289,8 @@ python scripts/try_memory.py --interactive
 
 macOS 双击 `start-gateway.command` 并按回车，或在解压目录或仓库根目录运行对应系统的命令。首次接入个人 DSH 前，先打开一次宿主创建配置，然后退出宿主。
 
+Windows 用户可双击新版程序包的 `start-gateway.cmd`，默认打开管理界面，不修改 DSH 接入。若要自动接入 DSH，再显式使用下方的 `--launch`。
+
 ```bash
 # macOS / Linux
 /bin/sh start-gateway.command --launch
@@ -323,6 +325,8 @@ git clone https://github.com/NeverENG/SeekMemory.git \
 已有主人不会被覆盖。旧版或不支持绑定的宿主仍可手动将插件的 `owner_umo` 设为本人私聊标识，例如 `napcat:FriendMessage:100000000`，替换为实际的平台实例和用户编号，保存并重载。需要提醒时再开启运行时与主动发言开关。微信公众号仅支持被动回复。详见[平台与命令表](docs/zh/architecture/modules/adapters.md#qq-官方机器人telegram-与微信私聊)。
 
 绑定后，在主人私聊发送 **记忆体检** 或 `/sm_quality`，查看疑似重复、冲突和证据不足的事实。在管理页打开 **系统 → 记忆库 → 记忆体检**，点击 **核对来源** 查看可定位的版本。检查只读。要处理同组记忆，先核实原话，再选择保留项，复制预览指令到主人私聊，逐条核实后确认。发送 **治理记录** 可回看和恢复。
+
+主人私聊发送 **记忆变迁** 或 `/sm_timeline`，可以核对偏好变化、跨日差异、近似表述和已过期记录。管理页 **系统 → 记忆库 → 记忆变迁** 在有线索时显示时间线。过期记录只列日期，不会自动把新说法当成纠错。
 
 升级前可在可信源码目录执行 `python scripts/check_upgrade.py dist/astrbot_plugin_seekmemory.zip --astrbot-version 4.30.5`，请替换为实际包路径和宿主版本。详见[离线预检](docs/zh/guides/webui.md#离线检查安装包和升级差异)。
 
@@ -376,6 +380,10 @@ cd adapters/dsh && npm test
 ```
 
 真实 AstrBot 宿主测试需要可用宿主环境；CI 覆盖 Python 3.10/3.11/3.12、前端契约、Node adapter、打包内容和真实 Python AgentRuntime loopback。
+
+发布准备可先运行 `pnpm --dir dashboard build`，再执行 `python scripts/verify_distribution.py --json`。检查在临时目录中运行，不发布版本。已有可信构建时可追加 `--dist dist` 验收同一组 ZIP。运行中的 Gateway 可用 `python scripts/start_gateway.py --doctor --strict --json` 判断就绪状态。
+
+[多模型与连续对话评测](benchmarks/dialogue_quality.md#四轮连续对话与多模型对照--continuous-sessions-and-local-model-comparison)覆盖 208 个独立场景和 32 段四轮私聊，分别报告程序决策和模型回答。
 
 ## 当前状态
 

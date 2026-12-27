@@ -38,7 +38,7 @@ _GREETING = r"(?:你好|嗨|哈[喽啰]|早(?:安|上好)?|中午好|下午好|�
 _CHECK_IN = r"(?:(?:你)?(?:最近|今天)(?:过得)?(?:怎么样|好吗|还好吗|如何)|你好吗)"
 _SOCIAL = re.compile(
     rf"(?:{_GREETING}[啊呀哇]?(?:[，,！! ]+{_CHECK_IN})?|{_CHECK_IN}|"
-    r"我(?:又)?(?:回来|来找你)[了啦]|"
+    r"我(?:又)?(?:回来|来找你)[了啦]|我又来了|"
     r"(?:(?:我)?(?:刚|终于)(?:到家|下班)[了啦]?|(?:我又?)?(?:到家|下班)[了啦])|"
     r"(?:我们|咱们|陪我|和我|跟我)?(?:随便|随意)?(?:聊聊|聊会儿?天?|聊两句|闲聊一会儿?)|"
     r"谢谢(?:你(?:一直)?(?:陪着我|陪我聊天|听我说)?)?|辛苦(?:你)?了|"
@@ -66,7 +66,14 @@ def task_format_hint(text: str) -> str:
     if (not re.search(r"几|多少|[?？]|计算|算出|算一下|求出|数一数|等于|给出|换算", task)
             or re.search(r"翻译|转述|举例|引用|改写|(?:他|她|我|你)(?:说|问)[，,：:]", task)):
         return ""
-    return "【本轮格式】这次用户要求精确的数字答案。权限允许时，只输出数字结果，跳过问候与解释。"
+    return "【本轮格式】用户问的是数字问题。不要回答问候语，请在权限允许时给出正确结果，仅输出阿拉伯数字。"
+
+
+@dataclass(frozen=True)
+class TurnExpression:
+    """A single replay drives tone and the optional return cue, never reply eligibility."""
+    text: str = ""
+    tone: Expression = Expression.NEUTRAL
 
 
 @dataclass(frozen=True)
@@ -80,25 +87,31 @@ class RelationshipExpressionService:
     def directive(self, *, text: str, speaker_id: str, session_id: str, private: bool,
                   final_ids: tuple[str, ...], as_of: datetime) -> str:
         """Return a fixed instruction or nothing. Do not expose storage failures."""
+        return self.suggest(text=text, speaker_id=speaker_id, session_id=session_id, private=private,
+                            final_ids=final_ids, as_of=as_of).text
+
+    def suggest(self, *, text: str, speaker_id: str, session_id: str, private: bool,
+                final_ids: tuple[str, ...], as_of: datetime) -> TurnExpression:
         if (private is not True or not speaker_id or not session_id or not final_ids
                 or len(text) > 80):
-            return ""
+            return TurnExpression()
         turn = text.strip()
         if not (_REQUEST.fullmatch(turn) or _SOCIAL.fullmatch(turn)):
-            return ""
+            return TurnExpression()
         try:
             personas = [art for key in final_ids if (art := self.artifacts.get(key))
                         and trusted_self_persona(art)]
             if len(personas) != 1:
-                return ""
+                return TurnExpression()
             persona = personas[0].payload
             if any(_FIXED.search(str(persona.get(k, ""))) for k in ("text", "style", "boundaries")):
-                return ""
-            style = self._style(speaker_id, session_id, as_of)
+                return TurnExpression()
+            tone = self._tone(speaker_id, session_id, as_of)
+            style = _STYLE.get(tone)
         except Exception:  # An unavailable view cannot interrupt or modify ordinary replies.
-            return ""
+            return TurnExpression()
         if not style:
-            return ""
+            return TurnExpression()
         # An invitation to chat stays open. A sign-off should end the exchange.
         scene = ""
         if re.search(r"晚安|明天见|再见|拜拜|回头聊", turn):
@@ -109,9 +122,11 @@ class RelationshipExpressionService:
             scene = "简短回应对方的谢意，不追问。例如“不客气，能帮上忙就好。”"
         elif re.search(r"到家|下班", turn):
             scene = "用一句陈述句收尾，不追问。例如“辛苦啦，先歇歇吧。”"
-        elif re.fullmatch(rf"{_GREETING}[啊呀哇]?[。！!？?～~]*", turn) or turn.startswith(("我回来", "我又回来")):
-            scene = "自然接一句招呼，省去自我介绍和客服套话。"
-        return f"【本轮语气】仅在符合既有人格和边界时，{style}。{scene}不改变事实、权限或隐私限制。"
+        elif re.fullmatch(rf"{_GREETING}[啊呀哇]?[。！!？?～~]*", turn) or turn.startswith(("我回来", "我又回来", "我又来了")):
+            scene = ("简短回应招呼，不主动重提过去的话题。" if tone == Expression.RESERVED
+                     else "自然接一句招呼，省去自我介绍和客服套话。")
+        note = f"【本轮语气】仅在符合既有人格和边界时，{style}。{scene}不改变事实、权限或隐私限制。"
+        return TurnExpression(note, tone)
 
     def verified_snapshot(self, speaker: str, session: str, now: datetime) -> RelationshipSnapshot | None:
         """Replay a private snapshot only if all its immutable evidence belongs to this session."""
@@ -146,8 +161,7 @@ class RelationshipExpressionService:
             return None
         return project_relationship(verified, now, policy)
 
-    def _style(self, speaker: str, session: str, now: datetime) -> str:
+    def _tone(self, speaker: str, session: str, now: datetime) -> Expression:
         current = self.verified_snapshot(speaker, session, now)
-        result = preview_expression(current, subject_id=speaker, as_of=now, situation=Situation.CASUAL,
-                                    same_private_context=True, persona_allows_change=True)
-        return _STYLE.get(result, "")
+        return preview_expression(current, subject_id=speaker, as_of=now, situation=Situation.CASUAL,
+                                  same_private_context=True, persona_allows_change=True)

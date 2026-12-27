@@ -17,7 +17,7 @@ from ...perceive.calls import log_call
 from ...services.private_commands import command_name
 from ...services.self_management import recognizes as manages_memory
 from ...services.continuity import continuity_hint
-from ...services.relationship_expression import task_format_hint
+from ...services.relationship_expression import TurnExpression, task_format_hint
 from .time import UTC8
 from .attention import AttentionHooks
 from .runtime import AstrBotRuntimeAdapter
@@ -106,30 +106,33 @@ class AstrBotHooks:
             str(event.get_sender_id()),
         )
 
-    def _expression(self, event: RuntimeInput, final_ids: tuple[str, ...], framed: str, base: str) -> str:
+    def _expression(self, event: RuntimeInput, final_ids: tuple[str, ...], framed: str,
+                    base: str) -> TurnExpression:
         """Attach only a complete optional directive within both host budgets."""
         service = getattr(self._bindings, "relationship_expression", None)
         if service is None or not event.private:
-            return ""
+            return TurnExpression()
         try:
             mode = str(self._bindings._c("relationship_mode", "observe")).strip().lower()
             if mode not in ("observe", "enforce") or self._bindings.services.capacity_service.degrade_recall:
-                return ""
-            note = task_format_hint(event.text) or service.directive(
+                return TurnExpression()
+            hint = task_format_hint(event.text)
+            expression = TurnExpression(hint) if hint else service.suggest(
                 text=event.text, speaker_id=event.speaker_id, session_id=event.session_id,
                 private=event.private, final_ids=final_ids,
                 as_of=datetime.fromtimestamp(self.clock(), timezone.utc),
             )
+            note = expression.text
             budget = self._bindings.budget
             if (not note or len(framed) + len(note) + 1 > budget.injection_chars
                     or len(base) + len(framed) + len(note) + 1 > budget.system_chars):
-                return ""
-            return note + "\n"
+                return TurnExpression()
+            return expression
         except Exception:  # A missing host capability never interrupts ordinary recall.
-            return ""
+            return TurnExpression()
 
     def _continuity(self, event: AstrMessageEvent, turn: RuntimeInput, info: dict,
-                    prompt: str, used: int) -> str:
+                    prompt: str, used: int, expression: TurnExpression) -> str:
         """Optional same-chat cue, bounded separately from ordinary context assembly."""
         try:
             host = self._bindings
@@ -145,7 +148,7 @@ class AstrBotHooks:
                 host.store.sources, session=turn.session_id, speaker=turn.speaker_id,
                 source_id=AstrBotRuntimeAdapter.user_source_id(event), text=turn.text,
                 now=datetime.fromtimestamp(self.clock(), UTC8), disclosed=disclosed,
-                limit=int(host._c("source_recall_max_candidates", 80)),
+                limit=int(host._c("source_recall_max_candidates", 80)), expression=expression,
             )
             if (not note or len(prompt) + len(note) + 1 > host.budget.system_chars
                     or used + len(note) + 1 > host.budget.injection_chars):
@@ -207,6 +210,7 @@ class AstrBotHooks:
             )
 
             used = 0
+            expression = TurnExpression()
             if block:
                 # Preserve the existing memory frame in the model request.
                 # 在模型请求中保留既有记忆文本框架。
@@ -218,13 +222,14 @@ class AstrBotHooks:
                     + "\n"
                 )
                 base = req.system_prompt or ""
-                note = self._expression(runtime_input, info.get("final_ids", ()), framed, base)
+                expression = self._expression(runtime_input, info.get("final_ids", ()), framed, base)
+                note = expression.text + "\n" if expression.text else ""
                 used = len(framed) + len(note)
                 req.system_prompt = base + framed + note
                 self._bindings.services.runtime.record_context_injection(context)
                 if self._bindings._c("debug_log", False):
                     logger.info(f"[seekmemory] 注入 {len(block)} 字")
-            cue = self._continuity(event, runtime_input, info, req.system_prompt or "", used)
+            cue = self._continuity(event, runtime_input, info, req.system_prompt or "", used, expression)
             if cue:
                 req.system_prompt = (req.system_prompt or "") + cue
             status = AstrBotRuntimeAdapter.get_extra(event, "_seekmemory_correction", "")
