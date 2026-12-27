@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 import sys
 import tempfile
 import unittest
@@ -88,6 +89,34 @@ class FollowupTest(unittest.IsolatedAsyncioTestCase):
             self.plugin.cfg[key] = True
             result = await worker.dispatch_proactive(self.session, decision, self.now)
             self.assertTrue(result.delivered)
+            self.assertEqual(len(self.sent), 1)
+
+    async def test_memory_permission_revoked_while_preparing_check_in(self):
+        await self.accept("最近我一直在准备考试")
+        self.now += 3600
+        worker = self.plugin.services.runtime_worker
+        state = worker.runtime.store.get(self.session)
+        state.proactive_due_at = self.now
+        worker.runtime.store.put(state)
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def reply(*args, **kwargs):
+            started.set()
+            await release.wait()
+            return "最近复习还顺利吗？"
+
+        access = self.plugin.services.access_service
+        with patch.object(worker.runtime, "model_gateway", SimpleNamespace(complete=reply)):
+            job = asyncio.create_task(worker.tick(now=self.now))
+            await asyncio.wait_for(started.wait(), 2)
+            with patch.object(access, "policy", replace(access.policy, mode="owner_only")):
+                release.set()
+                await asyncio.wait_for(job, 2)
+                self.assertFalse(access.may_remember(self.session, "speaker"))
+                self.assertEqual(self.sent, [])
+                pending = worker.runtime.store.get(self.session)
+                self.assertEqual((pending.proactive_due_at, pending.proactive_attempts), (self.now, 0))
+            await worker.tick(now=self.now)
             self.assertEqual(len(self.sent), 1)
 
     async def test_runtime_switch_while_model_runs(self):

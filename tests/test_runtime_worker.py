@@ -458,6 +458,50 @@ class WorkerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.store.get("s2").proactive_due_at, 0.0)
         self.assertEqual(queries, ["s2", "s2"])
 
+    async def _pending_check_in(self, candidates):
+        policy = DefaultProactivePolicy(enabled=True)
+        self.worker.proactive_policy = policy
+        self.worker.topic_source = SimpleNamespace(candidates=candidates)
+        state = self.store.get("s1")
+        state.wait_until = 0
+        state.proactive_due_at = 100
+        self.store.put(state)
+        decision = self.worker.scheduler.proactive_due(["s1"], 100, policy).selected[0].decision
+        topic = candidates("s1", now=100, limit=1)[0]
+        job = asyncio.create_task(self.worker.dispatch_proactive("s1", decision, 100, topic))
+        await asyncio.wait_for(self.started.wait(), 1)
+        return job
+
+    async def test_topic_lookup_failure_after_model_suppresses_send_without_retry(self):
+        def candidates(session, *, now, limit):
+            if self.release.is_set():
+                raise OSError("private topic backend failure")
+            return [TopicCandidate("old", kind="unfinished_topic")]
+
+        job = await self._pending_check_in(candidates)
+        self.release.set()
+        result = await asyncio.wait_for(job, 1)
+        self.assertEqual((result.delivered, result.error), (False, "state_unavailable"))
+        self.assertEqual(self.store.get("s1").proactive_attempts, 0)
+
+    async def test_topic_expiry_while_yielded_blocks_send_on_resume(self):
+        self.use_guarded_foreground()
+
+        def candidates(session, *, now, limit):
+            return [TopicCandidate("old", kind="unfinished_topic")] if now < 120 else []
+
+        job = await self._pending_check_in(candidates)
+        fg = self.runtime.foreground
+        chat = fg.submit("chat", "other", TaskPriority.INTERACTIVE)
+        self.release.set()
+        await asyncio.wait_for(fg.claim_when_ready(chat.task_id), 1)
+        self.now = 120
+        self.assertTrue(fg.finish(chat.task_id))
+        result = await asyncio.wait_for(job, 1)
+        self.assertEqual((result.delivered, result.error), (False, "superseded"))
+        self.assertEqual(self.store.get("s1").proactive_due_at, 100)
+        self.assertIsNone(fg.current())
+
     async def _queued_topic(self, replacement):
         self.worker.session_ids = lambda limit: ["s2"]
         self.worker.proactive_policy = DefaultProactivePolicy(enabled=True)

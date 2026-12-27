@@ -351,6 +351,7 @@ class Dispatch:
         guard: RunHandle | None = None,
         before_send: Callable[[], Awaitable[None]] | None = None,
         send_enabled: Callable[[], bool] | None = None,
+        topic_current: Callable[[], bool] | None = None,
     ) -> RunResult:
         """Generate a due proactive reply using its own prompt; retain confirmed delivery for write-back.
 
@@ -420,7 +421,8 @@ class Dispatch:
                 if not str(reply or "").strip():
                     raise RuntimeError("empty_response")
             blocked = await self._send_claimed(
-                SendClaim(self.store, self.writebacks, session_id, claimed, run_id, guard, enabled=send_enabled),
+                SendClaim(self.store, self.writebacks, session_id, claimed, run_id, guard,
+                          enabled=send_enabled, topic_current=topic_current),
                 reply, f"proactive:{run_id}", before_send,
             )
             if blocked is not None:

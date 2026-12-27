@@ -32,6 +32,7 @@ class SendClaim:
     handle: RunHandle | None
     through: int | None = None  # Proactive messages do not acknowledge unread input.
     enabled: Callable[[], bool] | None = None
+    topic_current: Callable[[], bool] | None = None
 
     def raise_if_invalid(self) -> None:
         """Check before opening an audit attempt and again inside the action boundary."""
@@ -55,6 +56,7 @@ class SendClaim:
                     or current.quiet_until != self.claimed.quiet_until
                     or current.last_proactive_at != self.claimed.last_proactive_at
                     or current.ignored_streak != self.claimed.ignored_streak
+                    or (self.topic_current is not None and not self.topic_current())
                 )
             else:
                 # A new ambient message can extend the existing wait in legacy mode.
