@@ -53,6 +53,45 @@ class DoctorTest(unittest.TestCase):
             time.sleep(0.03)
         return json.loads(self.runtime.read_bytes())
 
+    def test_blank_data_directory_never_selects_working_directory(self):
+        for value in ("", "   "):
+            with self.subTest(value=value):
+                self.command[-1] = value
+                before = set(self.home.rglob("*"))
+                result = subprocess.run([*self.command, "--connect-dsh", "missing"], cwd=self.home,
+                                        env=self.env, text=True, encoding="utf8", capture_output=True, timeout=10)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("--data-dir", result.stderr)
+                self.assertIn("默认", result.stderr)
+                self.assertEqual(set(self.home.rglob("*")), before)
+                report = json.loads(self.doctor(1, "--strict", "--json"))
+                self.assertFalse(report["ok"])
+                self.assertTrue(report["strict"])
+                self.assertFalse(report["checks"]["discovery"])
+                self.assertIn("空", report["messages"][-1])
+                self.assertNotIn("--panel", self.doctor(1))
+                self.assertEqual(set(self.home.rglob("*")), before)
+
+    @unittest.skipIf(os.name == "nt", "Windows expands other user names without a lookup")
+    def test_unknown_home_is_a_private_structured_path_error(self):
+        self.command[-1] = "~private-user-seekmemory-not-installed/private-directory"
+        report = json.loads(self.doctor(1, "--json"))
+        self.assertFalse(report["checks"]["discovery"])
+        self.assertIn("--data-dir", report["messages"][-1])
+        self.assertIn("绝对路径", report["messages"][-1])
+        result = subprocess.run([*self.command, "--status"], cwd=self.home, env=self.env,
+                                text=True, encoding="utf8", capture_output=True, timeout=10)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("绝对路径", result.stderr)
+        self.assertNotIn("private-", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def test_explicit_dot_and_directory_with_spaces_keep_their_meaning(self):
+        for value in (".", "my data"):
+            self.command[-1] = value
+            self.assertIn("未发现 runtime.json", self.doctor(1))
+        self.assertFalse((self.home / "my data").exists())
+
     def test_directory_mistakes_stop_before_setup_and_keep_files_private(self):
         profile = self.home / "profiles/private-profile"
         profile.mkdir(parents=True)

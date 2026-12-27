@@ -42,8 +42,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="SeekMemory 本机单用户网关", allow_abbrev=False)
     parser.add_argument("--version", action="version", help="显示本目录版本并退出",
                         version=f"SeekMemory Gateway (本目录) {manager.GATEWAY_VERSION or 'unknown'}")
-    parser.add_argument("--data-dir", type=Path, default=Path.home() / ".seekmemory" / "kernel",
-                        help="存放 memory.db 的数据目录，请勿填写数据库文件路径")
+    parser.add_argument("--data-dir", metavar="DIRECTORY",
+                        help="存放 memory.db 的目录，省略时使用 ~/.seekmemory/kernel，请勿填写空值或文件路径")
     parser.add_argument("--connect-dsh", nargs="?", const="", metavar="PROFILE", help="接入指定或唯一的 DSH 配置")
     parser.add_argument("--strict", action="store_true", help="要求正式包资源、运行版本、协议和队列均就绪，仅限 --doctor")
     parser.add_argument("--json", action="store_true", help="输出只读诊断 JSON，仅限 --doctor")
@@ -59,9 +59,24 @@ def main() -> int:
     args = parser.parse_args(manager.menu() if sys.argv[1:] == ["--menu"] else None)
     if (args.strict or args.json) and not args.doctor:
         parser.error("--strict 和 --json 仅可与 --doctor 一起使用。")
-    folder = args.data_dir.expanduser().resolve()
     if args.connect_dsh is not None and (args.doctor or args.panel or args.status or args.watch or args.disable_autostart or args.uninstall is not None):
         parser.error("接入只能与前台启动或启用自启一起使用。")
+    # Path("") silently selects the working directory. Validate before any setup.
+    # 空字符串会被 Path 解释为当前目录，必须在创建目录或接入宿主前拦截。
+    folder = None
+    if args.data_dir is not None and not args.data_dir.strip():
+        hint = "--data-dir 不能为空。使用已有记忆库请指定原目录，首次使用默认目录请省略此参数。"
+    else:
+        try:
+            path = Path(args.data_dir) if args.data_dir is not None else Path.home() / ".seekmemory" / "kernel"
+            folder = path.expanduser().resolve()
+        except (OSError, RuntimeError, ValueError):
+            hint = "无法解析 --data-dir。请核对用户主目录，或指定原数据目录的绝对路径。"
+    if folder is None:
+        if args.doctor:
+            from scripts.gateway_doctor import directory_error
+            return directory_error(hint, strict=args.strict, as_json=args.json)
+        raise SystemExit(hint)
     if args.doctor:
         from scripts.gateway_doctor import diagnose
         return diagnose(folder, strict=args.strict, as_json=args.json)

@@ -292,10 +292,19 @@ def diagnose(folder: Path, *, strict: bool = False, as_json: bool = False) -> in
             if result.checks.get(name) is not True:
                 result.ok = False
                 result.messages.append("严格检查未通过  " + reason)
+    return _render(result, as_json)
+
+
+def directory_error(hint: str, *, strict: bool, as_json: bool) -> int:
+    """Report an unresolved path without probing another directory / 目录解析失败时不探测其他目录。"""
+    return _render(_Report(strict, checks={"discovery": False}, messages=[hint]), as_json)
+
+
+def _render(result: _Report, as_json: bool) -> int:
     if as_json:
         print(json.dumps(asdict(result), ensure_ascii=True))
     else:
         print("\n".join(result.messages))
-        if strict and result.ok:
+        if result.strict and result.ok:
             print("严格检查通过。未验证模型、真实平台登录或消息送达。")
     return 0 if result.ok else 1

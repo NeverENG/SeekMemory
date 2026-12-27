@@ -121,6 +121,8 @@ Automatic extraction defaults to off in the DSH adapter. One-click setup leaves 
 
 If the top bar shows “状态读取失败”, keep the page open. Open gateway details to wait for an automatic retry or select “重新检查”. A temporary read failure does not require refreshing or disconnecting. If failures persist, expand “多次失败后如何重新打开”, select the gateway operating system and copy the command. A new page will not inherit unsaved input. Expired sessions require a new sign-in.
 
+Omit `--data-dir` to use the default on first launch. If a script supplies the path, check that the variable is set. Empty or whitespace-only values stop startup without selecting the working directory. If home expansion fails, use the absolute path to the original data directory.
+
 Pass the directory containing `memory.db` to `--data-dir`. For example, use `--data-dir data` for `data/memory.db`. If the launcher reports an unexpected file type for `memory.db` or `.gateway.lock`, check the original directory without deleting or replacing anything. Run `--doctor` with the same directory for a read-only check.
 
 If the default browser fails to open or keeps waiting, leave the gateway terminal open. In another terminal in the same folder, run `/bin/sh start-gateway.command --status` or use `--watch` for live checks. When Node.js is missing, both commands use Python for read-only Gateway checks. DSH adapter diagnostics still require Node.js 22.16 or later. Once the local browser is available, reopen with `--panel`. On Windows, use `python scripts/start_gateway.py` with the same flags. Always include the original `--data-dir` for a custom directory.
