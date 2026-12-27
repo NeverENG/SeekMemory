@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from itertools import combinations
 
 from .access_service import AccessService
-from .lifecycle_claims import Claim, grounded, relation
+from .lifecycle_claims import grounded, relation
+from .lifecycle_trends import Observation, Trend, describe, switches
 from .memory_quality import _normalize
 from .owner_facts import owner_facts
 from .self_management import PrivateMemories
@@ -21,14 +21,6 @@ _NOTES = {
     "conflict": ("同一资料项在不同日期出现不同说法。", "核实是情况变化还是记错，不能仅凭先后决定取舍。"),
     "similar": ("措辞不同，但原话指向同一资料值或相同偏好。", "可能是多次独立表达，先核实来源，保留有意义的重复。"),
 }
-
-
-@dataclass(frozen=True, repr=False)
-class _Observation:
-    day: date
-    code: str
-    text: str
-    claim: Claim
 
 
 def _local_clock() -> datetime:
@@ -49,9 +41,22 @@ def _point(day: date, code: str | None, event: str = "statement") -> dict:
     return {"date": day.isoformat(), "code": code, "event": event}
 
 
-def _issue(kind: str, timeline: list[dict]) -> dict:
-    reason, advice = _NOTES[kind]
+def _issue(kind: str, timeline: list[dict], trend: Trend | None = None) -> dict:
+    reason, advice = (trend.reason, trend.advice) if trend else _NOTES[kind]
     return {"kind": kind, "reason": reason, "advice": advice, "timeline": timeline}
+
+
+def _comparison(kind: str, members: list[Observation], *, compare_values: bool) -> dict:
+    points = sorted(members, key=lambda item: (item.day, item.code))
+    trend = describe(points, compare_values=compare_values) if kind != "similar" else None
+    if len(points) > 4:
+        # Keep the evidence behind the summary even when the display is capped.
+        anchors = list(trend.anchors) if trend and trend.anchors else members[:2]
+        others = [p for p in points if p not in anchors]
+        if len(anchors) < 4:
+            anchors.extend(others[-(4 - len(anchors)):])
+        points = sorted(anchors, key=lambda item: (item.day, item.code))
+    return _issue(kind, [_point(p.day, p.code) for p in points], trend)
 
 
 def lifecycle(view: PrivateMemories, access: AccessService, *, today: date | None = None) -> dict | None:
@@ -62,7 +67,7 @@ def lifecycle(view: PrivateMemories, access: AccessService, *, today: date | Non
     window = owner_facts(view, access, lifecycle_day=now.date() if now else today)
     if window is None:
         return None
-    slots: dict[str, list[_Observation]] = defaultdict(list)
+    slots: dict[str, list[Observation]] = defaultdict(list)
     issues = []
     limited = window.limited
     checked = 0
@@ -81,7 +86,7 @@ def lifecycle(view: PrivateMemories, access: AccessService, *, today: date | Non
             continue
         claim = grounded(fact.text, fact.original)
         if claim:
-            slots[claim.slot].append(_Observation(last, fact.code, _normalize(fact.text), claim))
+            slots[claim.slot].append(Observation(last, fact.code, _normalize(fact.text), claim))
 
     for slot in slots.values():
         groups = defaultdict(dict)
@@ -90,20 +95,30 @@ def lifecycle(view: PrivateMemories, access: AccessService, *, today: date | Non
             kind = relation(first.claim, later.claim, distinct_days=first.day < later.day)
             if not kind or (kind == "similar" and first.text == later.text):
                 continue
-            # Two unrelated changes of taste can use the same verb.
             subject = first.claim if kind == "similar" else None
-            if kind == "preference" and first.claim.value == later.claim.value:
-                subject = first.claim.value
+            if kind == "preference":
+                if first.claim.value == later.claim.value:
+                    subject = first.claim.value
+                elif first.claim.emphasis != "favorite" or later.claim.emphasis != "favorite":
+                    continue
             groups[kind, subject].update({first.code: first, later.code: later})
-        for (kind, _), members in groups.items():
-            points = sorted(members.values(), key=lambda item: (item.day, item.code))
-            if len(points) > 4:
-                limited = True
-                # Include the original comparison even if later reports repeat one value.
-                anchors = list(members.values())[:2]
-                others = [p for p in points if p not in anchors]
-                points = sorted(anchors + others[-2:], key=lambda item: (item.day, item.code))
-            issues.append(_issue(kind, [_point(p.day, p.code) for p in points]))
+        if ordered[0].claim.slot.startswith("preference:"):
+            for chain in switches(ordered):
+                limited |= len(chain) > 4
+                issues.append(_comparison("preference", chain, compare_values=True))
+        for (kind, subject), members in groups.items():
+            # Pair comparisons may have omitted an agreeing observation on a
+            # conflicting day. Reconstruct just this subject from eligible rows.
+            if kind == "preference":
+                for item in ordered:
+                    eligible = (item.claim.value == subject if subject is not None
+                                else item.claim.emphasis == "favorite")
+                    if eligible and item.claim.period != "past":
+                        members[item.code] = item
+            elif kind == "conflict":
+                members.update((item.code, item) for item in ordered if item.claim.period != "past")
+            limited |= len(members) > 4
+            issues.append(_comparison(kind, list(members.values()), compare_values=subject is None))
     issues.sort(key=lambda item: item["timeline"][-1]["date"], reverse=True)
     counts = Counter(item["kind"] for item in issues)
     return {"checked": checked, "limited": limited or len(issues) > 12, "issues": issues[:12],
@@ -122,6 +137,8 @@ def summary(report: dict | None) -> str:
              "，".join(f"{label} {report[kind]} 组" for kind, label in _LABELS.items()) + "。"]
     for item in report["issues"][:3]:
         lines.append(_LABELS[item["kind"]] + " · " + " → ".join(map(_label, item["timeline"])))
+        if item["reason"] != _NOTES[item["kind"]][0]:
+            lines.append(item["reason"])
         lines.append(item["advice"])
     if report["limited"] or len(report["issues"]) > 3:
         lines.append("检查或展示已达上限。可在记忆库核对。")
