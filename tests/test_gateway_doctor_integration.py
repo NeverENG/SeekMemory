@@ -136,6 +136,47 @@ class DoctorTest(unittest.TestCase):
         self.assertIn("网关是否已退出", self.doctor(1))
         self.assertEqual(self.runtime.read_text(), value)
 
+    def dsh_request(self, info, path, payload, expected=200):
+        conn = HTTPConnection("127.0.0.1", info["port"], timeout=3)
+        try:
+            conn.request("POST", path, json.dumps(payload),
+                         {"Authorization": "Bearer " + info["token"], "X-SeekMemory-Platform": "dsh"})
+            self.assertEqual(conn.getresponse().status, expected)
+        finally:
+            conn.close()
+
+    def test_capture_only_does_not_require_repeated_messages(self):
+        info = self.start()
+        self.dsh_request(info, "/capture", {"text": "private-message", "msg_id": "private-user"})
+        output = self.doctor(0)
+        self.assertIn("只捕获", output)
+        self.assertIn("injectRecall", output)
+        self.assertNotIn("继续对话", output)
+        self.assertNotIn(info["token"], output)
+
+    def test_recall_then_capture_does_not_claim_same_turn_delivery(self):
+        info = self.start()
+        self.dsh_request(info, "/recall", {"query": "private-message"})
+        output = self.doctor(0)
+        self.assertIn("已有召回请求", output)
+        self.assertIn("普通文字消息", output)
+        self.dsh_request(info, "/capture", {"text": "private-message"})
+        report = json.loads(self.doctor(0, "--json"))
+        self.assertTrue(report["ok"])
+        self.assertIn("重新计数", " ".join(report["messages"]))
+        self.assertNotIn("验证完成", str(report))
+
+    def test_later_success_does_not_hide_previous_request_failure(self):
+        info = self.start()
+        self.dsh_request(info, "/recall", {"subject_key": "private-user"}, 403)
+        self.assertIn("subjectKey", self.doctor(1))
+        self.dsh_request(info, "/capture", {"text": "private-message"})
+        output = self.doctor(0)
+        self.assertIn("此前有 HTTP 请求失败", output)
+        self.assertIn("重新计数", output)
+        self.assertNotIn("subjectKey", output)
+        self.assertNotIn(info["token"], output)
+
     def test_real_gateway_auth_and_platform_counts(self):
         info = self.start()
         output = self.doctor(0)

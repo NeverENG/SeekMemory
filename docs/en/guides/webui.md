@@ -87,6 +87,8 @@ python scripts/offline_upgrade.py --rollback --installed /path/to/SeekMemory-Gat
 
 The doctor shows the local build separately from the running process version and runtime gate state. Check the launch folder and autostart service if versions differ. A disabled gate alone is valid. The doctor suggests recovery steps for full queues, historical host errors and missing DSH capture or recall activity. Cumulative counts cannot verify the current turn.
 
+Capture-only DSH setups do not require repeated messages. For recall, check the adapter’s `injectRecall` setting. If only recall appears, send a plain text message and check the capture logs. The doctor distinguishes historical HTTP failures and host errors from the latest request. Historical errors alone do not change the exit code. For a fresh check, select “重新计数” in “网关连接详情”, send a message and confirm receipt in DSH.
+
 From the extracted directory or checkout, run `/bin/sh start-gateway.command --doctor` or use `python scripts/start_gateway.py --doctor` on Windows. Menu option 8 runs the same check. Keep the original `--data-dir` for custom locations. The check does not start a server, write test messages, connect DSH or call a model.
 
 - Check Python, Dashboard assets, optional Node.js and DSH links. If the first check finds no `runtime.json`, use `--panel` to start the gateway and retry from another terminal. Use `--launch` only when you intend to change DSH configuration.
