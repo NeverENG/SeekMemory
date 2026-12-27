@@ -6,14 +6,17 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import webbrowser
 from http.client import HTTPConnection
+from http.server import BaseHTTPRequestHandler
 from unittest.mock import patch
 
+from adapters.local_http import LocalHTTPServer
 from adapters.loopback.runtime import APP_VERSION
-from scripts.gateway_dashboard import launch_url, open_browser
+from scripts.gateway_dashboard import DashboardUnavailable, launch_url, open_browser
 
 
 class DashboardGatewayTest(unittest.TestCase):
@@ -39,6 +42,34 @@ class DashboardGatewayTest(unittest.TestCase):
                 self.assertRaises(KeyboardInterrupt),
             ):
                 open_browser(folder)
+
+    def test_unrelated_listener_receives_no_credentials_or_launch_ticket(self) -> None:
+        anonymous = []
+
+        class OtherService(BaseHTTPRequestHandler):
+            def do_GET(self):
+                anonymous.append(self.path == "/api/activity" and not self.headers.get("Authorization"))
+                self.send_response(302)
+                self.send_header("Location", "/other")
+                self.end_headers()
+
+            def log_message(self, *_args):
+                pass
+
+        with tempfile.TemporaryDirectory() as folder, LocalHTTPServer(("127.0.0.1", 0), OtherService) as server:
+            root = Path(folder)
+            (root / "runtime.json").write_text("{}")
+            (root / ".dashboard.json").write_text(json.dumps({"port": server.server_port, "token": "a" * 43}))
+            worker = threading.Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            try:
+                with patch("webbrowser.open") as browser, self.assertRaises(DashboardUnavailable):
+                    open_browser(root, before_launch=lambda: self.fail("must not start setup"))
+                browser.assert_not_called()
+                self.assertEqual(anonymous, [True])
+            finally:
+                server.shutdown()
+                worker.join(timeout=3)
 
     def test_shared_worker_and_one_use_login(self) -> None:
         with tempfile.TemporaryDirectory() as d:

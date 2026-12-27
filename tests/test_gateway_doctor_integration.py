@@ -151,3 +151,32 @@ class DoctorTest(unittest.TestCase):
         self.assertIn(b" 204 ", headers)
         self.assertNotIn(b"content-length", headers.lower())
         self.assertEqual(body, b"")
+
+    def test_dashboard_recovery_preserves_running_kernel_and_data(self):
+        self.start()
+        panel = self.folder / ".dashboard.json"
+        deadline = time.monotonic() + 6
+        while not panel.exists():
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(.03)
+        original, runtime = panel.read_bytes(), self.runtime.read_bytes()
+        valid = json.loads(original)
+        with socket.socket() as closed:
+            closed.bind(("127.0.0.1", 0))
+            stale = json.dumps(dict(valid, port=closed.getsockname()[1])).encode()
+        for broken in (b'{"private-token"', b" " * 8193, stale,
+                       json.dumps(dict(valid, port=True)).encode(), json.dumps(dict(valid, token=[])).encode()):
+            panel.write_bytes(broken)
+            report = json.loads(self.doctor(1, "--json"))
+            self.assertFalse(report["ok"])
+            self.assertTrue(report["checks"]["authentication"])
+            for marker in (".dashboard.json", "--panel", "--data-dir"):
+                self.assertIn(marker, str(report["messages"]))
+            self.assertNotIn(valid["token"], str(report))
+            self.assertEqual(panel.read_bytes(), broken)
+            self.assertEqual(self.runtime.read_bytes(), runtime)
+        panel.unlink()
+        # A kernel-only installation need not publish a Dashboard file.
+        self.doctor(0)
+        panel.write_bytes(original)
+        self.doctor(0)

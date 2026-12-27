@@ -63,6 +63,8 @@ python scripts/offline_upgrade.py --rollback --installed /path/to/SeekMemory-Gat
 
 ### 一条命令检查接入
 
+如果网关在线但打不开管理页，运行 `--doctor`。有 `.dashboard.json` 时，自检会核对文件并向本机管理端口发出不带凭据的只读请求。此检查不登录，也不验证浏览器。如果提示文件无效或管理页无响应，先等待启动完成再试。仍失败时请确认原网关所在目录，正常停止该实例，再用原 `--data-dir` 和 `--panel` 启动。不要删除记忆库或复制发现文件。仅运行内核时可以没有管理页发现文件。
+
 自检分别显示当前目录版本与运行中进程报告的版本、运行时门控状态。版本不一致时，核对启动目录和自启服务。门控关闭本身不算失败。若队列已满、宿主曾上报错误，或 DSH 尚未捕获或召回，自检会提示排查方向。累计计数不能确认当前一轮是否成功。
 
 在解压目录或仓库根目录运行 `/bin/sh start-gateway.command --doctor`，Windows 用 `python scripts/start_gateway.py --doctor`。也可从启动菜单选 8。使用自定义目录时附上原来的 `--data-dir`。检查只使用本机网关，不会启动网关、写入测试消息、接入 DSH 或调用模型。
@@ -142,6 +144,8 @@ python scripts/offline_upgrade.py --rollback --installed /path/to/SeekMemory-Gat
 ```
 
 ### Check setup with one command
+
+If the gateway is online but its Dashboard does not open, run `--doctor`. When `.dashboard.json` exists, the doctor checks it and sends a read-only request without credentials to the local Dashboard port. It does not sign in or verify the browser. If the file is invalid or the Dashboard does not respond, wait for startup to finish and retry. If the problem persists, verify the original instance and directory, stop that instance normally, then start with the original `--data-dir` and `--panel`. Keep the memory database intact and do not copy discovery files. A kernel-only instance may omit the Dashboard file.
 
 The doctor shows the local build separately from the running process version and runtime gate state. Check the launch folder and autostart service if versions differ. A disabled gate alone is valid. The doctor suggests recovery steps for full queues, historical host errors and missing DSH capture or recall activity. Cumulative counts cannot verify the current turn.
 
