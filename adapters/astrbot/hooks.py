@@ -351,7 +351,7 @@ class AstrBotHooks:
                 return
             if receipt.decision.reason not in ("stale_event", "replayed_event"):
                 self._correct_profile(event, runtime_input, receipt.source_id)
-                if supports_followups(event):
+                if receipt.decision.reason != "reply_cancelled" and supports_followups(event):
                     self._schedule_proactive(umo, text, sender, private=runtime_input.private, source_id=receipt.source_id)
             AstrBotRuntimeAdapter.apply_llm_gate(
                 event,

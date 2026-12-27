@@ -18,6 +18,11 @@ from ..contracts import (
 
 # Only standalone directives and explicit turn boundaries override routing signals.
 # 只识别明确的指令和话轮边界，避免把转述或提问当成命令。
+_CANCEL_REPLY = re.compile(
+    r"(?:@\S+\s+)?(?:请)?(?:(?:取消|停止)(?:回复|回答)|"
+    r"(?:不用|不必|无需|不要|别)再(?:回复|回答|回))(?:我)?(?:了|啦|哦)?"
+    r"(?:[，,。！!\s]*(?:谢谢|晚安|再见|辛苦了))?[。！!\s]*"
+)
 _NO_REPLY = re.compile(
     r"(?:^|[，,。！!；;\n])\s*(?:@\S+\s+)?(?:这条(?:消息)?|你)?(?:请)?"
     r"(?:不用|不必|无需|不要|别)(?:再)?(?:回复|回答|回)(?:我|这条)?(?:了|啦|哦)?"
@@ -56,9 +61,10 @@ class DefaultAttentionPolicy:
 
         direct = event.mentioned or event.reply_to_me or event.addressed
         speaker = str(event.speaker_id or "")
-        if _NO_REPLY.search(text):
+        cancel = event.private and _CANCEL_REPLY.fullmatch(text)
+        if cancel or _NO_REPLY.search(text):
             return AttentionDecision(
-                WakeAction.IGNORE, "no_reply_requested",
+                WakeAction.IGNORE, "reply_cancelled" if cancel else "no_reply_requested",
                 attention=AttentionLevel.PRIVATE if event.private else AttentionLevel.AMBIENT,
                 followup_speaker_id=speaker, followup_remaining=0,
             )

@@ -176,7 +176,8 @@ class AgentRuntime:
         # Later segments can replace last_reason, but cannot revive a cancelled send.
         # 后续分段可以改变最近原因，不能让已失效的旧回复重新生效。
         if decision.reason == "unfinished_turn" or (
-            decision.reason == "no_reply_requested" and decision.attention is AttentionLevel.PRIVATE
+            decision.reason in ("no_reply_requested", "reply_cancelled")
+            and decision.attention is AttentionLevel.PRIVATE
             and not state.next_retry_at
         ):
             self._interrupt_deferred(event.session_id)
