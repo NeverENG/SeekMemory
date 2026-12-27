@@ -116,6 +116,35 @@ void test("首次接入 · 运行页验收场景", async (t) => {
       if (absent) assert.ok(!absent.test(html), String(absent))
     })
   }
+  for (const name of ["QQ 官方机器人", "Telegram", "微信"] as const) {
+    await t.test(name + " · 回执重试遵守 15 秒间隔", (clock) => {
+      const now = 1800000000000
+      clock.mock.timers.enable({ apis: ["Date"], now })
+      const pending = {
+        ...ownerCheck,
+        name,
+        lastAttempt: now / 1000,
+        confirmed: 0,
+      }
+      const current = { ...status, ownerCheck: pending }
+      const failed = { ...status, ownerCheck: { ...pending, accepted: 0 } }
+      clock.mock.timers.tick(14999)
+      for (const value of [current, failed]) {
+        assert.match(render(value), /15 秒内不会重复发码/)
+        assert.doesNotMatch(render(value), /可重新发送/)
+      }
+      assert.match(render(current), new RegExp(name + " 私聊.*最后一行"))
+      clock.mock.timers.tick(1)
+      for (const value of [current, failed]) {
+        assert.match(render(value), /可重新发送.*sm_check/)
+        assert.doesNotMatch(render(value), /15 秒内不会重复发码/)
+      }
+      assert.match(render(current), /只用最新回执/)
+      clock.mock.timers.tick(285000)
+      assert.doesNotMatch(render(current), /尚未确认送达|只用最新回执/)
+      assert.match(render(current), /收发验收/)
+    })
+  }
   await t.test("折叠标题反映当前步骤", () => {
     assert.match(render(unbound), /AstrBot 接入向导 · 主人绑定/)
     assert.match(render(status), /AstrBot 接入向导 · 私聊收发/)
