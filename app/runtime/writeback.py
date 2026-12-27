@@ -65,6 +65,10 @@ class DeliveryWritebacks:
         """Read a completed run without retaining its body / 读取已完成结果，不保留正文。"""
         return self._completed.get((session_id, run_id)) if run_id else None
 
+    def pending(self, session_id: str, run_id: str) -> DeliveryReceipt | None:
+        """Match only the confirmed run / 仅匹配指定运行的送达凭据。"""
+        return self._pending.get((session_id, run_id))
+
     def for_session(self, session_id: str) -> DeliveryReceipt | None:
         """Find unfinished delivery before another background send / 后台再次发送前查找未完成交付。"""
         return next((receipt for receipt in self._pending.values()

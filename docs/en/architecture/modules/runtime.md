@@ -136,6 +136,8 @@ ToolPolicy can remove disallowed tools from req.func_tool before the model reque
 
 Runtime retains a process-local receipt immediately after confirmed sending. Session acknowledgement, Source/projection and audit complete in stages; failures return `RunResult(delivered=True, error="writeback_pending")` without generating or sending again. `AgentRuntime.retry_writebacks()` returns completed write-back items. The worker calls it before checking speaking enablement and again on shutdown. Unfinished session delivery blocks new background sends while normal input remains accepted. Even when normal reply persistence fails, prepared identity remains available to bind host delivery; the callback acknowledges state before retrying Source and audit.
 
+When a run ID is supplied, only a receipt from that session and run can confirm delivery. Another unfinished delivery blocks dispatch with `delivered=False` and `writeback_pending`. A reply already sent retains its own write-back status even if another delivery overlaps.
+
 RunRecorder retains completion positions for Source, projection and individual reinforcement IDs, retrying only missing stages. New repository audit IDs derive from session/run identity; historical rows remain unchanged. State read errors no longer masquerade as empty sessions; state/audit writes retain last_error and raise so orchestration can retry. Diagnostics remain isolated. Failed file replacement preserves both durable and cached old state.
 
 Receipts and compensation are not durable across processes. Crashes and unknown send outcomes may still trigger retries; this is not an exactly-once delivery guarantee across restarts.
