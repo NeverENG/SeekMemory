@@ -363,3 +363,11 @@ python -m benchmarks.dialogue_quality --holdout --dry-run
 ```
 
 前 76 例分别验证跨天与上周续聊（40）、本人管理（20）、模拟多平台命令回复（16）。后两组分别是 20 例开发集和 10 例留出集，离线只检验插件上下文，使用本机模型的运行方式见[多轮对话质量评测](dialogue_quality.md)。平台模拟不能证明真实运营商送达。
+
+## rc.5 容量与私聊修订回归
+
+在仓库根目录执行。测试只使用合成消息。以下结果各自计数，不与真实模型的问答分数合并。
+
+- `python -m benchmarks.private_revisions` 在独立 SQLite 实例中验证 120 个纠错、撤销、翻页、遗忘、恢复和重启恢复场景。对照旧版可加 `--repo /path/to/SeekMemory`，两次报告的 evaluator_sha256 应相同。
+- `python -m benchmarks.runtime_million` 在 16 个会话间轮转一百万次接收、回复与交付，复核最早的 100 轮。存储写入与审计为计数替身。报告每个采样点的进程常驻内存（仅 POSIX）、临时文件数量、总字节和最大单文件。检查后半段 RSS 端点增长不超过 8 MiB、单文件不超过 96 MiB、无重复写入且实例释放后文件关闭。短编号场景不会触及配额，极小配额与磁盘故障另见 `tests/test_runtime_replay_index.py`。
+- 在带 AstrBot 4.30.5 的隔离测试环境运行 `python -m benchmarks.astrbot_soak --warmup 16384`，或追加 `--seconds 259200 --interval 20` 做 72 小时观察。真实事件、ProcessStage、插件运行时、抽取队列和 SQLite 参与测试。模型使用计数替身，模拟交付与抽取消费，每轮重复确认一次，每 1024 轮核对累计抽取队列条数。仅在临时目录写入测试数据库，无线上平台调用。长稳进程必须以 PASS 结束后才能报告通过。
