@@ -135,13 +135,14 @@ class WorkerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await asyncio.wait_for(old, 1)).error, "superseded")
         self.assertEqual(self.store.get("s1").last_spoke_at, 0)
 
-    async def test_interruption_disabled_does_not_restore_replaced_work(self) -> None:
+    async def test_clear_wait_precedes_disabled_gate_without_restoring_work(self) -> None:
         first = await self.first_dispatch()
         self.runtime.clear_wait("s1")
         self.enabled = False
         self.release.set()
-        self.assertEqual((await first).error, "disabled")
-        self.assertEqual(self.store.get("s1").wait_until, 0)
+        self.assertEqual((await first).error, "superseded")
+        state = self.store.get("s1")
+        self.assertEqual((state.wait_until, state.next_retry_at, state.last_spoke_at), (0, 0, 0))
 
     async def test_interruption_disabled_release_write_failure_stays_unsent(self) -> None:
         first = await self.first_dispatch()
