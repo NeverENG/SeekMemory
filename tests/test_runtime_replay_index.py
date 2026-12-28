@@ -14,6 +14,17 @@ from app.runtime.replay_index import ReplayIndex, ReplaySet
 
 
 class ReplayIndexTest(unittest.TestCase):
+    def test_binary_source_roundtrip_in_keys_and_values(self):
+        index = ReplayIndex(list, list, capacity=1)
+        self.addCleanup(index.close)
+        # Includes newline, a marker byte, quotes and backslashes in the packed form.
+        source = "s_000aff225cffffffffffffff"
+        pair = (source + source, "标识\x00" + source + "0")
+        index[pair] = [source, *pair]
+        index[("x", "y")] = []
+        self.assertEqual(index.get(pair), [source, *pair])
+        self.assertIsNone(index.get(pair[::-1]))
+
     def test_cold_identity_overwrite_and_cleanup(self):
         stream = io.BytesIO()
         with patch("tempfile.TemporaryFile", return_value=stream):
@@ -58,13 +69,13 @@ class ReplayIndexTest(unittest.TestCase):
     def test_byte_limit_blocks_new_work_but_preserves_both_tiers(self):
         stream = io.BytesIO()
         with patch("tempfile.TemporaryFile", return_value=stream):
-            index = ReplayIndex(str, str, capacity=1, max_bytes=48)
+            index = ReplayIndex(str, str, capacity=1, max_bytes=40)
             self.addCleanup(index.close)
             for i in range(514):
                 index[str(i)] = str(i)
             with self.assertRaisesRegex(OSError, "replay_capacity"):
                 index["overflow"] = "not accepted"
-            self.assertLessEqual(len(stream.getvalue()), 48)
+            self.assertLessEqual(len(stream.getvalue()), 40)
             self.assertIsNone(index.get("overflow"))
             for i in range(514):
                 self.assertEqual(index.get(str(i)), str(i))
@@ -130,7 +141,7 @@ class ReplayIndexTest(unittest.TestCase):
             self.addCleanup(index.close)
             index.add("one")
             index.add("two")
-            stream.seek(8)
+            stream.seek(4)
             stream.write(b"\xff" * 4)
             with self.assertRaises(OSError):
                 _ = "one" in index

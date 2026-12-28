@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import struct
 import tempfile
 import threading
@@ -27,8 +28,22 @@ class ReplayCapacityError(OSError):
     """The next receipt would exceed bounded storage. Existing receipts remain valid."""
 
 
-_PREFIX = struct.Struct(">QI")  # Previous offset + 1, payload length.
-_HEADER = struct.Struct(">QII")  # Prefix followed by a checksum over prefix and payload.
+_PREFIX = struct.Struct(">II")  # Previous offset + 1, payload length.
+_HEADER = struct.Struct(">III")  # Prefix followed by a checksum over prefix and payload.
+
+
+# JSON never contains a literal NUL. Each marker carries exactly twelve raw
+# bytes, including any embedded NULs. The anonymous format never crosses restarts.
+_SOURCE = re.compile(rb's_([0-9a-f]{24})')
+_PACKED = re.compile(rb'\x00(.{12})', re.DOTALL)
+
+
+def _pack(match: re.Match) -> bytes:
+    return b"\x00" + bytes.fromhex(match[1].decode("ascii"))
+
+
+def _unpack(match: re.Match) -> bytes:
+    return b"s_" + match[1].hex().encode("ascii")
 
 
 class ReplayIndex(Generic[K, V]):
@@ -109,6 +124,8 @@ class ReplayIndex(Generic[K, V]):
         slot = hash(key) % _BUCKETS
         previous = self._heads[slot]
         payload = json.dumps([key, self._encode(value)], separators=(",", ":")).encode("ascii")
+        if b"s_" in payload:
+            payload = _SOURCE.sub(_pack, payload)
         prefix = _PREFIX.pack(previous, len(payload))
         checksum = zlib.crc32(payload, zlib.crc32(prefix))
         data = _HEADER.pack(previous, len(payload), checksum) + payload
@@ -146,6 +163,8 @@ class ReplayIndex(Generic[K, V]):
                 payload = file.read(length)
                 if len(payload) != length or zlib.crc32(payload, zlib.crc32(header[:_PREFIX.size])) != checksum:
                     raise OSError("invalid replay payload")
+                if b"\x00" in payload:
+                    payload = _PACKED.sub(_unpack, payload)
                 saved_key, value = json.loads(payload)
                 if saved_key == expected:
                     return self._decode(value)
