@@ -58,6 +58,15 @@ def measure(turns: int) -> dict:
     sink = Sink()
     recorder = RunRecorder(sources=sink, buffer=None, checkpoint=None, episodes=sink)
     runtime = AgentRuntime(InMemoryStateStore(), recorder=recorder, clock=lambda: 101.0)
+    def replay(start: int) -> None:
+        for i in range(start, start + 100):
+            lane = f"s{i % 16}"
+            if not runtime.delivery_completed(lane, f"r{i}"):
+                raise AssertionError(f"lost retained delivery {i}")
+            recorder.record_user(session_id=lane, text="synthetic", speaker_id="", event_id=f"t{i}")
+            runtime.record_reply(run_id=f"r{i}", session_id=lane, text="synthetic",
+                                 speaker_id="bot", turn_id=f"a{i}")
+
     with patch.object(tempfile, "TemporaryFile", tracked):
         for i in range(turns):
             lane = f"s{i % 16}"
@@ -69,18 +78,21 @@ def measure(turns: int) -> dict:
                                     assistant_source_id=reply.assistant_source_id)
             if i + 1 in (512, 513, 10000, turns // 2, turns) or (i + 1) % 100000 == 0:
                 sample(i + 1)
-        # A long run can age the earliest IDs out of the three-generation
-        # window. Replay a cold cohort as well as the hot tail, without
-        # requiring already expired IDs to remain globally unique.
-        oldest = max(0, turns - 1_000_000)
-        print(json.dumps(dict(replay_from=oldest, replay_tail=turns - 100)), flush=True)
-        for i in (*range(oldest, oldest + 100), *range(turns - 100, turns)):
-            lane = f"s{i % 16}"
-            if not runtime.delivery_completed(lane, f"r{i}"):
-                raise AssertionError("lost retained delivery")
-            recorder.record_user(session_id=lane, text="synthetic", speaker_id="", event_id=f"t{i}")
-            runtime.record_reply(run_id=f"r{i}", session_id=lane, text="synthetic",
-                                 speaker_id="bot", turn_id=f"a{i}")
+            if i + 1 == 1_000_000:
+                # Preserve the original million-turn check before rotation.
+                replay(0)
+            if i + 1 >= 300_000 and (i + 1) % 100_000 == 0:
+                # These short IDs use less than 80 bytes per receipt. A full
+                # sealed 24 MiB generation holds more than 300k such records.
+                replay(i + 1 - 300_000)
+        cold = max(0, turns - 300_000)
+        replay(cold)
+        replay(turns - 100)
+        # Track older deliveries without re-inserting expired receipts.
+        retention = {age: runtime.delivery_completed(f"s{(turns-age) % 16}", f"r{turns-age}")
+                     for age in range(100_000, turns + 1, 100_000)}
+        print(json.dumps(dict(replay_from=cold, replay_tail=turns - 100,
+                              delivery_by_age=retention)), flush=True)
     del runtime, recorder
     gc.collect()
     checks = dict(exact_writes=sink.writes == 2 * turns, exact_audits=sink.audits == turns,
