@@ -9,6 +9,7 @@ from typing import Protocol, TYPE_CHECKING
 
 from .life_goals import GOALS, GoalStep, goal_hint, goal_step
 from .life_progress import Stage, progress_hint, progress_stage
+from .life_projects import Project
 from .life_threads import THREADS
 from .relationship_expression import Expression, TurnExpression
 
@@ -39,7 +40,8 @@ _QUESTIONS = {
     "演出": "演出那边还顺利吗？",
 }
 _TOPICS = "|".join(_QUESTIONS)
-_NAMED_TOPICS = "|".join(dict.fromkeys((*_QUESTIONS, *GOALS, *THREADS)))
+_KNOWN = dict.fromkeys((*_QUESTIONS, *GOALS, *THREADS))
+_NAMED_TOPICS = "|".join(_KNOWN) + r"|[\u4e00-\u9fffA-Za-z][\u4e00-\u9fffA-Za-z0-9]{1,15}?"
 _RESUME = r"(?:我们|咱们|我想|我还想)?(?:(?:继续|接着)聊(?:聊)?|再?聊聊)"
 _PERIOD = (
     r"(?:我)?(?:上周|上个?星期|上个?月)"
@@ -97,7 +99,7 @@ def _named_hint(reader: ContinuityReader, *, session: str, speaker: str, source_
     found = False
     stages: list[Stage] = []
     steps: list[GoalStep] = []
-    thread = THREADS.get(target)
+    thread = THREADS.get(target) if target in _KNOWN else Project(target)
     updates: list[int] = []
     for page in pages:
         for row in page:
@@ -165,6 +167,8 @@ def _named_hint(reader: ContinuityReader, *, session: str, speaker: str, source_
         return ""
     if (stages or steps or updates) and not progress:
         return ""
+    if target not in _KNOWN:
+        target = "这件事"
     if target in ("和朋友", "跟朋友"):
         target = "朋友"
     if listen and listen["share"]:
@@ -193,7 +197,8 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
             or now.tzinfo is None or limit < 2 or len(text) > 40):
         return ""
     listen = _LISTEN.search(text)
-    named = _NAMED.fullmatch(text[:listen.start()] if listen else text)
+    phrase = text[:listen.start()] if listen else text
+    named = None if _RETURN.fullmatch(phrase) else _NAMED.fullmatch(phrase)
     target = (named["after"] or named["before"]) if named else ""
     explicit = "聊" in text
     if not target and not _RETURN.fullmatch(text):
@@ -201,7 +206,8 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
     if not explicit and expression.tone == Expression.RESERVED:
         return ""
     # Only an explicit request may reach past the normal 72-hour horizon.
-    month = bool(target and "月" in text)
+    period = re.search(r"上周|上个?星期|上个?月", phrase)
+    month = bool(target and period and period[0].endswith("月"))
     midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
     until = now
     since = now - timedelta(hours=72)
@@ -212,10 +218,16 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
         until = midnight - timedelta(days=now.weekday())
         since = until - timedelta(days=7)
     if target:
-        return _named_hint(reader, session=session, speaker=speaker, source_id=source_id, text=text,
+        note = _named_hint(reader, session=session, speaker=speaker, source_id=source_id, text=text,
                            now=now, since=since, until=until, target=target,
                            period="上个月" if month else "上周", limit=limit, disclosed=disclosed,
                            listen=listen)
+        if note or target in _KNOWN:
+            return note
+        # No historical facts, including when the topic never existed. Keep
+        # this instruction identical for withheld, conflicting and absent data.
+        return ("只表示愿意听，不提往事，不追问。" if listen else
+                "不要假装记得或亲历这件事，不评价、不猜对方的角色或进度。只邀请对方接着讲，例如“想从哪儿接着聊？”")
     bound = min(limit, 48)
     rows = reader.session_sources(session, since=since.isoformat(), limit=bound)
     if not rows or rows[0].id != source_id or rows[0].text.strip() != text:

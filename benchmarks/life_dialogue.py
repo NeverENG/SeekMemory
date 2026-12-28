@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 import sys
 
+from .open_stories import PROJECTS, UNSEEN
 from . import dialogue_quality as dialogue
 from .dialogue_model import LocalChat
 from .long_dialogue import MID
@@ -88,8 +89,10 @@ def main() -> None:
     parser.add_argument("--base-url", required=True)
     parser.add_argument("--model", required=True)
     parser.add_argument("--holdout", action="store_true")
+    parser.add_argument("--projects", action="store_true")
     args = parser.parse_args()
-    cases, middle = (HOLDOUT, OTHER) if args.holdout else (CASES, MID)
+    cases, middle = ((UNSEEN if args.projects else HOLDOUT, OTHER) if args.holdout
+                     else (PROJECTS if args.projects else CASES, MID))
     repo = args.repo.resolve()
     sys.path.insert(0, str(repo / "tests"))
     import test_dialogue_correction_integration as fixture
