@@ -12,14 +12,14 @@
 
 ## 发布打包
 
-`.github/workflows/release.yml` 在 PR 和手动触发时构建、测试可安装的分发包，上传包含插件 ZIP 和校验文件的 Actions 构件，保留七天；这两种触发方式不创建 Release。
+`.github/workflows/release.yml` 在 PR 和手动触发时构建、测试可安装的分发包，上传包含插件、Gateway 两个 ZIP 及各自校验文件的 Actions 构件，保留七天；这两种触发方式不创建 Release。
 
 正式发布只能由 Lead 执行。评审合并后的发布步骤：
 
 1. 在短期分支 `release/X.Y.Z` 更新 `metadata.yaml`，预览并核对双语条目后执行 `python scripts/changelog.py --release X.Y.Z`（版本与元数据一致，不带 v）。脚本将原 Unreleased 条目与片段写入同一版本并移除已收录的片段。一起提交元数据、日志和片段删除，评审合并后再打标签。标签构建检查无待发布条目且最新日志版本匹配。
 2. 在已评审的提交上推送 `vX.Y.Z` 标签。标签必须与 metadata 版本完全一致，支持 `1.2.3-rc.1` 等预发布版本。
-3. CI 按锁文件安装前端依赖，执行严格前端检查和 Python 测试，构建生产资源，按运行文件白名单打包。
-4. 独立任务使用已有标签发布 `astrbot_plugin_seekmemory.zip` 和 `SHA256SUMS`。预发布标签对应预发布版本；已有 Release 不会被覆盖，重复发布会失败，需检查原因。
+3. CI 按锁文件安装前端依赖，执行严格前端检查和 Python 测试，构建生产资源，按同一标签打包插件和 Gateway。上传前在 Ubuntu 上执行 `python scripts/verify_distribution.py --dist dist --json`，检查两个 ZIP 的校验和、版本、共享内容、目录布局并启动解压后的 Gateway。
+4. 只有新建版本标签的推送可进入发布任务。任务按构件 ID 取回已验证文件，逐包复核校验文件和标签所指提交，再一起发布 `astrbot_plugin_seekmemory.zip`、`SHA256SUMS`、`seekmemory-gateway.zip` 和 `seekmemory-gateway.zip.sha256`。预发布标签对应预发布版本；已有 Release 不会被覆盖，重复发布会失败，需检查原因。
 
 安装包包含 Git 跟踪的 `app`、`core`、`store`、`recall`、`perceive`、`maintain`、`webui` 下的 `.py`，以及 `main.py`、元数据、配置定义、`store/schema.sql`、许可证和 `pages/memory` 生产资源。新增运行资源或包时，同步修改 `scripts/package_plugin.py` 和打包验证。构建产物不提交到 Git，源码归档保持源码形态。后端无需编译，分发 `.py` 以保持 Python 和平台兼容性。
 
