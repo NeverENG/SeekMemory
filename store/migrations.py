@@ -102,20 +102,25 @@ def _indexes(conn: sqlite3.Connection) -> None:
         "CREATE INDEX IF NOT EXISTS idx_relationship_events_due "
         "ON relationship_events(verifier_version, status, next_attempt_at, event_at, event_id)"
     )
-    # Action events share run links; ordinary episodes retain one row per run.
-    # 动作事件共享运行关联，普通运行记录仍保持每次运行一行。
+    # Ordinary run IDs are session-local. Action rows still share their run.
+    # 普通运行编号在会话内唯一。动作记录仍可共享运行编号。
     run_index = conn.execute(
         "SELECT sql FROM sqlite_master WHERE type = 'index' "
         "AND name = 'idx_runtime_episodes_run'"
     ).fetchone()
-    if (
-        run_index is not None
-        and "action_id is null" not in str(run_index[0]).lower()
-    ):
-        conn.execute("DROP INDEX idx_runtime_episodes_run")
+    if run_index is not None:
+        columns = [row[2] for row in conn.execute("PRAGMA index_info(idx_runtime_episodes_run)")]
+        sql = " ".join(str(run_index[0]).lower().split())
+        if (columns != ["session_id", "run_id"] or not sql.startswith("create unique index ")
+                or not sql.endswith("where run_id <> '' and action_id is null")):
+            # sqlite3 does not implicitly begin transactions for DDL. Keep the
+            # old index if replacement fails, even when no data migration ran.
+            if not conn.in_transaction:
+                conn.execute("BEGIN IMMEDIATE")
+            conn.execute("DROP INDEX idx_runtime_episodes_run")
     conn.execute(
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_runtime_episodes_run "
-        "ON runtime_episodes(run_id) "
+        "ON runtime_episodes(session_id, run_id) "
         "WHERE run_id <> '' AND action_id IS NULL"
     )
     conn.execute(

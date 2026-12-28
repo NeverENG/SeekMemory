@@ -40,7 +40,10 @@ async def run(repo: Path, *, long_ids: bool) -> dict:
             for i in range(1300):
                 recorder.record_reply(run_id=f"other-{i}", session_id="other", text=str(i),
                                       turn_id=turn, speaker_id="bot")
-            expired = recorder.prepared_reply(case.context.run_id) is None
+            # Compare against older recorders with a process-wide run namespace.
+            scope = ({"session_id": case.context.session_id}
+                     if "session_id" in inspect.signature(recorder.prepared_reply).parameters else {})
+            expired = recorder.prepared_reply(case.context.run_id, **scope) is None
             if expired != long_ids:
                 raise AssertionError("unexpected rotation boundary")
             case.failure_stage = blocked

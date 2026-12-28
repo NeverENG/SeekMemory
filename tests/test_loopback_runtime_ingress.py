@@ -104,6 +104,53 @@ class LiveRuntimeIngressTest(unittest.TestCase):
         status, replay = self.live.runtime_event(request)
         self.assertEqual(status, 200)
         self.assertEqual(replay["source_id"], legacy["source_id"])
+        delivery = dict(kind="record_delivery", session_id="conv", run_id="run",
+                        read_through_seq=replay["read_through_seq"], user_source_id=replay["source_id"])
+        self.assertEqual(self.live.runtime_event(dict(delivery, user_source_id="wrong"))[0], 409)
+        self.assertEqual(self.live.runtime_event(delivery), (200, {"accepted": True}))
+        self.assertTrue(self.live.runtime_event(delivery)[1]["replayed"])
+        self.assertEqual(self.live.runtime_ingress.runtime.store.get("conv").unread_count, 0)
+
+    def test_delayed_delivery_survives_input_replay_window(self) -> None:
+        def capture(body):
+            return 200, {"source_id": body["msg_id"]}
+
+        ingress = RuntimeIngress(owner="owner", capture=capture, recall=self.live.recall)
+        _, first = ingress.event(self._user())
+        for i in range(4096):
+            request = self._user()
+            request["event_id"] = f"other-{i}"
+            self.assertEqual(ingress.event(request)[0], 200)
+        delivery = dict(kind="record_delivery", session_id="conv", run_id="first",
+                        read_through_seq=first["read_through_seq"], user_source_id=first["source_id"])
+        self.assertEqual(ingress.event(delivery), (200, {"accepted": True}))
+        self.assertTrue(ingress.event(delivery)[1]["replayed"])
+        self.assertEqual(ingress.runtime.store.get("conv").unread_count, 4096)
+        newest = dict(delivery, run_id="newest", read_through_seq=4097, user_source_id="other-4095")
+        self.assertEqual(ingress.event(newest)[0], 200)
+        late = dict(delivery, run_id="late", read_through_seq=4096, user_source_id="other-4094")
+        self.assertEqual(ingress.event(late)[0], 200)
+        self.assertEqual(ingress.runtime.store.get("conv").unread_count, 0)
+
+    def test_outstanding_cursor_pressure_precedes_capture_and_recovers(self) -> None:
+        with patch("adapters.loopback.runtime_ingress._DELIVERY_CAPACITY", 2):
+            ingress = RuntimeIngress(owner="owner", capture=self.live.capture, recall=self.live.recall)
+            first = self._user()
+            second = dict(first, event_id="u2")
+            third = dict(first, event_id="u3")
+            self.assertEqual(ingress.event(first)[0], 200)
+            _, accepted = ingress.event(second)
+            self.assertTrue(ingress.event(first)[1]["replayed"])
+            self.assertEqual(ingress.event(third), (503, {"error": "delivery_capacity"}))
+            self.assertEqual(len(self.live.buffer.items), 2)
+            confirm = dict(kind="record_delivery", session_id="conv", run_id="run",
+                           read_through_seq=accepted["read_through_seq"], user_source_id=accepted["source_id"])
+            with patch.object(ingress.runtime.store, "put", side_effect=OSError):
+                self.assertEqual(ingress.event(confirm)[0], 503)
+                self.assertEqual(ingress.event(third)[0], 503)
+            self.assertEqual(ingress.event(confirm)[0], 200)
+            self.assertEqual(ingress.event(third)[0], 200)
+            self.assertEqual(ingress.runtime.store.get("conv").unread_count, 1)
 
     def test_private_replay_preserves_existing_anonymous_source(self) -> None:
         request = self._user()

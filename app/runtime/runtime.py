@@ -283,7 +283,7 @@ class AgentRuntime:
             # Bind host delivery to the prepared ID even when persistence failed.
             # 持久写入失败时仍把宿主交付关联到已准备编号。
             prepared = getattr(self.recorder, "prepared_reply", None)
-            reply = prepared(run_id) if callable(prepared) else None
+            reply = prepared(run_id, session_id=session_id) if callable(prepared) else None
             if reply is None:
                 raise
             return reply

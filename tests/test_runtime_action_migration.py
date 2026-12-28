@@ -16,6 +16,56 @@ from store import open_store
 
 
 class RuntimeActionMigrationTest(unittest.TestCase):
+    def test_session_run_upgrade_preserves_existing_rows_and_scopes_replay(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, "memory.db")
+            db = open_store(path)
+            try:
+                conn = db.database.conn
+                conn.execute("DROP INDEX idx_runtime_episodes_run")
+                conn.execute(
+                    "CREATE UNIQUE INDEX idx_runtime_episodes_run ON runtime_episodes(run_id) "
+                    "WHERE run_id <> '' AND action_id IS NULL"
+                )
+                db.runtime_episodes.append({"id": "old", "session_id": "first", "run_id": "local"})
+                old = db.runtime_episodes.list("first")
+            finally:
+                db.close()
+
+            for cycle in range(2):
+                db = open_store(path)
+                try:
+                    episodes = db.runtime_episodes
+                    episodes.append({"id": f"dup-{cycle}", "session_id": "first", "run_id": "local"})
+                    episodes.append({"id": f"new-{cycle}", "session_id": "second", "run_id": "local"})
+                    self.assertEqual(episodes.list("first"), old)
+                    self.assertEqual([r["id"] for r in episodes.list("second")], ["new-0"])
+                finally:
+                    db.close()
+
+    def test_failed_reindex_keeps_previous_index_and_history(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, "memory.db")
+            db = open_store(path)
+            try:
+                conn = db.database.conn
+                conn.execute("DROP INDEX idx_runtime_episodes_run")
+                conn.execute("CREATE INDEX idx_runtime_episodes_run ON runtime_episodes(run_id)")
+                # Simulate a damaged legacy database. Never delete duplicates to force migration.
+                for i in range(2):
+                    db.runtime_episodes.append({"id": f"old-{i}", "session_id": "s", "run_id": "r"})
+            finally:
+                db.close()
+            with self.assertRaises(sqlite3.IntegrityError):
+                open_store(path)
+            conn = sqlite3.connect(path)
+            try:
+                self.assertEqual(conn.execute("SELECT COUNT(*) FROM runtime_episodes").fetchone()[0], 2)
+                self.assertEqual([r[2] for r in conn.execute("PRAGMA index_info(idx_runtime_episodes_run)")],
+                                 ["run_id"])
+            finally:
+                conn.close()
+
     def test_legacy_episode_rows_survive_action_metadata_migration(self) -> None:
         path = os.path.join(tempfile.mkdtemp(prefix="seekmem_migration_"), "memory.db")
         connection = sqlite3.connect(path)
