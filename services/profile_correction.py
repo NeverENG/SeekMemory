@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 import re
@@ -182,7 +183,7 @@ def _supported_profile(ids: tuple[str, ...], evidence: dict[str, Source], field:
 def _group_revision(artifacts: ArtifactStore, sources: SourceStore, keys: list[str],
                     root: Artifact, updated: Artifact, evidence: dict[str, Source], row: Source,
                     request: Correction, old: str) -> tuple[str, ...]:
-    """Accept a literal profile clause plus one independently attested preference or event."""
+    """Follow unique paths with one literal, independently supported addition per edge."""
     h = root.header
     ids = h.lineage.sources
     if (not isinstance(artifacts, ProfileGroups) or len(keys) > 8 or request.field not in _FACT
@@ -190,14 +191,21 @@ def _group_revision(artifacts: ArtifactStore, sources: SourceStore, keys: list[s
         return ()
     if not _supported_profile(ids, evidence, request.field, old):
         return ()
-    before = root.payload["text"].rstrip("。")
-    after = updated.payload["text"].rstrip("。")
     observed, updates = [root], [updated]
     evidence = {**evidence, row.id: row}
-    for key in keys:
+    pending = deque((0, key) for key in keys)
+    seen = {h.id}
+    while pending:
+        parent_index, key = pending.popleft()
+        parent = observed[parent_index]
+        ids = parent.header.lineage.sources
+        before = parent.payload["text"].rstrip("。")
+        after = updates[parent_index].payload["text"].rstrip("。")
         child = artifacts.get(key)
-        if not child or not valid_at(child):
+        if (key in seen or not child or not valid_at(child)
+                or child.header.lineage.derived_from != (parent.header.id,)):
             return ()
+        seen.add(key)
         ch = child.header
         links = ch.lineage.sources
         extra = set(links).difference(ids)
@@ -224,10 +232,17 @@ def _group_revision(artifacts: ArtifactStore, sources: SourceStore, keys: list[s
             payload = prior
         elif "tags" in payload:
             payload["tags"] = [tag for tag in payload["tags"] if old not in str(tag)]
+        # Bound the whole tree, including queued siblings. Probe one beyond
+        # the budget so a deeper branch can never be silently truncated.
+        available = 9 - len(seen) - len(pending)
+        children = artifacts.active_dependents(key, available + 1)
+        if len(children) > available:
+            return ()
+        pending.extend((len(observed), name) for name in children)
         observed.append(child)
         updates.append(revise(child, payload=payload, lineage=replace(ch.lineage, sources=(*links, row.id))))
     artifacts.commit_profile_group(tuple(observed), tuple(updates), evidence, undo=request.undo)
-    return (h.id, *keys)
+    return tuple(item.header.id for item in observed)
 
 
 def apply_correction(request: Correction, *, artifacts: ArtifactStore, cache: ArtifactCache,
