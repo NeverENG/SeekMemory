@@ -47,6 +47,15 @@ _BLOCK = re.compile(
 )
 
 
+def correction_attempt(text: str) -> bool:
+    """Recognize clarification turns without widening the writable command grammar."""
+    line = text.strip()
+    if line.startswith(("你记错了", "你记反了", "你弄错了", "更正：", "更正一下，我")):
+        return True
+    match = _PREFIX.match(line)
+    return bool(match and line[match.end():].startswith(("我叫", "我名叫", "我是", "我来自", "我的")))
+
+
 def parse_correction(text: str) -> Correction | None:
     """Recognize complete first-person commands, never quoted or speculative fragments."""
     if not text or len(text) > 96:

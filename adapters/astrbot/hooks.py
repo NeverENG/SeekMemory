@@ -213,10 +213,10 @@ class AstrBotHooks:
                 AstrBotRuntimeAdapter.set_recall_ids(event, ())
                 note = "请核对具体字段和新值，不要声称已修改。"
                 if "我叫" in text:
-                    note = ("若用户在讲叫人办事，用“你是让……对吧？”复述谁受托做什么，"
-                            "不假定已办完，不提姓名。只有确实在改名时才请对方明确姓名。不用人名招呼对方。")
+                    note = ("先分清叫人、称谓和改名。若在讲叫人办事，只核对用户的意思，"
+                            "不要代办、承诺行动或称呼对方。改名时请对方明确姓名，不确认修改。")
                 elif "我的职业是" in text or "我的籍贯是" in text:
-                    note = "只复述本轮明确给出的那一项资料，勿补充其他信息，也不要声称已修改。"
+                    note = "请对方只确认一个当前值。不要替对方选择、确认或补充资料，不要声称已修改。"
                 note = "\n【本轮资料处理结果】未能确认资料更正。" + note
                 base = req.system_prompt or ""
                 budget = self._bindings.budget

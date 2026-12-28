@@ -78,6 +78,15 @@ class DialogueCorrectionTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.plugin.cache.get("profile").header.revision, 1)
         self.assertEqual(self.db.artifacts.get("profile").header.revision, 1)
 
+    async def test_incomplete_edit_clarifies_without_injecting_or_saving(self):
+        before = list(self.db.ledger.entries())
+        for line in ("更正，我的籍贯是杭州还是南京", "纠正一下，我的姓名是张三或者李四", "你弄错了，我叫出租车"):
+            prompt = await self.send(line)
+            self.assertIn("未能确认资料更正", prompt)
+            self.assertNotIn("已保存", prompt)
+            self.assertNotIn("林海", prompt)
+        self.assertEqual(list(self.db.ledger.entries()), before)
+
     def _add_name(self, key, *, other_session=False, derived=False, parent="profile", hobby="摄影"):
         session = "other:FriendMessage:speaker" if other_session else self.session
         text = "我喜欢" + hobby if derived else "我叫任宇"
