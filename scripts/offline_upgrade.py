@@ -176,14 +176,24 @@ def _rollback(target: Path, history: Path, confirmed: bool, migration: bool) -> 
     expected = json.loads(receipt.read_bytes())
     if not isinstance(expected, dict) or _tree(previous, include_cache=True) != expected.get("before"):
         raise Blocked("程序备份与记录不符，未回退。")
-    if target.exists() and _tree(target) != expected.get("after"):
+    present = target.exists()
+    if present and _tree(target) != expected.get("after"):
         raise Blocked("当前程序已变化，不能覆盖，请先核对目录和备份。")
     old = installed_release(previous)
     print(f"备份 {record.name} · 将恢复 SeekMemory {old.version}。程序回退不会恢复数据库。")
-    if target.exists() and migration_review(installed_release(target), old, migration):
-        return 3
+    if present:
+        if migration_review(installed_release(target), old, migration):
+            return 3
+    else:
+        # Receipts contain only whole-tree digests. A missing program cannot
+        # prove migration compatibility, even after an interrupted switch.
+        print("原程序目录缺失，无法核对迁移脚本。请人工核对数据恢复方案并追加 --confirm-migration。")
+        if not migration:
+            return 3
     if confirmed:
-        if target.exists():
+        if os.path.lexists(target) != present:
+            raise Blocked("程序目录状态已变化，请重新预览。")
+        if present:
             _switch(target, previous, record / "reverted")
         else:
             previous.rename(target)

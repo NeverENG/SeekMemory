@@ -83,6 +83,8 @@ python scripts/offline_upgrade.py dist/astrbot_plugin_seekmemory.zip --installed
 
 切换失败时工具会尝试恢复原程序。若进程中断、原程序目录缺失或要回退，请保留隐藏备份目录，保持停机，用下面的命令预览最近的程序备份。确认旧版仍兼容当前数据后，追加 `--confirm-stopped` 执行。插件替换为自己的原路径即可。当前程序或备份内容已变化时会停止，避免覆盖。若旧版不再兼容当前数据，请勿启动，先按发行说明处理数据备份。
 
+原程序目录缺失时，升级记录无法单独证明两个版本的迁移脚本一致。即使仅因切换中断，预览也会返回 3。核对备份和数据兼容性后，同时追加 `--confirm-stopped --confirm-migration` 恢复程序。
+
 ```bash
 python scripts/offline_upgrade.py --rollback --installed /path/to/SeekMemory-Gateway
 ```

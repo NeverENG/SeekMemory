@@ -83,6 +83,8 @@ python scripts/offline_upgrade.py dist/astrbot_plugin_seekmemory.zip --installed
 
 The tool attempts to restore the original program if activation fails. After an interruption, a missing target or a decision to roll back, keep the hidden backup folder intact and services stopped. Preview the latest available backup below. For the plugin, substitute the original plugin folder. Append `--confirm-stopped` only after confirming that the old program can still use your current data. Unexpected changes to either program block the switch. Rollback restores program files only. If the previous version cannot use your data, follow the release’s recovery instructions before restarting.
 
+If the current program folder is missing, the upgrade receipt alone cannot establish whether migration scripts match. Preview returns 3 even after an interrupted switch. Verify the backup and data compatibility before appending both `--confirm-stopped --confirm-migration` to restore the program.
+
 ```bash
 python scripts/offline_upgrade.py --rollback --installed /path/to/SeekMemory-Gateway
 ```
