@@ -23,7 +23,7 @@ Open “系统 → 运行与任务” and expand “AstrBot 接入向导”. The
 
 1. Check the engine, ledger and journal. Resolve any errors first and keep a backup if ledger verification fails.
 2. Configure a default chat model in AstrBot. After binding, the guide checks the owner chat's model configuration. It makes no model request. Send an ordinary chat message separately to test generation.
-3. Enable the plugin and platform adapter. Send “绑定主人” in your own private chat with the bot and confirm the eight-digit binding code in the dashboard. If prompted, reload the plugin and reopen the dashboard.
+3. Enable the plugin and platform adapter. Send “记忆帮助” in a QQ Official Bot, Telegram or WeChat private chat to see the setup steps. Telegram also accepts `/sm`. Viewing help does not request a code. Send “绑定主人” in your own private chat with the bot and confirm the eight-digit binding code in the dashboard. If prompted, reload the plugin and reopen the dashboard.
 4. Send `/sm_check` in the same owner chat. Within five minutes, reply with “确认收到”, a space and the six digits from the receipt. Select “刷新验收” in the guide. Each private chat has a 15-second retry interval. If no receipt arrives or three entries fail, wait until the interval ends and send `/sm_check` again. Reply with only the last line of the latest receipt.
 5. Completion requires the first three steps and confirmation of the latest owner receipt. The five-minute platform totals include other chats. A normal SDK return does not prove delivery. Other users cannot confirm the owner receipt. Expired checks can be repeated without reinstalling or rebinding.
 

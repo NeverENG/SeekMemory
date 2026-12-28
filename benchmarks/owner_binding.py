@@ -19,6 +19,7 @@ from .run import ROOT, production_digest, revision
 PLATFORMS = ("qq_official", "telegram", "weixin_oc", "weixin_official_account", "qq_official_webhook")
 CASES = (
     *PLATFORMS,
+    *(mode + ":" + platform for mode in ("private", "open", "manual_help", "bound_help") for platform in PLATFORMS),
     *("redelivery_" + platform for platform in PLATFORMS),
     "old_after_renew", "retry_failed_delivery", "without_message_id",
     "pending_redelivery", "late_redelivery", "expired_request",
@@ -51,8 +52,12 @@ async def evaluate(key: str, fixture) -> bool:
         host.addAsyncCleanup = stack.push_async_callback
         await host.asyncSetUp()
         await host.plugin.stop()
-        cfg = Config(host.plugin.cfg, open_to="owner_only")
+        mode, _, adapter = key.partition(":")
+        public = mode in ("open", "manual_help", "bound_help")
+        cfg = Config(host.plugin.cfg, open_to="everyone" if public else "owner_only")
         cfg.failure = key
+        if mode == "bound_help":
+            cfg["owner_umo"] = sdk_event(fixture, "", adapter, "记忆帮助", host.now).unified_msg_origin
         if key == "configured":
             cfg["owner_umo"] = "bot:FriendMessage:existing"
 
@@ -64,7 +69,7 @@ async def evaluate(key: str, fixture) -> bool:
             plugin.actions.message_factory = str
             return plugin
 
-        plugin = await start(dict(cfg) if key == "manual" else cfg)
+        plugin = await start(dict(cfg) if mode in ("manual", "manual_help") else cfg)
         assert any(route[1] == plugin.web.handle for route in plugin.context.registered_web_apis)
         if key == "no_web":
             plugin.web.close()
@@ -104,7 +109,9 @@ async def evaluate(key: str, fixture) -> bool:
             event.get_sender_id = lambda: speaker
             event.unified_msg_origin = "bot:FriendMessage:" + speaker
             event.stop_event = Mock()
-            platform = key.removeprefix("redelivery_")
+            platform = adapter or key.removeprefix("redelivery_")
+            if adapter:
+                event.message_str = "/sm" if adapter == "telegram" else "记忆帮助"
             if platform in PLATFORMS:
                 event = sdk_event(fixture, "", platform, event.message_str, host.now)
                 host.session = event.unified_msg_origin
@@ -122,6 +129,23 @@ async def evaluate(key: str, fixture) -> bool:
 
         original = str(host.now)
         stopped = await request(mid="" if key == "without_message_id" else original)
+        if adapter:
+            if (not stopped or len(replies) != 1 or cfg.attempts or plugin.owner_umo != cfg.get("owner_umo", "")
+                    or host.sent or host.provider.await_count or re.search("[0-9]{8}", replies[0])):
+                return False
+            rows = plugin.store.sources.session_sources(host.session, since="2000-01-01T00:00:00+00:00", limit=1)
+            if bool(rows) != public or bool(plugin.hooks.platform_activity()) != public:
+                return False
+            body = replies[0]
+            if public and "确认遗忘" not in body:
+                return False
+            if mode == "bound_help":
+                return "首次使用" not in body and "绑定主人" not in body and "收发验收" in body
+            if mode == "manual_help":
+                return "owner_umo" in body and "重载" in body and "绑定主人" not in body
+            return (all(word in body for word in ("绑定主人", "管理员", "运行与任务", "5 分钟", "收发验收"))
+                    and (adapter != "telegram" or "/sm_bind" in body)
+                    and not any(word in body for word in ("instance", "openid", "12345", "FriendMessage")))
         if (host.sent or host.provider.await_count or cfg.attempts or plugin.hooks.platform_activity()
                 or plugin.store.sources.session_sources(host.session, since="2000-01-01T00:00:00+00:00", limit=1)):
             return False

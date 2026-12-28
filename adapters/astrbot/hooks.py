@@ -21,6 +21,7 @@ from ...services.relationship_expression import TurnExpression, task_format_hint
 from .time import UTC8
 from .attention import AttentionHooks
 from .runtime import AstrBotRuntimeAdapter
+from .owner_binding import setup_guide
 from .platform_checks import PlatformChecks, check_command
 from .platform_status import ActivityMonitor, PLATFORMS, command_executor, recognizes as checks_status
 from .ports import HookHost
@@ -411,6 +412,9 @@ class AstrBotHooks:
             reply = "未能确认操作结果，请重新查看记忆。"
         if not reply:
             return
+        if (command_name(turn.text) == "记忆帮助" and supported_platform(event)
+                and not self._bindings.owner_umo):
+            reply = setup_guide(self._bindings, event) + "\n\n" + reply
         executor = command_executor(self._bindings.action_executor, event)
         result = await executor.execute(
             ActionRequest(session_id=session, kind=ActionKind.SEND_TEXT, text=reply),
