@@ -2,6 +2,52 @@
 
 ## Unreleased
 
+## 0.8.0 — 2026-12-28
+
+### 中文
+- 延迟回复与主动关心在审计失败后只补写未完成的阶段。即使旧回执已经轮换，也能在原始消息或队列暂不可写时恢复审计，无需迁移。
+- 私聊纠错区分曾任职业和现职、出生地和籍贯。含糊的“我叫某人做事”不再自动改名或连带覆盖派生记忆。旧修订仍可撤销，无需迁移。
+- Gateway 常驻窗口满后可转存已结清的会话，回流时恢复原游标。运行时回执采用更紧凑的临时格式，不改已有数据。
+- Gateway 能确认无事件编号的输入和跨越去重窗口的延迟送达。未确认游标满额时先拒绝新输入，确认后再恢复接收。不同会话复用同一运行编号时分别保存助手回复与交付审计。启动时自动替换审计唯一索引，保留原记录。升级前请备份，跨会话重号后无法直接恢复旧的全局唯一约束。
+- 私聊点名续聊上周或上个月的求职、搬家和朋友矛盾时，能接上本人后来提到的进展，要求先听时不追问。无需迁移数据或更改配置。
+- 私聊更正姓名、职业或籍贯时，可一并修订证据完整的直接派生事实，支持整组撤销。无须迁移，需要撤销请在回退旧版前操作。
+- 记忆体检能发现有各自原文支持的同义资料和偏好，仍需本人确认去重。无须修改配置。
+- 私聊里点名续聊上周或上个月的自定义项目时，可以接上本人明确说过的进展，例如初稿、测试或等待反馈。无需更改配置或迁移数据。
+- 开启现有运行时门控后，AstrBot 私聊支持“暂停回复”和“继续回答”。标准非流式回复在宿主装饰阶段可让位给新消息，已开始发送的内容不截断。默认关闭，无需迁移数据。
+- 修复私聊取消指令在入缓冲前失效的问题。运行时门控开启后，Telegram 和 QQ 官 Bot 私聊可按平台回执记录完整流式回复。缺少可核对回执的适配器优先使用普通发送。无需迁移数据或调整配置。
+- 开启运行时门控后，AstrBot 普通私聊流式回复能在新消息、暂停或取消时停止后续输出。已交给平台的部分保留，中断后不把整段回复记成已发送。
+- 修复私聊记忆恢复后不能再更正，以及同类事实并存时指定旧值更正后无法整组撤销的问题。更正会预留撤销所需的证据空间。含糊的姓名、籍贯或职业说法需要明确字段。无需迁移数据或修改配置。
+- 本人私聊更正姓名、职业或籍贯时，可同时修订并整组撤销最多八条多层派生事实。路径不唯一或证据缺失时整组不改。无需迁移，旧的直接关联更正仍可撤销。需要撤销多层更正时请先撤销再回退版本。
+- 私聊撤销只核对已提交的最近同字段更正。目标已被遗忘或恢复时不再误改更早的事实及派生记忆。含糊称谓、未来或曾任职业、并列选项和复合陈述需要澄清。原始记录、历史版本和配置不变。
+- 私聊回顾上周或上个月的项目时，避免把后来的进展说成当时的情况。加强停提与清空记忆请求对续聊的阻断，并区分反馈的给予者、接收者和其他项目。仅修改提示判断，不改变已存数据或遗忘流程。
+- 私聊续聊时，能识别省略项目名的撤稿、终止、收到反馈与不再提及请求，避免沿用旧进度追问。仅影响续聊提示，不删除已存记录。
+- 本人私聊可询问上周或上个月的项目聊到哪里。识别部分他人反馈、其他项目结项与假设撤稿的说法，减少误停续聊。只调整提示，不修改历史记录。
+- 已完成回执按容量轮换，过期重投可能再次生效。未完成写入与会话游标保留。Gateway 重复转存同一会话时可复用旧空间。
+- 数据库快照校验后仅发布到全新路径，目标或 SQLite 日志已存在时保留原文件。离线预检比较迁移脚本，跨迁移版本升级或回退需额外确认。程序回退不会恢复数据库。
+- 修复 Telegram、QQ 官 Bot 和 Webhook 私聊流式回复因首尾空白、工具分段、工具状态或推理展示而漏记或误确认的问题。只记录核对成功的助手正文，无需迁移数据或调整配置。
+
+### English
+- Deferred and proactive replies can retry a failed audit without rewriting evidence or queue entries, even after older receipts rotate out. No migration is needed.
+- Private corrections distinguish past and current occupations and separate birthplace from ancestral origin. Ambiguous requests to another person no longer rename the speaker or their derived memories. Existing revisions remain reversible without migration.
+- Gateway can park settled sessions at capacity and restore their cursors on return. Runtime receipts use a more compact scratch format without changing stored data.
+- Gateway accepts delivery confirmations for inputs without event IDs and for delayed replies beyond the deduplication window. When outstanding cursors reach capacity, it rejects new inputs until confirmations free space. Sessions reusing a run ID keep separate replies and audits. Startup replaces the audit uniqueness index and preserves existing records. Back up first, as the old global constraint cannot be restored directly once sessions reuse a run ID.
+- Private requests to revisit last week’s or last month’s job search, move or disagreement with a friend can now pick up later progress and respect requests to just listen. No data migration or configuration changes are needed.
+- Private corrections to a name, occupation or hometown can now revise fully supported direct dependents together and undo the group. No migration is required. Undo before downgrading if needed.
+- Memory reviews flag equivalent profile facts and preferences supported by their own original messages. Deduplication still requires confirmation. No configuration changes are needed.
+- Private conversations can pick up user-named projects from last week or last month at an explicitly reported stage, such as a first draft, testing or waiting for feedback. No configuration change or migration is needed.
+- With the existing runtime gate enabled, AstrBot private chats accept “暂停回复” to pause and “继续回答” to resume. Standard non-streaming replies can yield to newer input at result decoration. Sends already in progress continue. Off by default, with no data migration.
+- Fixed a private cancellation race before buffering. With runtime gating enabled, Telegram and QQ Official private streams use platform receipts to record complete replies. Adapters without verifiable receipts request ordinary delivery. No migration or configuration changes are required.
+- With the runtime gate enabled, new messages, pauses and cancellations can interrupt ordinary AstrBot private reply streams. Chunks already handed to the platform remain, and interrupted replies are not recorded as fully delivered.
+- Fixed private corrections after memory restoration and group undo after selecting a fact by its previous value. Corrections reserve space for undo. Ambiguous names, origins and occupations require explicit labels. No data migration or configuration changes are needed.
+- Private corrections to a name, occupation or hometown can include up to eight descendants across multiple levels, with group undo. Ambiguous paths or missing evidence block the entire change. No migration is needed. Existing direct groups still support undo. Undo nested corrections before downgrading if needed.
+- Private undo checks the latest committed correction for the field. Forgetting or restoring its target cannot redirect undo to an older fact or its dependents. Ambiguous titles, future or former jobs, multiple alternatives and compound statements require clarification. Original records, versions and configuration stay intact.
+- Private project recaps for last week or last month no longer backdate later milestones. More requests to stop or clear a topic suppress follow-ups, and cues distinguish feedback senders, recipients and other projects. This affects prompts only. Stored data and the forget workflow are unchanged.
+- Private follow-ups avoid stale progress questions after an unnamed withdrawal, closure, response or request to drop the topic. This changes cues only and does not delete stored records.
+- In private chats, ask where a project stood last week or last month. Feedback for others, a different project ending or a hypothetical withdrawal are less likely to interrupt a follow-up. Only prompts change, leaving saved history intact.
+- Completed receipts rotate by size, so expired retries may take effect again. Pending writes and session cursors remain protected. Gateway can reuse space when parking the same sessions repeatedly.
+- Database snapshots are verified and published only to fresh paths, preserving existing files and SQLite journals. Offline checks compare migration scripts and require separate confirmation across migration changes. Program rollback leaves the database unchanged.
+- Fixed missed and incorrect delivery confirmations caused by surrounding whitespace, tool breaks, tool status messages or visible reasoning in private Telegram, QQ Official and Webhook streams. Only verified assistant answers are recorded. No migration or configuration changes are required.
+
 ## 0.7.0 — 2026-12-28
 
 ### 中文
