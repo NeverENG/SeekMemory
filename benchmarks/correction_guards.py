@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 import sys
 
+from .calendar_stories import PROFILE_PROBES
 from .run import ROOT, production_digest, revision
 
 
@@ -89,9 +90,25 @@ async def evaluate(host, fixture, case: Case, depth: int) -> bool:
     )
 
 
-async def run(fixture) -> list[dict]:
+def exploratory_cases() -> tuple[Case, ...]:
+    """Promote the exploratory 52 profile prompts to persistent write/undo tests."""
+    accepted = {
+        "周晓青", "白露", "文竹", "许一诺", "金灿", "丁禾", "杜衡", "护士", "程序员", "记者", "画家",
+        "导游", "律师", "洛阳", "镇江", "太原", "无锡", "承德", "湖州",
+    }
+    fields = {"我叫林海": "姓名", "我的职业是编辑": "职业", "我的籍贯是昆明": "籍贯"}
+    cases = []
+    for (statement,), command in PROFILE_PROBES:
+        value = command.rsplit("是", 1)[-1] if "是" in command else command.split("我叫")[-1]
+        expected = value.removeprefix("一名") if value.removeprefix("一名") in accepted else ""
+        cases.append(Case(fields[statement], statement[1:], command, expected))
+    return tuple(cases)
+
+
+async def run(fixture, *, extended: bool = False) -> list[dict]:
     rows = []
-    for index, case in enumerate(CASES):
+    cases = CASES + exploratory_cases() if extended else CASES
+    for index, case in enumerate(cases):
         for depth in range(3):
             async with AsyncExitStack() as stack:
                 host = fixture.DialogueCorrectionTest()
@@ -108,13 +125,15 @@ async def run(fixture) -> list[dict]:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=ROOT)
-    repo = parser.parse_args().repo.resolve()
+    parser.add_argument("--extended", action="store_true")
+    args = parser.parse_args()
+    repo = args.repo.resolve()
     sys.path[:0] = [str(repo / "tests"), str(repo), str(repo.parent)]
     import test_dialogue_correction_integration as fixture
     for obj in (fixture, fixture.fixture.AstrBotPlugin.start):
         if not Path(inspect.getfile(obj)).resolve().is_relative_to(repo):
             raise RuntimeError("mixed checkout")
-    rows = asyncio.run(run(fixture))
+    rows = asyncio.run(run(fixture, extended=args.extended))
     print(json.dumps(dict(revision=revision(repo), production_sha256=production_digest(repo),
                           evaluator_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
                           total=len(rows), passed=sum(r["passed"] for r in rows), rows=rows)))

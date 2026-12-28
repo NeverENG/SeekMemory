@@ -59,6 +59,34 @@ async def run(folder: Path, seconds: float, interval: float, warmup: int) -> Non
     runtime = AgentRuntime(states, recorder=recorder, clock=time.time)
     start = time.monotonic()
     i = 0
+
+    def drain() -> None:
+        db.extraction.release_deferred(512)
+        buffer.reload()
+        while buffer.items:
+            if not buffer.mark_succeeded(list(buffer.items)):
+                raise AssertionError("no progress draining synthetic extraction")
+        if db.extraction.queue_counts().get("extracted", 0) != 2 * i:
+            raise AssertionError("lost evidence projection")
+        db.runtime_episodes.prune()
+
+    def sample() -> None:
+        gc.collect()
+        sizes = [os.fstat(f.fileno()).st_size for f in files if not f.closed]
+        queue = db.extraction.queue_counts()
+        # The main database grows with immutable evidence. Track it separately
+        # from journal files and the four rolling receipt windows.
+        disk = {file.name: file.stat().st_size for file in folder.glob("memory.db*")}
+        print(json.dumps(dict(
+            scratch_bytes=sum(sizes), scratch_files=len(sizes), largest_scratch=max(sizes, default=0),
+            sqlite_bytes=disk, pid=os.getpid(), elapsed=round(time.monotonic() - start),
+            turns=i, models=model.calls, rss_kib=rss_kib(), buffer=len(buffer.items), queue=queue,
+        )), flush=True)
+        if len(sizes) > 12 or max(sizes, default=0) > 24 * 1024**2:
+            raise AssertionError("receipt storage exceeded rotation budget")
+        if queue.get("dead"):
+            raise AssertionError("dead extraction during soak")
+
     tracker = patch.object(tempfile, "TemporaryFile", tracked)
     tracker.start()
     try:
@@ -92,26 +120,16 @@ async def run(folder: Path, seconds: float, interval: float, warmup: int) -> Non
                     raise AssertionError("delivery did not settle")
             i += 1
             if i % 1024 == 0:
-                db.extraction.release_deferred(512)
-                buffer.reload()
-                while buffer.items:
-                    if not buffer.mark_succeeded(list(buffer.items)):
-                        raise AssertionError("no progress draining synthetic extraction")
-                if db.extraction.queue_counts().get("extracted", 0) != 2 * i:
-                    raise AssertionError("lost evidence projection")
-                db.runtime_episodes.prune()
+                drain()
             if len(buffer.items) > 512:
                 raise AssertionError("projection overflow")
-            if i in (1, 64, 512, 513, warmup) or i % (256 if i <= warmup else 15) == 0:
-                gc.collect()
-                sizes = [os.fstat(f.fileno()).st_size for f in files if not f.closed]
-                print(json.dumps(dict(scratch_bytes=sum(sizes), scratch_files=len(sizes),
-                                      largest_scratch=max(sizes, default=0), pid=os.getpid(), elapsed=round(time.monotonic()-start),
-                                      turns=i, models=model.calls, rss_kib=rss_kib(),
-                                      buffer=len(buffer.items), queue=db.extraction.queue_counts())),
-                      flush=True)
+            if i in (1, 64, 512, 513, warmup) or i % 1024 == 0 or i % (256 if i <= warmup else 15) == 0:
+                sample()
             if i >= warmup and seconds:
                 await asyncio.sleep(min(interval, max(0, seconds - (time.monotonic() - start))))
+        if i % 1024:
+            drain()
+            sample()
         print("PASS", i, flush=True)
     finally:
         tracker.stop()

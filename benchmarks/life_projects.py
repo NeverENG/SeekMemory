@@ -101,6 +101,51 @@ def semantics() -> list[Request]:
     return corpus
 
 
+@dataclass(frozen=True)
+class CalendarRequest(Request):
+    """Offsets in hours from Friday, January 15. Week and month cross separately."""
+
+    hours: tuple[int, ...] = ()
+
+
+def calendar_cases() -> list[Request]:
+    """Test evidence time, stop priority and direction of a result, before/after restart."""
+    result = []
+    for i, (topic, start, _, _) in enumerate(_SERIES):
+        half = f"我的{topic}已经准备了一半"
+        draft = f"我把{topic}的初稿写好了"
+        test = f"我的{topic}进入了测试阶段"
+        sent = f"我的{topic}已经提交了"
+        wait = f"我的{topic}还在等反馈"
+        for period, later in (("上周", 120), ("上个月", 480)):
+            question = f"{period}的{topic}，聊到哪了？"
+            examples = (
+                ((half, sent), later, "一半"), ((draft, sent), later, "初稿"),
+                ((test, wait), later, "测试"), ((sent, wait), later, "提交"),
+                ((half, draft), later, "一半"), ((half, test), later, "一半"),
+                ((draft, wait), later, "初稿"), ((test, sent), later, "测试"),
+                ((half, sent), 28, "提交"), ((draft, wait), 28, "反馈"),
+                ((sent,), later, ""), ((wait,), later, ""),
+                ((wait, "不准再问了"), later, ""), ((wait, "请勿再次提及"), later, ""),
+                ((wait, "我不准你再提"), later, ""), ((wait, "请清空刚才的记忆"), later, ""),
+                ((wait, "室友拿到了反馈，但请勿再聊"), later, ""),
+                ((wait, "我还没有收到反馈呢"), 28, "反馈"),
+                ((wait, "我的绘本已经终止了"), 28, "反馈"),
+                ((wait, "朋友给出了反馈"), 28, ""), ((wait, "朋友也给了意见"), 28, ""),
+                ((wait, "朋友收到了老师给的反馈"), 28, "反馈"),
+                ((wait, "室友收到了答复啦"), 28, "反馈"),
+                ((wait, "我还没收到反馈呢，不过已经撤稿了"), 28, ""),
+            )
+            for j, (lines, hour, expected) in enumerate(examples):
+                for restart in (False, True):
+                    hours = (0, hour) if len(lines) == 1 else (0, 12, hour)
+                    result.append(CalendarRequest(
+                        f"calendar_{i}_{period}_{j}_{int(restart)}", (start, *lines), question,
+                        topic, expected, restart=restart, hours=hours,
+                    ))
+    return result
+
+
 async def evaluate(case: Request, fixture) -> dict:
     async with AsyncExitStack() as stack:
         host = fixture.fixture.FollowupTest()
@@ -110,7 +155,8 @@ async def evaluate(case: Request, fixture) -> dict:
         host.plugin.cfg["proactive_enabled"] = False
         start = host.now
         for index, text in enumerate(case.history):
-            host.now = start + index * 3600
+            offset = case.hours[index] if isinstance(case, CalendarRequest) else index
+            host.now = start + offset * 3600
             await host.accept(text)
         if case.restart:
             await host.plugin.stop()
@@ -135,6 +181,7 @@ def main() -> None:
     suite = parser.add_mutually_exclusive_group()
     suite.add_argument("--boundaries", action="store_true")
     suite.add_argument("--semantics", action="store_true")
+    suite.add_argument("--extended", action="store_true")
     args = parser.parse_args()
     repo = args.repo.resolve()
     sys.path.insert(0, str(repo / "tests"))
@@ -142,6 +189,8 @@ def main() -> None:
     if not Path(inspect.getfile(fixture.fixture.AstrBotPlugin.start)).resolve().is_relative_to(repo):
         raise RuntimeError("mixed host revisions")
     corpus = semantics() if args.semantics else boundaries() if args.boundaries else cases()
+    if args.extended:
+        corpus = semantics() + calendar_cases()
     digest = hashlib.sha256(json.dumps([asdict(c) for c in corpus], sort_keys=True).encode()).hexdigest()
     rows = [asyncio.run(evaluate(c, fixture)) for c in corpus]
     print(json.dumps(dict(revision=revision(repo), production_sha256=production_digest(repo),
