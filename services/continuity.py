@@ -9,7 +9,7 @@ from typing import Protocol, TYPE_CHECKING
 
 from .life_goals import GOALS, GoalStep, goal_hint, goal_step
 from .life_progress import Stage, progress_hint, progress_stage
-from .life_projects import Project
+from .life_projects import Project, supersedes_project
 from .life_threads import THREADS
 from .relationship_expression import Expression, TurnExpression
 
@@ -119,6 +119,8 @@ def _named_hint(reader: ContinuityReader, *, session: str, speaker: str, source_
                 return ""
             line = row.text.strip()
             if target not in line and not (thread and thread.mentions.search(line)):
+                if not found and isinstance(thread, Project) and supersedes_project(line):
+                    return ""
                 if (not found and (_STOP.search(line) or _RESULT.search(line))
                         and not _OTHER_CLOSED.fullmatch(line)):
                     return ""

@@ -69,6 +69,25 @@ def cases() -> list[Request]:
     return result
 
 
+def boundaries() -> list[Request]:
+    """Implicit closure and irrelevant updates, paired across six projects."""
+    corpus = []
+    for i, (topic, start, _, _) in enumerate(_SERIES):
+        for j, ending in enumerate((
+            "请把刚才的事忘了", "我已经收到了他们的反馈", "这个项目已经终止了", "我已经撤稿了",
+            "就当我没说过", "刚才那段请忘了吧", "这件事中止了", "这个项目我已经退出了",
+            "编辑今天给我发了修改意见", "答复总算等到了", "那边回信了", "这个项目已经收尾了",
+            "这事已经结项了", "我决定不继续了", "上面那件事忘了吧", "被叫停了",
+            "今天收到一个包裹", "我拿到了钥匙", "我忘了带伞", "我终于等到了公交车",
+            "收到了生日卡片", "周末吃了火锅", "我今天又去散步了", "我想出去旅行",
+        )):
+            history = (start, f"我的{topic}还在等反馈", ending, "昨晚睡得不错")
+            period = "上周" if j % 2 else "上个月"
+            corpus.append(Request(f"boundary_{i}_{j}", history, f"接着聊{period}的{topic}吧",
+                                  topic, "反馈" if j >= 16 else "", restart=j % 3 == 0))
+    return corpus
+
+
 async def evaluate(case: Request, fixture) -> dict:
     async with AsyncExitStack() as stack:
         host = fixture.fixture.FollowupTest()
@@ -100,12 +119,14 @@ async def evaluate(case: Request, fixture) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=ROOT)
-    repo = parser.parse_args().repo.resolve()
+    parser.add_argument("--boundaries", action="store_true")
+    args = parser.parse_args()
+    repo = args.repo.resolve()
     sys.path.insert(0, str(repo / "tests"))
     import test_dialogue_correction_integration as fixture
     if not Path(inspect.getfile(fixture.fixture.AstrBotPlugin.start)).resolve().is_relative_to(repo):
         raise RuntimeError("mixed host revisions")
-    corpus = cases()
+    corpus = boundaries() if args.boundaries else cases()
     digest = hashlib.sha256(json.dumps([asdict(c) for c in corpus], sort_keys=True).encode()).hexdigest()
     rows = [asyncio.run(evaluate(c, fixture)) for c in corpus]
     print(json.dumps(dict(revision=revision(repo), production_sha256=production_digest(repo),
