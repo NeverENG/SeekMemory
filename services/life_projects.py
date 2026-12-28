@@ -43,7 +43,8 @@ _QUESTIONS = {
 # For an unnamed later update we can only withhold a stale cue. Never
 # assign the result to a specific project or mutate any stored evidence.
 _WITHDRAWAL = re.compile(
-    r"当.{0,4}没说|忘了(?:它|这件事|那件事|刚才|刚刚|前面|上面)|"
+    r"禁止(?:再)?(?:提|聊|说|问)|(?:刚才|刚刚|上次|这件事|那件事).{0,18}清除|"
+    r"当.{0,4}没(?:说|发生)|忘了(?:上次|它|这件事|那件事|刚才|刚刚|前面|上面)|"
     r"(?:请|麻烦|你就|刚才|刚刚|刚说|前面|上面|这件事|那件事|这段|那段|把).{0,18}忘了(?:吧|啦|啊|好吗)?[。！？!?～~]*$"
 )
 _CLOSED = re.compile(
@@ -89,7 +90,7 @@ def unrelated_update(line: str) -> bool:
     text = line.rstrip("。！？!?～~")
     if len(text) > 64 or _WITHDRAWAL.search(text):
         return False
-    if re.search(r"(?<!要)不要|别再|保密|忘记|不提|不聊|删|打住|隐私|不再|不想", text):
+    if re.search(r"转达|转告|告诉|说|听说|(?<!要)不要|别再|保密|忘记|不提|不聊|删|打住|隐私|不再|不想", text):
         return False
     return any(rule.fullmatch(text) for rule in (_OTHER, _EVENTUAL, _NEGATED))
 
