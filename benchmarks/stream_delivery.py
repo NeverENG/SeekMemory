@@ -23,7 +23,8 @@ def run(repo: Path) -> dict:
     failed = []
     total = 0
     for platform in ("telegram", "qq", "webhook"):
-        for scenario in ("normal", "late", "cancel", "reject", "failure", "mismatch", *fixture.RACES):
+        for scenario in ("normal", "late", "cancel", "reject", "failure", "mismatch",
+                         *fixture.RACES, *fixture.DISPLAY_CASES):
             class Probe(fixture.TransportTests):
                 async def runTest(self):
                     await self.verify_stream(platform, scenario, 1)

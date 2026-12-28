@@ -26,7 +26,7 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
         metrics = patch("astrbot.core.platform.astr_message_event.Metric.upload", new=AsyncMock())
         metrics.start()
         self.addCleanup(metrics.stop)
-        self.reject = False
+        self.reject = self.tool_status = False
         self.out = []
         self.queue = asyncio.Queue()
         app = web.Application()
@@ -73,6 +73,9 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
             if self.reject and data["stream"]["state"] == 10:
                 return web.json_response({})
             return web.json_response({"id": "local"})
+        if request.path == f"/v2/users/{PEER}/messages" and self.tool_status:
+            self.out.append(data.get("content") or data["markdown"]["content"])
+            return web.json_response({"id": "tool"})
         if request.path == f"/v2/users/{PEER}/messages" and data.get("msg_id") == str(len(self.out) + 1):
             if data.get("msg_type") != 0 or "markdown" in data:
                 raise web.HTTPBadRequest()
@@ -261,7 +264,7 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
     async def test_stream_delivery(self):
         number = 20
         for platform in ("telegram", "qq", "webhook"):
-            for scenario in ("normal", "取消回复", "reject", "late"):
+            for scenario in ("normal", "取消回复", "reject", "late", *DISPLAY_CASES):
                 with self.subTest(platform=platform, scenario=scenario):
                     await self.verify_stream(platform, scenario, number)
                 number += 2
@@ -289,7 +292,8 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
         await self.case.restart_plugin(runtime_gate_enabled=True, open_to="everyone", proactive_enabled=False)
         plugin = self.case.plugin
         make = await self.telegram() if platform == "telegram" else await self.qq_event(platform == "webhook")
-        self.reject = scenario == "reject"
+        self.reject = scenario in ("reject", "reasoning-reject")
+        self.tool_status = scenario.startswith("tool")
         self.out.clear()
         event = await make("几点出门", number)
         await plugin.attention_gate(event)
@@ -301,17 +305,38 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
         await plugin.buffer_message(event)
         cursor = event.get_extra("_seekmemory_read_through_seq")
         self.assertIsNotNone(cursor)
-        answer = SimpleNamespace(role="assistant", completion_text="明天上午")
+        first, last = "明天", "上午"
+        if scenario == "padding":
+            first, last = "  明天 ", "上午  "
+        if scenario == "newline":
+            last += "\n"
+        answer = SimpleNamespace(role="assistant", completion_text=first + last)
 
         async def chunks():
-            yield MessageChain().message("明天")
-            if scenario == "cancel":
+            if scenario.startswith("reasoning"):
+                # A visible thought is never part of the assistant Source.
+                yield MessageChain(type="reasoning").message(
+                    "明天" if scenario == "reasoning-substitution" else "思考中")
+            if scenario != "reasoning-substitution":
+                yield MessageChain().message(first)
+            if self.tool_status:
+                yield MessageChain(chain=[], type="break")
+                await event.send(MessageChain(type="tool_call").message("查询中"))
+                if scenario == "tool-reject":
+                    self.reject = True
+            if scenario in ("cancel", "tool-cancel"):
                 await plugin.attention_gate(await make("取消回复", number + 1))
             if scenario == "failure":
                 raise OSError("synthetic upstream failure")
             if scenario != "late":
                 await plugin.capture_reply(event, answer)
-            yield MessageChain().message("下午" if scenario == "mismatch" else "上午")
+            if scenario in ("mismatch", "tool-mismatch"):
+                last_part = "下午"
+            elif scenario == "interior-space":
+                last_part = " 上午"
+            else:
+                last_part = last
+            yield MessageChain().message(last_part)
 
         stage = RespondStage()
         stage.config = {}
@@ -320,7 +345,7 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
         try:
             await stage.process(event)
         except Forbidden:
-            self.assertEqual((platform, scenario), ("telegram", "reject"))
+            self.assertTrue(platform == "telegram" and self.reject)
         except OSError:
             self.assertEqual(scenario, "failure")
         if scenario == "late":
@@ -329,19 +354,31 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
             ResultContentType.STREAMING_FINISH))
         await stage.process(event)
         await plugin.capture_reply(event, answer)  # late duplicate must never revive an interrupted reply
-        success = scenario in ("normal", "late")
+        success = scenario in ("normal", "late", "padding", "newline", "tool", "reasoning")
         sent = "".join(self.out).strip()
         if success:
-            self.assertEqual(sent, answer.completion_text)
+            expected = answer.completion_text.strip()
+            if scenario == "tool":
+                self.assertIn("查询中", sent)
+                sent = sent.replace("查询中", "").replace("\n", "")
+            if scenario == "reasoning":
+                self.assertIn("思考中", sent)
+                sent = sent.replace("思考中", "")
+            self.assertEqual(sent.strip(), expected)
         if scenario in RACES:
             self.assertFalse(sent)
-        if scenario in ("failure", "cancel"):
+        if scenario in ("failure", "cancel", "tool-cancel"):
             self.assertNotIn("上午", sent)
         self.assertEqual(state.get(event.unified_msg_origin).read_through_seq,
                          cursor if success else prior)
         self.assertEqual(bool(event.get_extra("_seekmemory_assistant_source_id")), success)
+        if success:
+            key = event.get_extra("_seekmemory_assistant_source_id")
+            self.assertEqual(plugin.store.sources.sources_by_ids([key])[key].text, expected)
         self.assertIsNone(event.get_extra("_seekmemory_pending_reply"))
         self.assertIsNone(event.get_extra("_seekmemory_send_action"))
 
 
 RACES = ("取消回复", "暂停回复", "不要回复", "我还没说完", "改到后天")
+DISPLAY_CASES = ("newline", "padding", "tool", "reasoning", "interior-space", "reasoning-substitution",
+                 "tool-mismatch", "reasoning-reject", "tool-reject", "tool-cancel")
