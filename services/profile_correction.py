@@ -10,6 +10,7 @@ from typing import Protocol, runtime_checkable
 
 from .personal_statement import CATEGORIES, replacement, statement
 from .ports import ArtifactCache, ArtifactStore, SourceStore
+from .profile_assertion import asserts_current, safe_value
 try:
     from ..core.domain.memory.artifact import Artifact, revise
     from ..core.domain.memory.source import Source
@@ -155,7 +156,8 @@ class ProfileGroups(Protocol):
                              evidence: dict[str, Source], *, undo: bool) -> None: ...
 
 
-def _supported_profile(ids: tuple[str, ...], evidence: dict[str, Source], field: str, old: str) -> bool:
+def _supported_profile(ids: tuple[str, ...], evidence: dict[str, Source], field: str, old: str,
+                       *, strict: bool, first_person: bool = True) -> bool:
     """Replay explicit statements and their correction commands in lineage order."""
     current = previous = ""
     for key in ids:
@@ -173,8 +175,10 @@ def _supported_profile(ids: tuple[str, ...], evidence: dict[str, Source], field:
                 current, previous = command.value, current
         else:
             values = fact_values(line)
-            if (not re.fullmatch(r"我[\u4e00-\u9fffA-Za-z·]{1,40}", line)
+            if ((first_person and not re.fullmatch(r"我[\u4e00-\u9fffA-Za-z·]{1,40}", line))
                     or set(values) != {field} or (current and values[field] != current)):
+                return False
+            if strict and not asserts_current(line, field, values[field]):
                 return False
             current, previous = values[field], ""
     return current == old
@@ -189,7 +193,7 @@ def _group_revision(artifacts: ArtifactStore, sources: SourceStore, keys: list[s
     if (not isinstance(artifacts, ProfileGroups) or len(keys) > 8 or request.field not in _FACT
             or set(root.payload) - {"level", "text", "tags"} or h.said_by != h.subject_id):
         return ()
-    if not _supported_profile(ids, evidence, request.field, old):
+    if not _supported_profile(ids, evidence, request.field, old, strict=not request.undo):
         return ()
     observed, updates = [root], [updated]
     evidence = {**evidence, row.id: row}
@@ -253,6 +257,12 @@ def apply_correction(request: Correction, *, artifacts: ArtifactStore, cache: Ar
     if (not session or not speaker or not row or row.session_id != session or row.speaker_id != speaker
             or row.role != "user" or parse_correction(row.text) != request):
         return ()
+    # Keep historical parsing available for undo, including legacy revisions
+    # which the stricter write grammar would no longer authorize.
+    check_field = not request.undo and request.field in _FACT
+    if check_field and not safe_value(request.field, request.value,
+                                      bare_call=_PREFIX.sub("", row.text.strip()).startswith("我叫")):
+        return ()
     subjects = profile_subjects(speaker, owner_id)
     matches = []
     for subject in subjects:
@@ -264,6 +274,11 @@ def apply_correction(request: Correction, *, artifacts: ArtifactStore, cache: Ar
             old = _single_value(art, request.field)
             if not old:
                 continue
+            if request.field in _FACT:
+                body = art.payload["text"]
+                legacy = request.undo and body == _FACT[request.field].format(old)
+                if not legacy and not asserts_current(body, request.field, old):
+                    continue
             ids = h.lineage.sources
             if not 1 <= len(ids) <= 64:
                 continue
@@ -307,6 +322,11 @@ def apply_correction(request: Correction, *, artifacts: ArtifactStore, cache: Ar
         keys = artifacts.active_dependents(h.id, 9)
         if keys:
             return _group_revision(artifacts, sources, keys, art, replacement, evidence, row, request, old)
+    # Legacy standalone facts may use third-person profile snapshots as evidence.
+    # Derived groups above always require first-person statements.
+    if check_field and not _supported_profile(ids, evidence, request.field, old, strict=True,
+                                              first_person=False):
+        return ()
     artifacts.commit(replacement, expected_revision=h.revision, op="revise",
                      reason="undo private profile correction" if request.undo else "private profile correction",
                      source_ids=lineage.sources, require_independent=True)
