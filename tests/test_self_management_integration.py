@@ -138,3 +138,24 @@ class SelfManagementTest(unittest.IsolatedAsyncioTestCase):
             self.assertIn("已遗忘", await self.send("确认遗忘 " + code))
         self.assertIsNone(self.plugin.cache.get("profile"))
         self.assertEqual(self.db.artifacts.get("profile").header.state, "forgotten")
+
+    async def test_original_codes_and_pages_work_past_one_thousand_newer_facts(self):
+        code = re.search(r"#[a-f0-9]{12}", await self.send("查看我的记忆"))[0]
+        for i in range(1000):
+            self.add_fact(f"z{i:04}", f"新事实{i}")
+        self.assertIn(code, await self.send("查看我的记忆 201"))
+        self.assertIn("创建", await self.send("查看记忆历史 " + code))
+        receipt = await self.send("确认遗忘 " + code)
+        restore = re.search(r"#[a-f0-9]{12}", receipt)[0]
+        for i in range(1000):
+            old = self.db.artifacts.get(f"z{i:04}")
+            retired = replace(old, header=replace(old.header, state="forgotten", revision=2))
+            self.db.artifacts.commit(retired, expected_revision=1, op="forget", source_ids=("old",))
+        result = await self.send("查看已遗忘记忆")
+        self.assertIn(restore, result)
+        self.assertNotIn("新事实", result)
+        self.assertNotIn("林海", result)
+        self.assertIn("已恢复", await self.send("确认恢复 " + restore))
+        self.assertEqual(self.db.artifacts.get("profile").header.state, "active")
+        self.assertIn("不可用", await self.send("确认恢复 " + restore))
+        self.assertTrue(self.db.ledger.verify())

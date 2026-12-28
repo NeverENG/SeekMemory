@@ -78,10 +78,11 @@ class ArtifactStore(Protocol):
 
     def commit(self, art: Artifact, *, expected_revision: int, op: str,
                reason: str = "", source_ids: tuple[str, ...] = (),
-               state_events: tuple[StateEvent, ...] = ()) -> None:
+               state_events: tuple[StateEvent, ...] = (), require_independent: bool = False) -> None:
         """Atomically commit revision, evidence, events and ledger; conflicts raise, cache is separate.
 
         原子提交版本、证据、事件及账本，冲突抛异常，缓存另行更新。
+        When require_independent is set, reject dependents or tree links inside the transaction.
         """
         ...
     def commit_many(
@@ -153,7 +154,7 @@ class TreeArtifactStore(Protocol):
 
     def commit(self, art: Artifact, *, expected_revision: int, op: str,
                reason: str = "", source_ids: tuple[str, ...] = (),
-               state_events: tuple = ()) -> None:
+               state_events: tuple = (), require_independent: bool = False) -> None:
         """Atomically save revision/evidence/ledger; expected 0 creates, conflicts raise VersionError.
 
         原子保存版本、证据和账本；新建预期版本为 0，版本冲突抛 VersionError；不更新缓存。
