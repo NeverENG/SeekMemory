@@ -39,6 +39,42 @@ class OfflineUpgrade(unittest.TestCase):
         self.assertEqual(self.external.read_bytes(), b"private-fixture")
         return text
 
+    def test_migrations_require_separate_confirmation_for_upgrade_and_program_rollback(self):
+        for gateway in (False, True):
+            with self.subTest(gateway=gateway):
+                fixture = prepare(self.root / str(gateway), gateway, changes={
+                    "store/migrations.py": "raise RuntimeError('must not execute')",
+                })
+                self.program = fixture.program
+                path = self.program / "store/migrations.py"
+                path.write_text("old", encoding="utf-8")
+                args = [str(fixture.archive), *fixture.host, "--confirm-stopped"]
+                self.assertIn("审计", self.call(3, *args))
+                self.assertEqual(path.read_text(), "old")
+                if not gateway:
+                    self.call(3, str(fixture.archive), "--astrbot-version", "4.24.1",
+                              "--confirm-stopped", "--confirm-migration")
+                    self.assertEqual(path.read_text(), "old")
+                self.call(0, *args, "--confirm-migration")
+                self.assertIn("不会恢复数据库", self.call(3, *self.rollback))
+                self.assertIn("RuntimeError", path.read_text())
+                self.call(0, *self.rollback, "--confirm-migration")
+                self.assertEqual(path.read_text(), "old")
+
+    def test_missing_program_after_migration_still_requires_review(self):
+        fixture = prepare(self.root / "migrated", changes={"store/migrations.py": "new"})
+        self.program = fixture.program
+        migration = self.program / "store/migrations.py"
+        migration.write_text("old")
+        self.call(0, str(fixture.archive), *fixture.host, "--confirm-stopped", "--confirm-migration")
+        self.program.rename(self.root / "moved")
+        self.assertIn("--confirm-migration", self.call(3, *self.rollback))
+        self.call(0, "--rollback", "--confirm-migration")
+        self.assertFalse(self.program.exists())
+        self.call(0, *self.rollback, "--confirm-migration")
+        self.assertEqual(migration.read_text(), "old")
+        self.assertEqual((self.root / "moved/store/migrations.py").read_text(), "new")
+
     def test_failure_restores_program_and_retry_succeeds(self):
         # Patch the port the CLI uses. Some pathlib versions cache os.rename.
         rename = Path.rename
@@ -67,9 +103,10 @@ class OfflineUpgrade(unittest.TestCase):
         with patch.object(Path, "rename", interrupted):
             self.assertIn("--rollback", self.call(1, *self.args))
         self.assertFalse(self.program.exists())
-        self.call(0, "--rollback")
+        self.assertIn("--confirm-migration", self.call(3, "--rollback"))
+        self.call(3, *self.rollback)
         self.assertFalse(self.program.exists())
-        self.call(0, *self.rollback)
+        self.call(0, *self.rollback, "--confirm-migration")
         self.assertEqual(self.marker.read_bytes(), self.fixture.original)
 
     def test_rollback_failure_leaves_current_program_and_backup_reusable(self):

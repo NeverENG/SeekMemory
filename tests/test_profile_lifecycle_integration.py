@@ -140,3 +140,66 @@ class ProfileLifecycleTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("欧阳清风", self.plugin.cache.get("trip").payload["text"])
         self.assertIn("已恢复", await self.send("撤销上次姓名更正"))
         self.assertTrue(self.db.ledger.verify())
+
+    async def test_inactive_or_restored_latest_correction_never_undoes_older_tree(self):
+        self.add_name("other")
+        self.extend("photo", "profile")
+        self.assertIn("已保存", await self.send("把我的姓名从林海改成张三"))
+        self.assertIn("已保存", await self.send("把我的姓名从任宇改成李四"))
+        code = memory_code(self.session, "speaker", "other", 2)
+        restore = re.search(r"#[a-f0-9]{12}", await self.manage("确认遗忘 #" + code))[0]
+        for restored in (False, True):
+            if restored:
+                self.assertIn("已恢复", await self.manage("确认恢复 " + restore))
+            await self.restart()
+            before = list(self.db.ledger.entries())
+            self.assertIn("未能确认", await self.send("撤销上次姓名更正"))
+            self.assertEqual(list(self.db.ledger.entries()), before)
+            self.assertIn("李四", self.db.artifacts.get("other").payload["text"])
+            for key in ("profile", "photo"):
+                self.assertIn("张三", self.plugin.cache.get(key).payload["text"])
+        self.assertTrue(self.db.ledger.verify())
+
+    async def test_rejected_command_does_not_hide_the_latest_committed_edit(self):
+        self.add_name("other")
+        self.extend("photo", "profile")
+        self.assertIn("已保存", await self.send("把我的姓名从林海改成张三"))
+        self.assertIn("已保存", await self.send("把我的姓名从任宇改成李四"))
+        self.assertIn("未能确认", await self.send("把我的姓名从张三改成吴警官"))
+        await self.restart()
+        self.assertIn("已恢复", await self.send("撤销上次姓名更正"))
+        self.assertIn("任宇", self.plugin.cache.get("other").payload["text"])
+        self.assertIn("张三", self.plugin.cache.get("photo").payload["text"])
+        self.assertIn("未能确认", await self.send("撤销上次姓名更正"))
+
+    async def test_honorifics_intentions_and_compound_statements_never_rewrite_a_tree(self):
+        self.extend("photo", "profile")
+        self.seed("job", "的职业是教师")
+        self.seed("home", "的籍贯是北京")
+        before = list(self.db.ledger.entries())
+        for body in ("我叫吴警官", "我叫王队长", "我叫余社长", "我叫李馆长", "我叫王店长", "我叫赵站长", "我叫周大夫", "我的姓名是周大夫", "我的名字是许星但朋友叫我星星",
+                     "我是未来的医生", "我是曾当过的司机", "我的职业是打算做律师",
+                     "我的职业是教师但已退休", "我的籍贯是上海但我在北京长大",
+                     "我的籍贯是杭州现在住北京", "把我的职业从教师改为将来的律师"):
+            with self.subTest(body):
+                self.assertIn("未能确认", await self.send("你记错了，" + body))
+        self.assertEqual(list(self.db.ledger.entries()), before)
+        self.assertIn("已保存", await self.send("更正，我的姓名是张未来"))
+        self.assertIn("已保存", await self.send("更正，我的职业是全科医生"))
+        self.assertIn("已保存", await self.send("更正，我的籍贯是浙江省杭州市"))
+
+    async def test_single_profile_value_excludes_alternatives_and_lists(self):
+        self.extend("photo", "profile")
+        self.seed("job", "的职业是教师")
+        self.seed("home", "的籍贯是北京")
+        before = list(self.db.ledger.entries())
+        for field, first, second in (("姓名", "张三", "李四"), ("职业", "医生", "护士"),
+                                     ("籍贯", "上海", "北京")):
+            for link in ("或", "和", "与", "及", "跟", "兼", "或是", "以及"):
+                with self.subTest(field=field, link=link):
+                    result = await self.send(f"更正，我的{field}是{first}{link}{second}")
+                    self.assertNotIn("已保存", result)
+        self.assertEqual(list(self.db.ledger.entries()), before)
+        for body in ("我的姓名是陈和宁", "我的职业是调和师", "我的籍贯是内蒙古呼和浩特市"):
+            self.assertIn("已保存", await self.send("更正，" + body))
+        self.assertTrue(self.db.ledger.verify())

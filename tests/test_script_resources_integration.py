@@ -10,6 +10,7 @@ import io
 import json
 from pathlib import Path
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -34,15 +35,73 @@ class ScriptResourcesTest(unittest.TestCase):
             conn.execute("INSERT INTO evidence VALUES ('kept')")
         snapshot_db.snapshot(str(source), str(output))
         previous = output.read_bytes()
-        with patch.object(snapshot_db.os, "replace", side_effect=OSError("replace failed")):
+        with self.assertRaises(FileExistsError):
+            snapshot_db.snapshot(str(source), str(output))
+        fresh = self.root / "another.db"
+        with patch.object(snapshot_db.os, "link", side_effect=OSError("publish failed")):
             with self.assertRaises(OSError):
-                snapshot_db.snapshot(str(source), str(output))
+                snapshot_db.snapshot(str(source), str(fresh))
+        self.assertFalse(fresh.exists())
         self.assertEqual(output.read_bytes(), previous)
         self.assertEqual(list(self.root.glob(".*.tmp")), [])
         with self.assertRaises(ValueError):
             snapshot_db.snapshot(str(source), str(source))
         with closing(sqlite3.connect(output)) as conn:
             self.assertEqual(conn.execute("SELECT value FROM evidence").fetchone()[0], "kept")
+
+    def test_orphaned_journals_are_not_replayed_or_deleted(self):
+        source = self.root / "source.db"
+        sqlite3.connect(source).close()
+        for suffix in ("-wal", "-shm", "-journal"):
+            output = self.root / ("snapshot" + suffix + ".db")
+            journal = Path(str(output) + suffix)
+            journal.write_bytes(b"orphan")
+            with self.assertRaises(FileExistsError):
+                snapshot_db.snapshot(str(source), str(output))
+            self.assertFalse(output.exists())
+            self.assertEqual(journal.read_bytes(), b"orphan")
+
+    def test_crashed_destination_is_untouched_and_fresh_snapshot_contains_source_wal(self):
+        source, stale, fresh = (self.root / name for name in ("source.db", "old.db", "fresh.db"))
+        subprocess.run([sys.executable, "-c", """
+import os, sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.execute("PRAGMA journal_mode=WAL")
+db.execute("CREATE TABLE evidence(value)")
+db.execute("INSERT INTO evidence VALUES ('stale')")
+db.commit()
+os._exit(0)
+""", str(stale)], timeout=15, check=True)
+        old = {p: p.read_bytes() for p in self.root.glob("old.db*")}
+        self.assertIn(Path(str(stale) + "-wal"), old)
+        with closing(sqlite3.connect(source)) as db:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("CREATE TABLE evidence(value)")
+            db.execute("INSERT INTO evidence VALUES ('fresh')")
+            db.commit()
+            with self.assertRaises(FileExistsError):
+                snapshot_db.snapshot(str(source), str(stale))
+            snapshot_db.snapshot(str(source), str(fresh))
+        self.assertEqual(old, {p: p.read_bytes() for p in self.root.glob("old.db*")})
+        with closing(sqlite3.connect(fresh)) as db:
+            self.assertEqual(db.execute("SELECT value FROM evidence").fetchall(), [("fresh",)])
+            self.assertEqual(db.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+
+    def test_verification_failure_or_late_journal_blocks_publication(self):
+        source = self.root / "source.db"
+        output = self.root / "fresh.db"
+        sqlite3.connect(source).close()
+        with patch.object(snapshot_db, "verify_snapshot", side_effect=sqlite3.DatabaseError):
+            with self.assertRaises(sqlite3.DatabaseError):
+                snapshot_db.snapshot(str(source), str(output))
+        self.assertFalse(output.exists())
+        journal = Path(str(output) + "-wal")
+        with patch.object(snapshot_db, "verify_snapshot", side_effect=lambda db: journal.write_bytes(b"late")):
+            with self.assertRaises(FileExistsError):
+                snapshot_db.snapshot(str(source), str(output))
+        self.assertFalse(output.exists())
+        self.assertEqual(journal.read_bytes(), b"late")
+        self.assertEqual(list(self.root.glob(".*.tmp")), [])
 
     def test_destination_open_failure_closes_snapshot_source_connection(self):
         source, output = self.root / "source.db", self.root / "backup.db"

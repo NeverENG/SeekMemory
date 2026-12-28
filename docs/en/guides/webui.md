@@ -66,6 +66,10 @@ Substitute the actual paths and AstrBot version. Either package accepts `--insta
 
 ### Offline upgrade and rollback
 
+Use trusted tools from 0.8.0-rc.3 or later. Earlier preflight tools can miss changes to `store/migrations.py`. A migration script difference triggers review even if the schema file is identical. For example, rc.2 introduced audit uniqueness by session and run ID. Once two sessions share a run ID, the original global unique index cannot be recreated directly. Program rollback leaves the database and its indexes unchanged.
+
+After reviewing the migration and testing an independent backup, append `--confirm-stopped --confirm-migration` to the upgrade or rollback command below if only the migration script needs confirmation. Configuration, host and schema checks still apply. For data recovery, keep services stopped, preserve the entire upgraded data directory separately and use the previous program with an isolated copy of the full pre-upgrade backup. Verify a recent known memory and audit record before switching. Reconcile newer data separately. Never mix older databases with newer journals.
+
 Stop AstrBot or Gateway, DSH and any automatic restart services. Back up the entire data directory and review the release notes. Keep a trusted source checkout or trusted Gateway copy containing the upgrade tool outside the target. Run the commands from that separate folder. Never run code from an unverified download.
 
 1. Place the ZIP and trusted checksum together. Select one preview command below and substitute your paths. For the plugin, supply the actual AstrBot version. Point `--installed` at the installed program root. Keep source checkouts, user settings and databases separate.
@@ -78,6 +82,8 @@ python scripts/offline_upgrade.py dist/astrbot_plugin_seekmemory.zip --installed
 ```
 
 The tool attempts to restore the original program if activation fails. After an interruption, a missing target or a decision to roll back, keep the hidden backup folder intact and services stopped. Preview the latest available backup below. For the plugin, substitute the original plugin folder. Append `--confirm-stopped` only after confirming that the old program can still use your current data. Unexpected changes to either program block the switch. Rollback restores program files only. If the previous version cannot use your data, follow the release’s recovery instructions before restarting.
+
+If the current program folder is missing, the upgrade receipt alone cannot establish whether migration scripts match. Preview returns 3 even after an interrupted switch. Verify the backup and data compatibility before appending both `--confirm-stopped --confirm-migration` to restore the program.
 
 ```bash
 python scripts/offline_upgrade.py --rollback --installed /path/to/SeekMemory-Gateway

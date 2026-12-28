@@ -54,7 +54,7 @@ _CLOSED = re.compile(
 _RESPONSE = re.compile(
     r"批注|(?:评审|主编|编辑|老师).{0,8}(?:建议|回信|意见)|"
     r"(?:要求|让).{0,12}(?:交第.{1,2}版|修改.{0,8}交|交修改稿)|"
-    r"(?:收到|拿到|得到|等到|给出|发来|给了|发了).{0,16}(?:反馈|意见|回复|答复|评价|修改建议)|"
+    r"(?:收到|拿到|得到|等到|给出|发来|给了|发了|提供了|提出了|递交了|回复了|给我).{0,16}(?:反馈|意见|回复|答复|评价|建议)|"
     r"(?:反馈|意见|答复|回复|评语).{0,8}(?:到了|来了|出来了|到手|发过来|收到了|等到)|"
     r"(?:编辑|老师|评审|评委|对方|那边).{0,8}(?:回信|回了|回复了|给.{0,4}反馈)"
 )
@@ -67,13 +67,24 @@ def supersedes_project(line: str) -> bool:
 
 # Exempt only an entire unrelated or non-factual turn. An extra clause
 # about a real result, a privacy boundary or an ambiguous subject wins.
+_PERSON = r"(?:班上|我的?|我们班的?)?(?:室友|同事|朋友|同学|同桌|姐姐|妹妹|哥哥|弟弟|邻居|同伴|同事们|同学们)"
+_END = r"(?:撤稿|停工|结项|终止|叫停|不继续|结束|取消|被砍)了?"
+_DETAIL = r"[^，,。！!？?；;我]{0,16}"
+_RECEIVED = rf"(?:收到|拿到|得到|等到|接到){_DETAIL}(?:回复|意见|反馈|答复|建议)了?"
+_WAIT = r"(?:[，,]我(?:这边)?(?:还没(?:有)?(?:动静|消息)?|还在等|还得继续等))?"
 _OTHER = re.compile(
-    r"(?:(?:班上|我的?|我们班的?)?(?:室友|同事|朋友|同学|同桌|姐姐|妹妹|哥哥|弟弟|邻居|同伴)"
-    r"|(?:另外?|另一个|别的|其他)(?:一?[份篇个项本])?(?:稿子?|文章|项目|作品|计划)"
-    r"|(?![我这那咱他她你]|之前|现在|昨天|今天|关于|其实|后来)[\u4e00-\u9fffA-Za-z0-9]{2,16}这个项目)"
-    r"[^，,。！!？?；;我]{0,30}(?:回复|意见|反馈|答复|撤稿|停工|结项|终止|叫停|不继续|结束|取消|被砍)了?"
-    r"(?:[，,]我(?:这边)?(?:还没(?:有)?(?:动静|消息)?|还在等|还得继续等))?"
+    # A friend who *gives* feedback may be reviewing this user's work.
+    # Require that the other person actually received it or ended their work.
+    rf"(?:{_PERSON}{_DETAIL}(?:{_RECEIVED}|{_END})"
+    rf"|(?:(?:我的?)?(?:另外?(?:那|这)?|别的|其他)(?:一?[份篇个项本])?(?:稿子?|文章|项目|作品|计划)"
+    rf"|(?![我这那咱他她你]|之前|现在|昨天|今天|关于|其实|后来)[\u4e00-\u9fffA-Za-z0-9]{{2,16}}这个项目)"
+    rf"{_DETAIL}(?:回复|意见|反馈|答复|{_END}))" + _WAIT
 )
+_NAMED_END = re.compile(
+    rf"我的(?P<name>[\u4e00-\u9fffA-Za-z][\u4e00-\u9fffA-Za-z0-9]{{1,15}}?)"
+    rf"(?:这个项目)?(?:昨天|今天|上周|已经|刚刚|终于|正式|被|已){{0,3}}{_END}"
+)
+_GENERIC = re.compile(r"项目|方案|计划|工作|事情|这件|那件|任务|作品|稿子|这个|那个|这次|那次|活动|进度|申请")
 _EVENTUAL = re.compile(
     r"(?:(?:要是|如果|假如|万一)[^，,。！？；;]{0,18}(?:[，,](?:那)?我?(?:可能)?就?)?"
     r"|我?(?:也许|可能|打算|考虑|在考虑)(?:会|要不要|就)?)"
@@ -87,12 +98,16 @@ _NEGATED = re.compile(
 
 def unrelated_update(line: str) -> bool:
     """Recognize limited counterevidence, never opt out of an explicit stop."""
-    text = line.rstrip("。！？!?～~")
+    text = line.rstrip("。！？!?～~…").rstrip("呢啊呀啦哦吧嘛哈哟").rstrip("，,")
     if len(text) > 64 or _WITHDRAWAL.search(text):
         return False
-    if re.search(r"转达|转告|告诉|说|听说|(?<!要)不要|别再|保密|忘记|不提|不聊|删|打住|隐私|不再|不想", text):
+    if re.search(r"转达|转告|告诉|(?<!小)说|(?<!要)不要|别再|保密|忘记|不提|不聊|删|打住|隐私|不再|不想", text):
         return False
-    return any(rule.fullmatch(text) for rule in (_OTHER, _EVENTUAL, _NEGATED))
+    if _OTHER.fullmatch(text) or _EVENTUAL.fullmatch(text) or _NEGATED.fullmatch(text):
+        return True
+    # The caller has already excluded any mention of the current title.
+    named = _NAMED_END.fullmatch(text)
+    return bool(named and not _GENERIC.search(named["name"]))
 
 
 _RECAP = {
@@ -110,6 +125,11 @@ class Project:
         r"(?:收到|拿到|得到)了?反馈|反馈(?:来了|到了|出来了)|交完了|不弄了|不干了|放一放|暂缓|告吹"
     )
 
+    @staticmethod
+    def denies_result(line: str) -> bool:
+        """Do not re-ask for a result the speaker already said was missing."""
+        return bool(re.search(r"没(?:有)?(?:收到|拿到|等到)", line))
+
     def step(self, line: str) -> int | None:
         if self.topic in {"项目", "这件事", "那件事", "这个", "那个", "事情", "话题", "计划", "工作"}:
             return None
@@ -121,7 +141,8 @@ class Project:
                 return step
         return None
 
-    def hint(self, target: str, period: str, updates: list[int], *, recap: bool = False) -> str:
+    def hint(self, target: str, period: str, updates: list[int], *, recap: bool = False,
+             avoid_repeat: bool = False) -> str:
         """Accept chronological progress. A blocker is a detour, never proof of recovery."""
         path = [step for step in updates if step != _Step.BLOCK]
         if (not updates or len(set(updates)) != len(updates)
@@ -130,6 +151,9 @@ class Project:
         if recap:
             return (f"【跨天续聊】对方问之前聊到哪里。只用过去时简短回答：{period}你说{_RECAP[_Step(updates[0])]}。"
                     "不编造作品内容或之后的进展，不追问。")
+        if avoid_repeat and updates[0] == _Step.FEEDBACK:
+            return (f"【跨天续聊】{period}这件事还在等反馈。不要再问结果，也不要猜测新进度。"
+                    "只轻轻接住这个话题，比如“嗯，那次还在等消息，你接着说。”")
         question = _QUESTIONS[_Step(updates[0])]
         return (f"【跨天续聊】对方想接着聊{period}提过的这件事。只承接当时的进度，"
                 f"用口语轻轻问一句，例如“{question}”不要猜测当前状态、结果或感受，不催促、不给建议。")

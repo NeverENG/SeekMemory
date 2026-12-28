@@ -211,12 +211,16 @@ class AstrBotHooks:
             if status == "unconfirmed" and runtime_input.private and AstrBotRuntimeAdapter.matches_input(event):
                 # Never use a disputed profile or unrelated derived details to clarify a failed edit.
                 AstrBotRuntimeAdapter.set_recall_ids(event, ())
-                note = "请核对具体字段和新值，不要声称已修改。"
+                note = "不声称已修改或记下。请根据对方这句话简短核对意思，不猜测未说的信息。"
                 if "我叫" in text:
-                    note = ("若用户在讲叫人办事，用“你是让……对吧？”复述谁受托做什么，"
-                            "不假定已办完，不提姓名。只有确实在改名时才请对方明确姓名。不用人名招呼对方。")
-                elif "我的职业是" in text or "我的籍贯是" in text:
-                    note = "只复述本轮明确给出的那一项资料，勿补充其他信息，也不要声称已修改。"
+                    note += ("区分称谓、姓名和叫人办事。称谓只确认叫法，如“你想让我称呼你为陈老师，对吗？”"
+                             "不当成真名。委托只核对谁让谁做什么，不代办，不声称已经完成。")
+                elif "职业" in text or "我是" in text:
+                    note += ("保留时间和意向，简短复述用户说的具体经历或打算，如“你说的是以前做过会计，对吧？”"
+                             "不要改成现职。若同时有多重身份就并列核对。不要追问用户已经说过的事。")
+                elif "籍贯" in text:
+                    note += ("按原话区分籍贯、出生地、居住地。已有明确区分就带上原地名简短复述核对，"
+                             "例如“籍贯是泉州，现在住在杭州，对吧？”只有说了备选才请对方选择。")
                 note = "\n【本轮资料处理结果】未能确认资料更正。" + note
                 base = req.system_prompt or ""
                 budget = self._bindings.budget

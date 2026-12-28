@@ -86,7 +86,9 @@ Run `python -m benchmarks.offline_upgrade` for package preflight, upgrade and ro
 
 Run `python -m benchmarks.delivery` for fixed loopback HTTP diagnostics and offline ZIP checks. Add `--repo /path/to/old/checkout` to compare an earlier build. A missing preflight command is reported separately. Scores measure expected advice and exit codes, not real installation success rates.
 
-`scripts/snapshot_db.py` creates a consistent backup including WAL, closes connections before atomic publication and preserves the old backup on failure; the source cannot be the destination. Persona bootstrap, pending migration and relationship rollback scripts close their own stores. The runtime-service creator closes its listener even if endpoint metadata cannot be saved.
+From trusted source, run `python scripts/snapshot_db.py --source /path/to/memory.db --destination /new/backup/memory.db`. The snapshot includes committed WAL contents. Its standalone integrity is checked before publication. Use an exclusive directory on a filesystem supporting hard links and a fresh filename. An existing destination or leftover `-wal`, `-shm` or `-journal` blocks publication. Preserve all existing files and retry in an empty directory. Test recovery in isolation using the same program version and verify known records. A database snapshot omits other data files. Stop services and back up the full data directory before upgrading.
+
+Persona bootstrap, pending migration and relationship rollback scripts close their own stores. The runtime-service creator closes its listener even if endpoint metadata cannot be saved.
 
 Ordinary memory, scale and ablation reports use new ignored run directories without replacing history. Release packaging produces a local artifact and does not authorize release or deployment.
 

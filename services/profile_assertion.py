@@ -43,19 +43,46 @@ _ACTION = re.compile(
 _TASK = re.compile(r"帮忙|送餐|开门|关门|唱歌|跑步|读书|买菜|接人|上班|回家|起床|下楼|打车|吃饭|起立|坐下|停车|出去|进来")
 
 
+# Require a single value across all three profile fields. Single-character
+# coordinators such as 和 can also occur inside a name, title or place.
+_MULTIPLE = re.compile(r"或|以及|还有|加上|又是|兼任|同时|二选一|.{2}(?:和|与|及|跟|兼|同).{2}")
+
+
+# Role descriptions, relative clauses and plans belong to conversation.
+_COMPOUND = re.compile(
+    r"但是?|不过|而且|而是|其实|只是|同时|另外|现在|目前|如今|后来|然后|以及|还有|也在|"
+    r"曾(?:经|任|当|做|是|在)|以前|原来|之前|过去|出生|生于|前任|长大|住在|居住|搬到|来自|工作在|"
+    r"未来|将来|以后|即将|马上|准备|打算|计划|想当|想做|希望|成为|梦想|目标|从前|即便|兼职做|兼职当|退休|离职|"
+    r"我|你|他|她|已经|并且|不是|不再|当过|做过|干过|的|过$|了$|呢$|吧$"
+)
+# A unit + rank after a surname can be an address, regardless of the
+# organization. An explicit 姓名 label disambiguates uncommon given names.
+_ADDRESS = re.compile(r".+(?:.长|.官|.总|.董|.主任|.经理|负责人)$")
+_TITLE = re.compile(
+    r"(?:警官|长官|大夫|医师|老师|教授|导师|同学|师傅|师父|经理|主任|先生|女士|书记|教练|"
+    r"老板|总监|领导|医生|护士|法官|律师|校长|院长|局长|所长|队长|科长|班长|部长|处长|厂长|组长)$"
+)
+
+
 def safe_value(field: str, value: str, *, bare_call: bool = False, paired_call: bool = False) -> bool:
     """Keep explicit labels separate from the ambiguous verb in “我叫…”."""
+    if field in ("name", "occupation", "origin"):
+        candidate = value.replace("呼和浩特", "____") if field == "origin" else value
+        if _MULTIPLE.search(candidate):
+            return False
     if field == "occupation" and re.match(r"前(?!端|台|线)|原(?!画)|退休|离职|曾是", value):
         return False
     if field in ("occupation", "origin"):
-        return not re.search(r"以前|原来|曾经|之前|过去|出生|生于|曾任|前任|^位|^一位", value)
+        return not (_COMPOUND.search(value) or re.match(r"^(?:一?位|一个|一名)", value))
     if field != "name":
         return True
-    if not _NAME.fullmatch(value) or _TASK.search(value):
+    if not _NAME.fullmatch(value) or _TASK.search(value) or _TITLE.search(value):
+        return False
+    if re.search(r"但是?|而是|而且|不过|其实|我在|我叫|我是|现在|住在|朋友|同事|兼职|已经|叫我", value):
         return False
     if (bare_call or paired_call) and re.fullmatch(r"[\u4e00-\u9fff]+", value):
         name = _CALL.fullmatch(value) or (paired_call and _COMPOUND_CALL.fullmatch(value))
-        return bool(name and not _ACTION.search(value))
+        return bool(name and not _ACTION.search(value) and not _ADDRESS.fullmatch(value))
     return True
 
 

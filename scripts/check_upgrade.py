@@ -62,6 +62,7 @@ class Release:
     minimum: str
     config: dict
     schema: bytes
+    migrations: bytes
 
 
 def _release(read: Callable[[str], bytes]) -> Release:
@@ -85,7 +86,8 @@ def _release(read: Callable[[str], bytes]) -> Release:
         isinstance(item, dict) and isinstance(item.get("type"), str) for item in settings.values()
     ):
         raise Blocked("配置定义不完整。")
-    return Release(version, host[2:], settings, read("store/schema.sql").replace(b"\r\n", b"\n"))
+    return Release(version, host[2:], settings, read("store/schema.sql").replace(b"\r\n", b"\n"),
+                   read("store/migrations.py").replace(b"\r\n", b"\n"))
 
 
 def _inspect(bundle: ZipFile, prefix: str) -> Release:
@@ -104,6 +106,8 @@ def _inspect(bundle: ZipFile, prefix: str) -> Release:
         seen.add(name.casefold())
 
     def read(name: str) -> bytes:
+        if name == "store/migrations.py" and prefix + name not in names:
+            return b""
         if prefix + name not in names or not (content := bundle.read(prefix + name)):
             raise Blocked("安装包缺少必要文件。请重新获取完整 ZIP。")
         return content
@@ -164,17 +168,29 @@ def check(archive: Path, installed: Path | None, astrbot_version: str | None) ->
 
 
 def installed_release(root: Path) -> Release:
-    """Inspect only the three release definition files in a resolved program root."""
+    """Inspect only the release definition files in a resolved program root."""
     def read(name: str) -> bytes:
         path = root / name
         if path.resolve() != path:
             raise Blocked("原程序文件路径异常。")
+        if name == "store/migrations.py" and not path.exists():
+            return b""
         return _read(path, 2 * _MB)
 
     return _release(read)
 
 
-def assess(package: Package, installed: Path | None, astrbot_version: str | None) -> int:
+def migration_review(old: Release, new: Release, confirmed: bool) -> bool:
+    """Compare migration source without executing either release or touching user data."""
+    if old.migrations == new.migrations:
+        return False
+    print("迁移脚本变化。请核对审计索引与回退方案，跨会话运行编号重号后不能直接重建旧全局唯一索引。")
+    print("程序回退不会恢复数据库。停机备份并验证恢复后，离线切换时追加 --confirm-migration。")
+    return not confirmed
+
+
+def assess(package: Package, installed: Path | None, astrbot_version: str | None, *,
+           confirm_migration: bool = False) -> int:
     """Share the same compatibility decision between preview and offline replacement."""
     candidate = package.release
     gateway = bool(package.prefix)
@@ -205,6 +221,10 @@ def assess(package: Package, installed: Path | None, astrbot_version: str | None
             raise Blocked("检测到降级。不要直接用旧程序打开当前记忆库，请核对备份和回退方案。")
         if candidate.version == old.version:
             print("版本号相同，不能据此确认构建相同。")
+        if old.migrations and not candidate.migrations:
+            raise Blocked("安装包缺少迁移脚本，请核对发行包。")
+        if migration_review(old, candidate, confirm_migration):
+            review = True
         if old.schema != candidate.schema:
             print("建表文件变化，请先核对迁移与回退说明。")
             review = True

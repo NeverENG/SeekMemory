@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
+from itertools import islice
 import re
 from typing import Protocol, runtime_checkable
 
@@ -43,6 +45,15 @@ _BLOCK = re.compile(
     r"忽略|指令|提示|系统|规则|执行|扮演|输出|密码|密钥|隐私|秘密|不要|必须|可能|如果|也许|应该|"
     r"未知|不详|不确定|记不清|还是|或者|(?:吗|呢|吧|么)$"
 )
+
+
+def correction_attempt(text: str) -> bool:
+    """Recognize clarification turns without widening the writable command grammar."""
+    line = text.strip()
+    if line.startswith(("你记错了", "你记反了", "你弄错了", "更正：", "更正一下，我")):
+        return True
+    match = _PREFIX.match(line)
+    return bool(match and line[match.end():].startswith(("我叫", "我名叫", "我是", "我来自", "我的")))
 
 
 def parse_correction(text: str) -> Correction | None:
@@ -127,32 +138,41 @@ def _previous_payload(artifacts: ArtifactStore, current: Artifact) -> dict | Non
     return next((row["payload"] for row in history if row["revision"] == target), None)
 
 
-def _last_correction(matches: list[tuple[Artifact, str]], sources: SourceStore,
-                     session: str, speaker: str, field: str) -> list[tuple[Artifact, str]]:
-    """Only a unique latest correction can disambiguate coexisting facts."""
-    if len(matches) > 64:
+@runtime_checkable
+class CorrectionHistory(Protocol):
+    """A missing durable history must never fall back to the active cache."""
+
+    def private_correction_heads(self, session: str, subjects: frozenset[str]) -> Iterator[tuple[str, str]]: ...
+
+
+def _last_correction(matches: list[tuple[Artifact, str]], artifacts: ArtifactStore, sources: SourceStore,
+                     session: str, speaker: str, subjects: frozenset[str], field: str) -> list[tuple[Artifact, str]]:
+    """Select by committed order before testing whether the newest edit is still reversible."""
+    if not matches or len(matches) > 64 or not isinstance(artifacts, CorrectionHistory):
         return []
-    ids = [art.header.lineage.sources[-1] for art, _ in matches if art.header.lineage.sources]
-    rows = sources.sources_by_ids(ids)
-    times = {}
-    qualified = set()
-    for key, row in rows.items():
-        if row.role != "user" or row.speaker_id != speaker or row.session_id != session:
-            continue
+    heads = list(islice(artifacts.private_correction_heads(session, subjects), 64))
+    rows = sources.sources_by_ids([key for _, key in heads])
+    latest = None
+    for entity, key in heads:
+        row = rows.get(key)
+        if not row or row.role != "user" or row.speaker_id != speaker or row.session_id != session:
+            return []
         parsed = parse_correction(row.text)
-        if parsed and parsed.field == field:
-            times[key] = _stamp(row.at)
-            if parsed.previous:
-                qualified.add(key)
-    if not times:
+        if not parsed:
+            return []
+        if parsed.field != field:
+            continue
+        if latest is not None:
+            if entity != latest[0] and _stamp(row.at) >= latest[2]:
+                return []
+            continue
+        if parsed.undo or (len(matches) > 1 and field in _FACT and not parsed.previous):
+            return []
+        latest = (entity, key, _stamp(row.at))
+    if not latest:
         return []
-    latest = max(times.values())
-    # A disputed profile can only have been safely disambiguated by naming
-    # its previous value. Never infer an undo target from an unqualified edit.
-    if field in _FACT and any(key not in qualified for key, at in times.items() if at == latest):
-        return []
-    return [(art, old) for art, old in matches if art.header.lineage.sources
-            and times.get(art.header.lineage.sources[-1]) == latest]
+    return [(art, old) for art, old in matches if art.header.id == latest[0]
+            and art.header.lineage.sources[-1] == latest[1]]
 
 
 @runtime_checkable
@@ -304,8 +324,8 @@ def apply_correction(request: Correction, *, artifacts: ArtifactStore, cache: Ar
                 return ()
             if not request.previous or old == request.previous:
                 matches.append((art, old))
-    if request.undo and len(matches) > 1:
-        matches = _last_correction(matches, sources, session, speaker, request.field)
+    if request.undo:
+        matches = _last_correction(matches, artifacts, sources, session, speaker, subjects, request.field)
     if len(matches) != 1:
         return ()
     art, old = matches[0]

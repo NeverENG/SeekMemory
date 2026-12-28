@@ -72,7 +72,7 @@ except ImportError:
 
 
 from .diagnostics import diagnostic, span
-from .profile_correction import apply_correction, parse_correction
+from .profile_correction import apply_correction, correction_attempt, parse_correction
 from .ingest_state import ExtractionTask, PreparedExtraction
 from .ingest_selection import ReadyTopic, ResolvedBatch, group_batches, budget_reached
 
@@ -141,7 +141,7 @@ class IngestService:
             return ""
         request = parse_correction(text)
         if request is None:
-            attempted = text.strip().startswith(("你记错了", "你记反了", "更正：", "更正一下，我"))
+            attempted = correction_attempt(text)
             quoted = text.strip().startswith("把“") and ("”改成“" in text or "”改为“" in text)
             return "unconfirmed" if attempted or quoted else ""
         try:
