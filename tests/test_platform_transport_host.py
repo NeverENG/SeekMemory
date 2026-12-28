@@ -90,6 +90,7 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
         if hasattr(replay, "message_out"):
             self.assertFalse(bool(replay.message_out.get("cached_xml")))
         self.assertEqual(len(self.out), 1)
+        self.assertTrue(all(word in self.out[0] for word in ("5 分钟", "管理员", "收发验收", "不要转发")))
         ticket = re.search(r"[0-9]{8}", self.out[0])
         self.assertIsNotNone(ticket)
         result = await self.case.request("bindOwner", "POST", {"code": ticket[0]})

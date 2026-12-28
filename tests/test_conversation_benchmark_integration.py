@@ -48,7 +48,7 @@ class ConversationBenchmarkTest(unittest.TestCase):
         self.check_report(self.run_suite("memory_quality"), 37)
 
     def test_owner_binding(self):
-        self.check_report(self.run_suite("owner_binding"), 39)
+        self.check_report(self.run_suite("owner_binding"), 59)
 
     def test_companion_and_private_commands(self):
         for name, count in (("continuity", 56), ("self_management", 20), ("bot_status", 16),

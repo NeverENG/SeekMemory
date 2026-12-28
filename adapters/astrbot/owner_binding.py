@@ -7,10 +7,24 @@ import secrets
 from ...app.runtime.contracts import ActionRequest
 from .events import event_id
 from .platform_status import command_executor
-from .platforms import private_route, supported_platform
+from .platforms import adapter_name, platform_name, private_route, supported_platform
 from .ports import HookHost
 
 _TICKET_SECONDS = 300
+_MANUAL = "当前宿主不支持保存绑定。请管理员在 AstrBot 插件配置中填写 owner_umo 并重载插件。"
+_CONFIRM = "管理员请在 SeekMemory 管理页「系统 → 运行与任务」输入 8 位数字确认。"
+_VERIFY = "绑定后在本私聊发送“收发验收”，按回执提示操作。"
+
+
+def setup_guide(host: HookHost, event) -> str:
+    """Give private setup instructions without issuing a ticket / 仅说明私聊接入步骤，不发码。"""
+    if not host.can_bind_owner():
+        return _MANUAL
+    command = "发送“绑定主人”或 /sm_bind" if adapter_name(event) == "telegram" else "发送“绑定主人”"
+    return (f"{platform_name(event)} · 首次使用\n"
+            f"1. 在本私聊{command}。\n"
+            f"2. 绑定码 5 分钟内有效。{_CONFIRM}不要转发绑定码。\n"
+            f"3. {_VERIFY}")
 
 
 @dataclass(repr=False)
@@ -76,17 +90,17 @@ class OwnerBinding:
         if host.owner_umo:
             if session != host.owner_umo:
                 return
-            text = "当前私聊已绑定主人。发送“记忆帮助”查看可用操作。"
-        elif not host.can_bind_owner():
-            text = "当前宿主不支持保存绑定。请管理员在 AstrBot 插件配置中填写 owner_umo 并重载插件。"
+            text = "当前私聊已绑定主人。发送“收发验收”检查消息送达，或发送“记忆帮助”查看可用操作。"
         elif command == "记忆帮助":
-            text = "首次使用请私聊发送“绑定主人”，再由管理员在 SeekMemory 管理页确认。"
+            text = setup_guide(host, event)
+        elif not host.can_bind_owner():
+            text = _MANUAL
         else:
             ticket = self._reserve(session, host.clock(), event_id(event))
             if not ticket:
                 return
-            text = (f"主人绑定码 {ticket.code}，5 分钟内有效。请在 SeekMemory 管理页的"
-                    "「系统 → 运行与任务」确认。不要转发或在聊天中回复绑定码。")
+            text = (f"主人绑定码 {ticket.code}，5 分钟内有效。{_CONFIRM}\n"
+                    f"不要转发或在聊天中回复绑定码。\n{_VERIFY}")
         # Pre-authorization messages must never create a memory, run or action record.
         try:
             port = command_executor(host.action_executor, event).port
