@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## 0.7.0 — 2026-12-28
+
+### 中文
+- AstrBot 在积压时也会延后助手回复的抽取，常驻待抽取视图最多 512 条。存储故障时保留已接纳的待补写项，满额后明确报告新写入失败。无需迁移数据或更改配置。
+- Gateway 现在每个进程最多保留 4096 个运行时会话。满载时创建新会话的输入或无游标交付返回 `503 session_capacity`，已有会话保留未读和游标。可在 `/status` 查看占用，无需迁移数据或调整配置。
+- 本人私聊纠错不再受其他会话的同号用户干扰。仍有有效派生记忆或树关联时拒绝纠错和撤销，避免新旧事实并存。无需迁移数据或修改配置。
+- 查看、遗忘和恢复私聊记忆可定位最近 120 条之外的事实。原编号和版本校验规则保留，无需迁移数据或修改配置。
+- 限制进程内回执索引的临时磁盘和故障积压。满载时暂停新的后台派发，保留已接收的回执与待补写任务。无需修改数据库或配置。
+
+### English
+- AstrBot can defer assistant extraction under pressure and holds up to 512 pending turns in its live view. During storage outages it preserves queued writes and reports new write failures when full. No migration or configuration change is required.
+- The Gateway now retains up to 4096 runtime sessions per process. At capacity, inputs or cursorless deliveries creating new sessions return `503 session_capacity`. Existing sessions retain unread state and cursors. Check occupancy in `/status`. No migration or configuration changes are required.
+- Private corrections ignore matching speaker IDs in other chats. Corrections and undo reject active dependents or tree links to avoid inconsistent facts. No migration or configuration changes are needed.
+- Private listing, forget and restore now reach facts beyond the most recent 120 candidates. Existing codes and revision checks remain valid. No migration or configuration changes are needed.
+- Bounded temporary disk usage and overflow for process-local receipt indexes. Background dispatch pauses under pressure while preserving accepted receipts and pending writes. No database or configuration changes are required.
+
 ## 0.7.0-rc.4 — 2026-12-28
 
 ### 中文
