@@ -55,6 +55,36 @@ class ReplayIndexTest(unittest.TestCase):
         for key in ("first", "second", "third"):
             self.assertIn(key, index)
 
+    def test_byte_limit_blocks_new_work_but_preserves_both_tiers(self):
+        stream = io.BytesIO()
+        with patch("tempfile.TemporaryFile", return_value=stream):
+            index = ReplayIndex(str, str, capacity=1, max_bytes=48)
+            self.addCleanup(index.close)
+            for i in range(514):
+                index[str(i)] = str(i)
+            with self.assertRaisesRegex(OSError, "replay_capacity"):
+                index["overflow"] = "not accepted"
+            self.assertLessEqual(len(stream.getvalue()), 48)
+            self.assertIsNone(index.get("overflow"))
+            for i in range(514):
+                self.assertEqual(index.get(str(i)), str(i))
+
+    def test_no_space_overflow_is_bounded_and_can_recover(self):
+        index = ReplaySet(capacity=1)
+        self.addCleanup(index.close)
+        with patch("tempfile.TemporaryFile", side_effect=OSError("no space")):
+            for i in range(513):
+                index.add(str(i))
+            with self.assertRaisesRegex(OSError, "replay_capacity"):
+                index.ensure_capacity()
+            with self.assertRaisesRegex(OSError, "replay_capacity"):
+                index.add("513")
+        index.ensure_capacity()
+        for i in range(513, 800):
+            index.add(str(i))
+        for i in range(800):
+            self.assertIn(str(i), index)
+
     def test_truncated_index_prevents_reacceptance(self):
         stream = io.BytesIO()
         with patch("tempfile.TemporaryFile", return_value=stream):

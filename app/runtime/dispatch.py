@@ -200,6 +200,10 @@ class Dispatch:
             await before_send()
             claim.handle.raise_if_invalid()
         try:
+            self.writebacks.reserve_send(self.recorder)
+        except OSError:
+            return RunResult(claim.run_id, claim.lane_id, False, error="writeback_pending")
+        try:
             await self._send_text(
                 claim.lane_id, reply, run_id=claim.run_id, callback_key=callback_key, guard=claim,
             )
@@ -207,6 +211,8 @@ class Dispatch:
             if exc.claim is not claim:
                 raise
             return RunResult(claim.run_id, claim.lane_id, False, error=exc.code)
+        finally:
+            self.writebacks.release_send()
         return None
 
     async def dispatch_deferred(
