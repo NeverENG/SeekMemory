@@ -17,11 +17,12 @@ _QUERY = {
         r"|(?:怎么|咋|如何)(?:叫|称呼|喊)我(?=$|[吗呢呀啊吧?？。！!~～,，]|比较|才|来着)|(?:叫|喊|称呼)我(?:什么|啥)|(?:管|把)我(?:叫|称)(?:作|为)?(?:什么|啥)"
     ),
     "occupation": re.compile(
-        r"我(?:的?(?:职业|工作岗位|工作职位|岗位|职位|行业|工种|主业|本职工作)(?!规划|生涯|资格|发展|要求|培训|选择|的)"
+        r"(?:我|咱)靠(?:什么|啥)(?:谋生|吃饭|挣钱|赚钱|养活自己)"
+        r"|我(?:的?(?:职业|工作岗位|工作职位|岗位|职位|行业|工种|主业|本职工作)(?!规划|生涯|资格|发展|要求|培训|选择|的)"
         r"|的?(?:全职|兼职)?工作(?:是|叫|干|做)(?!几|从|在|星期|哪天)|(?:是|有)(?:什么|啥)(?:职业|工作|工种|职位)"
         r"|(?:做|干)的是(?:什么|啥)(?:活儿?|工作|职业|行业)"
         r"|(?:转职|转岗|换岗|转行|改行)(?:后)?(?:在|去|是|到|做|干|当|从事|成了|成为){0,2}(?:哪|什么|啥)"
-        r"|(?:在|进入|投身)(?:哪|什么|啥)(?:个|一)?(?:行业|领域)|靠(?:什么|啥)(?:谋生|吃饭)|是?(?:做|干|从事)(?:什么|啥|哪一?行|哪种|哪方面的?)"
+        r"|(?:在|进入|投身)(?:哪|什么|啥)(?:个|一)?(?:行业|领域)|是?(?:做|干|从事)(?:什么|啥|哪一?行|哪种|哪方面的?)"
         r"(?:工作|职业|行业|的)|是?(?:干|做|从事)(?:哪一?行|哪一?种职业)|是?哪一?行的)"
     ),
     "origin": re.compile(
@@ -29,6 +30,11 @@ _QUERY = {
         r"|是?从哪(?:里|儿)?来|来自哪|出生在哪)"
     ),
 }
+_CLAUSES = re.compile(r"[，,；;。！!\n]")
+_FORMER = re.compile(
+    r"(?:以前|之前|原来|曾经)(?:我|主人|用户|本人|他|她)?的?"
+    r"(?:是|做|干|当|从事|担任|负责|在|靠|职业|工作|岗位|职位|行业|工种|主业|本职)"
+)
 _WORK_QUESTION = re.compile(
     r"(?:你?(?:还记得|记得|知道))?我(?:目前|现在|当前|如今)?是?(?:做|干)(?:啥|什么)"
     r"(?:的|工作)(?:来着|吗|呢|呀|啊)?[?？。！!]*"
@@ -60,13 +66,30 @@ _PREFERENCE_FOCUS = re.compile(
     r"([^，。！？!?吗呢呀啊吧]{0,8})"
 )
 _GENERAL = re.compile(r"我(?:的?(?:基础信息|个人资料|基本资料|基本信息)|的信息|是谁)|你了解我(?=$|[什多少吗呢呀啊吧?？。！!~～,，])")
-_MODIFIERS = re.compile(r"(?:现在|当前|目前|如今|以前|之前|平时|到底|当时|原来|本来|一般|通常|最新|唯一的?)")
+_MODIFIERS = re.compile(r"(?:现在|当前|目前|如今|以前|之前|曾经|平时|到底|当时|原来|本来|一般|通常|最新|唯一的?|这会儿|此刻|具体)")
 
 
 def requested_fields(text: str) -> frozenset[str]:
     """Return explicit self-profile attributes requested by a query / 识别明确询问的本人属性。"""
     line = _MODIFIERS.sub("", re.sub(r"\s+", "", str(text or "")))
     return frozenset(field for field, pattern in _QUERY.items() if pattern.search(line)) | requested_attributes(line)
+
+
+_FACT_QUESTION = re.compile(
+    r"(?:请问|你知道|你?还?记得|记不记得|你记不记得)?(?:我|咱)[^，,。！？?!：:“”「」\n]{0,36}"
+    r"(?:什么|哪|谁|啥|几|多少|怎么|吗|么)[^，,。！？?!：:“”「」\n]{0,12}[?？。]?"
+)
+_RECALL_QUESTION = re.compile(
+    r"(?:你?还记得|你?记不记得)(?!我吗)[^，,。！？?!：:“”「」\n]{3,32}(?:吗|么|什么|哪[个天里]|几号|是谁)[?？。]?"
+)
+
+
+def asks_personal_fact(text: str) -> bool:
+    """Restrict answer guidance to direct, single-question recall turns / 仅对单独的事实回忆提问提供指引。"""
+    if _FACT_QUESTION.fullmatch(text) and requested_fields(text):
+        return True
+    return bool(_RECALL_QUESTION.fullmatch(text)
+                and re.search(r"我|咱|上次|上回|当时|之前|说过|约好|聊过|计划|约定|安排", text))
 
 
 def is_specific_profile(text: str) -> bool:
@@ -82,7 +105,7 @@ def is_profile_recall(text: str) -> bool:
 # Match whole clauses to avoid treating a pet's name or a relative's job as the user's.
 _PREFIX = re.compile(r"^(?:更正|纠正|更新|修正|补充)(?:一下)?[：:]?\s*")
 _PERSON = re.compile(r"^(?:用户|主人|本人|我|他|她)(?:自己)?")
-_CURRENT = re.compile(r"^(?:(?:其实|目前|现在|如今|已经|已|最近|后来|最新|真实|正式|本来|原来|以前|之前)的?)+")
+_CURRENT = re.compile(r"^(?:(?:其实|目前|现在|如今|曾经|已经|已|最近|后来|最新|真实|正式|本来|原来|以前|之前)的?)+")
 _UNCERTAIN = re.compile(
     r"[?？]|什么|哪里|哪儿|怎么|未知|不详|不明|不清楚|不确定|不知道|不叫|不是|不再|"
     r"尚未|没有|暂无|忘了|不记得|记不清|未透露|保密|待定|并非|可能|好像|大概|据说|如果|假如|(?:想|打算|希望)(?:当|成为|做)|(?:吗|么|呢|吧|嘛|来着)$"
@@ -130,7 +153,7 @@ def fact_values(text: str) -> dict[str, str]:
     只在内存中比较属性值，不记录到日志。同属性有多个肯定陈述时取最后一项。
     """
     values = {}
-    for index, part in enumerate(re.split(r"[，,；;。！!\n]", str(text or ""))):
+    for index, part in enumerate(_CLAUSES.split(str(text or ""))):
         clause = _CURRENT.sub("", _PREFIX.sub("", part.strip())).strip()
         if not clause or _UNCERTAIN.search(clause):
             continue
@@ -185,6 +208,7 @@ def profile_filter(text: str, speaker_id: str, owner_umo: str) -> Callable[[Any]
     """Match the interpreted subject and requested fields before any retrieval route."""
     fields = requested_fields(text)
     work = asks_current_work(text)
+    former = "occupation" in fields and bool(_FORMER.search(re.sub(r"\s+", "", text)))
     preference = _SELF_PREFERENCE.search(str(text or ""))
     focus = _PREFERENCE_FOCUS.search(text, preference.start()) if preference else None
     if not fields and not is_profile_recall(text) and not preference:
@@ -201,6 +225,15 @@ def profile_filter(text: str, speaker_id: str, owner_umo: str) -> Callable[[Any]
             action, topic = focus.groups()
             if action not in body and not (topic and topic in body):
                 return False
-        return not fields or (work and current_project(art)) or not fields.isdisjoint(fact_fields(body))
+        if not fields or (work and current_project(art)):
+            return True
+        if fields == {"occupation"}:
+            # Match the last affirmative job clause, as fact_values does for conflicts.
+            # 时态只看最后一个肯定职业分句，避免把前文的旧经历套到现职上。
+            for clause in reversed(_CLAUSES.split(body)):
+                if "occupation" in fact_fields(clause):
+                    return former == bool(_FORMER.search(clause))
+            return False
+        return not fields.isdisjoint(fact_fields(body))
 
     return accepts

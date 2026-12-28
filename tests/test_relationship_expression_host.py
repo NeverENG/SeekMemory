@@ -108,6 +108,39 @@ class RelationshipHostTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.trace[-1][1], "ok")
         return request.system_prompt
 
+    async def test_private_fact_questions_with_no_answer_keep_memory_empty(self):
+        for text in ("我的职业是什么？", "我以前做什么工作？", "你还记得我的大学专业吗？"):
+            prompt = await self.ask(text)
+            self.assertIn("记不清", prompt)
+            self.assertNotIn("【你的记忆】", prompt)
+        self.assertFalse(self.recorded)
+        for text in ("你好", "你还记得圆周率吗？", "我以前是教师", "我不记得了", "我今天想聊聊工作",
+                     "帮我翻译：我的职业是什么？", "你还记得我吗？", "我的职业是医生。"):
+            self.assertEqual(await self.ask(text), "base")
+        self.assertEqual(await self.ask("我的职业是什么？", private=False), "base")
+        self.host.budget = Budget(injection_chars=10)
+        self.assertEqual(await self.ask("我的职业是什么？"), "base")
+        self.host.budget = Budget(system_chars=10)
+        self.assertEqual(await self.ask("我的职业是什么？"), "base")
+
+    async def test_private_fact_hint_depends_only_on_disclosed_evidence(self):
+        question = "我现在是做什么工作的？"
+        empty = await self.ask(question)
+        at = NOW.isoformat()
+        self.db.sources.append_sources([Source("e", "e", "other", "u1", "user", "我是电工", at)])
+        art = make("memory", {"level": "fact", "text": "我是电工"}, subject_id="u1", scope="private",
+                   lineage=module("core.artifact").Lineage(sources=("e",)), time={"created": at})
+        self.db.artifacts.commit(art, expected_revision=0, op="create", source_ids=("e",))
+        self.cache.put(art)
+        protected = await self.ask(question)
+        self.assertNotIn("电工", protected)
+        self.assertTrue(protected.endswith(empty.removeprefix("base")))
+        self.config["owner_private_full_enabled"] = True
+        quoted = await self.ask(question)
+        self.assertIn("电工", quoted)
+        self.assertIn("第二人称", quoted)
+        self.assertNotIn("第二人称", self.recorded[-1].text)
+
     async def test_explicit_private_request_only_changes_bounded_style(self):
         self.seed()
         ledger = list(self.db.ledger.entries())
