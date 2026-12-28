@@ -67,7 +67,12 @@ class AttentionHooks:
             decision = AstrBotRuntimeAdapter.get_extra(event, "_seekmemory_attention_decision")
             if isinstance(decision, RunDecision):
                 return decision
+        turns = getattr(getattr(self.host, "hooks", None), "turns", None)
+        if turns is not None and self._bindings._c("runtime_gate_enabled", False) is True:
+            mapped = turns.prepare(mapped, now)
         receipt = self._bindings.services.runtime.observe_with_cursor(mapped, now=now)
+        if turns is not None:
+            turns.accept(event, mapped, receipt.decision, now)
         AstrBotRuntimeAdapter.bind_attention(event, mapped, receipt)
         return receipt.decision
 
@@ -92,12 +97,6 @@ class AttentionHooks:
                 event.stop_event()
                 return
             decision = self._runtime_decision(event, mapped, self.clock())
-            self._bindings.journal.record(
-                "attention",
-                "reply" if decision.action is WakeAction.REPLY else "stop",
-                decision.reason,
-                context={"role": mapped.role},
-            )
             if decision.action is not WakeAction.REPLY:
                 event.stop_event()
                 # An explicit opt-out may bypass the lower-priority buffer hook.
@@ -105,8 +104,14 @@ class AttentionHooks:
                         and self._bindings._c("proactive_enabled", False)):
                     self._bindings.services.runtime.clear_proactive(mapped.session_id)
                 if hooks is not None and decision.reason in (
-                    "no_reply_requested", "reply_cancelled", "unfinished_turn",
+                    "no_reply_requested", "reply_cancelled", "unfinished_turn", "reply_paused",
                 ):
                     hooks.remember_stopped_input(event, mapped)
+            self._bindings.journal.record(
+                "attention",
+                "reply" if decision.action is WakeAction.REPLY else "stop",
+                decision.reason,
+                context={"role": mapped.role},
+            )
         except Exception as exc:  # noqa: BLE001 - Policy failure allows host operation / 规则失败时允许宿主继续。
             logger.warning(f"[seekmemory] 开口策略失败（放行）：{type(exc).__name__}")

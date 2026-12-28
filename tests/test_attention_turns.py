@@ -70,6 +70,16 @@ class AttentionTurnsTest(unittest.TestCase):
         self.turn("取消回复", 101, speaker="b")
         self.assertEqual(self.store.get("s").next_retry_at, 102)
 
+    def test_explicit_pause_quiets_proactive_and_disarms_retry_without_ack(self):
+        self.runtime.schedule_retry("s", 100, attempts=1)
+        self.assertEqual(self.turn("暂停回复", 101, private=True, kind="pause_reply"), WakeAction.WAIT)
+        self.assertEqual(self.turn("还有一条？", 102, private=True, kind="paused_segment"), WakeAction.WAIT)
+        state = self.store.get("s")
+        self.assertEqual((state.wait_until, state.next_retry_at), (0, 0))
+        self.assertEqual((state.unread_count, state.quiet_until), (2, 222))
+        self.assertEqual(self.turn("取消回复", 103, private=True, kind="paused_segment"), WakeAction.IGNORE)
+        self.assertEqual(self.store.get("s").last_reason, "reply_cancelled")
+
     def test_disabled_wait_never_arms_a_timer(self) -> None:
         self.runtime = AgentRuntime(self.store, wait_seconds=0)
         self.assertEqual(self.turn("先别回复，我还没说完。", private=True), WakeAction.WAIT)

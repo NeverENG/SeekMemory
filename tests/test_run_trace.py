@@ -248,6 +248,7 @@ class RunTraceTests(unittest.TestCase):
         }
         exec(compile(ast.fix_missing_locations(module), "main.py", "exec"), namespace)
         plugin = namespace["Main"]()
+        plugin.turns = SimpleNamespace(attach=Mock())
         plugin._bindings = plugin
         plugin.ready, plugin.cache, plugin.store = True, {}, None
         plugin.clock = lambda: self.now

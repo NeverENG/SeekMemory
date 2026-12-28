@@ -181,7 +181,7 @@ class AgentRuntime:
         self._save(state)
         # Later segments can replace last_reason, but cannot revive a cancelled send.
         # 后续分段可以改变最近原因，不能让已失效的旧回复重新生效。
-        if decision.reason == "unfinished_turn" or (
+        if decision.reason in ("unfinished_turn", "reply_paused") or (
             decision.reason in ("no_reply_requested", "reply_cancelled")
             and decision.attention is AttentionLevel.PRIVATE
             and not state.next_retry_at

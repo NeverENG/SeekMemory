@@ -16,6 +16,8 @@ from ..contracts import (
 )
 
 
+PRIVATE_PAUSE_SECONDS = 120
+
 # Only standalone directives and explicit turn boundaries override routing signals.
 # 只识别明确的指令和话轮边界，避免把转述或提问当成命令。
 _CANCEL_REPLY = re.compile(
@@ -68,6 +70,8 @@ class DefaultAttentionPolicy:
                 attention=AttentionLevel.PRIVATE if event.private else AttentionLevel.AMBIENT,
                 followup_speaker_id=speaker, followup_remaining=0,
             )
+        if event.private and event.kind in ("pause_reply", "paused_segment"):
+            return AttentionDecision(WakeAction.WAIT, "reply_paused", attention=AttentionLevel.PRIVATE)
         if not text.endswith(("?", "？")) and _MORE.search(text):
             open_followup = direct and not event.private
             return AttentionDecision(

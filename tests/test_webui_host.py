@@ -736,6 +736,47 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(delivered), 1)
         self.assertEqual(delivered[0]["assistant_source_id"], assistant_id)
 
+    async def test_superseded_llm_result_never_reaches_sdk_sender(self):
+        from astrbot.core.message.message_event_result import MessageEventResult, ResultContentType
+        from astrbot.core.pipeline.respond.stage import RespondStage
+        from astrbot.core.platform.astr_message_event import AstrMessageEvent
+        from unittest.mock import AsyncMock
+
+        await self.restart_plugin(open_to="everyone", runtime_gate_enabled=True)
+        first = PrivateEvent("准备发给小王", "old")
+        first._result = MessageEventResult().message("好的").set_result_content_type(ResultContentType.LLM_RESULT)
+        first.get_result = lambda: first._result
+        first.stop_event = lambda: AstrMessageEvent.stop_event(first)
+        first.send = AsyncMock()
+        await self.plugin.buffer_message(first)
+        await self.plugin.capture_reply(first, SimpleNamespace(role="assistant", completion_text="好的"))
+        await self.plugin.buffer_message(PrivateEvent("改成小李", "new"))
+        await self.plugin.guard_reply(first)
+        self.assertTrue(first._force_stopped)
+        self.assertFalse(first._result.chain)
+        await RespondStage().process(first)
+        first.send.assert_not_called()
+        await self.plugin.record_delivery(first)
+        self.assertIsNone(first.get_extra("_seekmemory_assistant_source_id"))
+        self.assertEqual(self.plugin.services.runtime.store.get(first.unified_msg_origin).unread_count, 2)
+        self.assertFalse(any(row.role == "assistant" for row in self.plugin.buffer.items))
+
+    async def test_held_segments_reach_only_resuming_user_prompt(self):
+        await self.restart_plugin(open_to="everyone", runtime_gate_enabled=True)
+        for i, text in enumerate(("等我说完再回复", "周一准备搬家", "预算五百")):
+            part = PrivateEvent(text, f"p{i}")
+            part.stop_event = lambda: setattr(part, "stopped", True)
+            await self.plugin.attention_gate(part)
+            self.assertTrue(part.stopped)
+        last = PrivateEvent("可以回复了", "done")
+        await self.plugin.attention_gate(last)
+        await self.plugin.buffer_message(last)
+        request = SimpleNamespace(prompt=last.message_str, system_prompt="")
+        await self.plugin.inject_memory(last, request)
+        self.assertEqual(request.prompt, "周一准备搬家\n预算五百\n可以回复了")
+        self.assertNotIn("预算五百", request.system_prompt)
+        self.assertEqual(last.get_extra("_seekmemory_read_through_seq"), 4)
+
     async def test_normal_delivery_acknowledges_its_event_without_clearing_new_input(self) -> None:
         await self.restart_plugin(open_to="everyone")
         first = PrivateEvent("first", "delivery-first")

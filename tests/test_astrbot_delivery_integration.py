@@ -78,6 +78,88 @@ class AstrBotDeliveryTest(unittest.IsolatedAsyncioTestCase):
         self.hooks._bindings.action_executor = Mock()
         return self.hooks._bindings.action_executor
 
+    async def guarded_reply(self, *, enabled=True):
+        self.hooks.host._c = lambda key, default: enabled if key == "runtime_gate_enabled" else default
+        event = Event("one")
+        event.unified_msg_origin = "bot:FriendMessage:speaker"
+        event.run = "one"
+        event.stop_event = Mock()
+        event.result = SimpleNamespace(
+            chain=["reply"], is_llm_result=lambda: True, get_plain_text=lambda: "reply",
+        )
+        event.get_result = lambda: event.result
+        await self.hooks.buffer_message(event)
+        await self.hooks.capture_reply(event, SimpleNamespace(completion_text="reply"))
+        newer = Event("two")
+        newer.unified_msg_origin = event.unified_msg_origin
+        await self.hooks.buffer_message(newer)
+        return event
+
+    async def test_disabled_guard_preserves_legacy_capture(self):
+        event = await self.guarded_reply(enabled=False)
+        self.assertTrue(event.get_extra("_seekmemory_assistant_source_id"))
+        await self.hooks.guard_reply(event)
+        event.stop_event.assert_not_called()
+
+    async def test_pending_result_invalidated_once_without_marking_read(self):
+        actions = self.track_actions()
+        event = await self.guarded_reply()
+        self.assertIsNone(event.get_extra("_seekmemory_assistant_source_id"))
+        await self.hooks.guard_reply(event)
+        await self.hooks.guard_reply(event)
+        await self.hooks.record_delivery(event)
+        event.stop_event.assert_called_once()
+        self.assertEqual(event.result.chain, [])
+        actions.finish.assert_called_once()
+        self.assertEqual(actions.finish.call_args.args[1].value, "cancelled")
+        self.assertEqual([r.delivered for r in self.rows], [False])
+        self.assertEqual(self.state.get(event.unified_msg_origin).unread_count, 2)
+
+    async def test_guard_leaves_stream_replacement_and_started_sends_alone(self):
+        event = await self.guarded_reply()
+        event.result.is_llm_result = lambda: False
+        await self.hooks.guard_reply(event)
+        event.result.is_llm_result = lambda: True
+        event.result.get_plain_text = lambda: "another plugin"
+        await self.hooks.guard_reply(event)
+        event.result.get_plain_text = lambda: "reply"
+        event._has_send_oper = True
+        await self.hooks.guard_reply(event)
+        event.stop_event.assert_not_called()
+        await self.hooks.record_delivery(event)
+        self.assertEqual([r.delivered for r in self.rows], [True])
+        self.assertEqual(self.state.get(event.unified_msg_origin).unread_count, 1)
+
+    async def test_prior_generation_cannot_acknowledge_after_reset(self):
+        event = await self.guarded_reply()
+        self.hooks.reset()
+        await self.hooks.record_delivery(event)
+        self.assertEqual(self.rows, [])
+        self.assertEqual(self.state.get(event.unified_msg_origin).unread_count, 2)
+
+    def test_private_hold_expiry_speaker_isolation_and_capacity(self):
+        turns = self.hooks.turns
+
+        def apply(text, speaker, at):
+            event = Event(f"{speaker}-{at}")
+            turn = turns.prepare(runtime.RuntimeInput(
+                "private", text, private=True, speaker_id=speaker,
+            ), at)
+            decision = self.hooks.host.services.runtime.observe_with_cursor(turn, now=at).decision
+            turns.accept(event, turn, decision, at)
+            return decision.reason
+
+        self.assertEqual(apply("暂停回复", "a", 1), "reply_paused")
+        self.assertEqual(apply("补充", "b", 2), "private_message")
+        self.assertEqual(apply("x" * 5000, "a", 3), "reply_paused")
+        self.assertEqual(len(turns.pending["private", "a"][1]), 4096)
+        self.assertEqual(apply("过一会儿", "a", 123), "private_message")
+        self.assertEqual(turns.pending, {})
+        for i in range(65):
+            apply("暂停回复", str(i), 124)
+        self.assertEqual(len(turns.pending), 64)
+        self.assertNotIn(("private", "0"), turns.pending)
+
     async def test_delivered_reply_rejects_late_response_and_error(self):
         actions = self.track_actions()
         event = await self.capture("first")
