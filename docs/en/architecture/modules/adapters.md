@@ -134,7 +134,7 @@ Private conversations can also revisit user-named projects. Names use 2–16 Chi
 
 A project recap uses only verified milestones in the requested calendar month or week. Later progress is never backdated. Evidence checks and later requests to drop or forget a topic still apply. A live continuation can follow the latest progress. A friend receiving feedback differs from a friend giving it, and another named project ending need not interrupt the current one. If unclear, ask for a reminder without inventing details. A short update clearly about someone else, a different project, a negation or a hypothetical event can preserve progress. A real outcome or stop request in the same turn can still suppress the cue.
 
-Run `python -m benchmarks.life_projects --extended` for 1,260 scenarios. Use `python -m benchmarks.life_dialogue` to generate answers and `python -m benchmarks.life_blind` to prepare blinded comparisons. Pass `--calendar` to both for 160 project cases or `--calendar --profiles` for 52 profile cases.
+Run `python -m benchmarks.life_projects --extended` for 1,260 scenarios. Use `python -m benchmarks.life_dialogue` to generate answers and `python -m benchmarks.life_blind` to prepare blinded comparisons. Pass `--calendar` to both for 160 project cases or `--calendar --profiles` for 60 profile cases.
 
 Run `python -m benchmarks.life_projects --semantics` for continuation and recap after restart. Combine `--holdout` with `--rc` or `--profiles` in both `benchmarks.life_dialogue` and `benchmarks.life_blind` for 130 project and 26 profile cases.
 

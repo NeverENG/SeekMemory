@@ -135,7 +135,7 @@ DSH 每个宿主上下文只注册一次；卸载会撤销钩子、取消桥接�
 
 “上个月的绘本，聊到哪了？”只回顾请求的自然月或自然周内已核实的阶段。时段以后的进展不回填过去，但仍核对证据可见性，并尊重后来的停提、拒绝和遗忘请求。“接着聊”则可跟进最新进展。朋友收到反馈与朋友给出反馈分别处理，独立项目的结束不应截断当前话题。无法判断时请对方提醒，不推断内容或最终结果。明确属于他人、另一个项目、否定或假设的短句可保留原进度。混合实际结果或停聊要求时仍优先抑制旧提示。
 
-运行 `python -m benchmarks.life_projects --extended` 检查 1260 组场景。用 `python -m benchmarks.life_dialogue` 生成回答，用 `python -m benchmarks.life_blind` 制作盲评对照。两条命令加 `--calendar` 可检查 160 组项目场景，加 `--calendar --profiles` 则检查 52 组资料场景。
+运行 `python -m benchmarks.life_projects --extended` 检查 1260 组场景。用 `python -m benchmarks.life_dialogue` 生成回答，用 `python -m benchmarks.life_blind` 制作盲评对照。两条命令加 `--calendar` 可检查 160 组项目场景，加 `--calendar --profiles` 则检查 60 组资料场景。
 
 运行 `python -m benchmarks.life_projects --semantics` 验证跨月续聊和重启后的回顾。用 `benchmarks.life_dialogue` 和 `benchmarks.life_blind` 时，将 `--holdout` 分别与 `--rc` 或 `--profiles` 合用可评估 130 个项目场景和 26 个资料纠错场景。
 

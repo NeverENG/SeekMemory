@@ -35,6 +35,7 @@ class ProjectRecapTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_current_stop_still_suppresses_past_month(self):
         for line in ("不准再问了", "请勿再次提及", "我不准你再提", "请清空刚才的记忆",
+                     "停止追问", "我是说禁止你以后再提", "请勿再向任何人提起", "麻烦你把刚刚说的话从记忆里抹掉",
                      "室友拿到了反馈，但请勿再聊", "不准再问我这个话题", "暂时不要再追问"):
             with self.subTest(line=line):
                 self.assertFalse(await self.recap((1, "我的短篇还在等反馈"), (19, line)))
