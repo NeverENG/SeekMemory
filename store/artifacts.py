@@ -180,6 +180,33 @@ class ArtifactRepository(TreeTransactions, SqliteRepository):
                 or any(row.role != "user" for row in evidence.values())):
             raise VersionError("private review actor mismatch")
 
+    def private_correction_heads(self, session: str, subjects: frozenset[str]) -> Iterator[tuple[str, str]]:
+        """Read committed root/command IDs newest first, even after forget or restore.
+
+        Each correction appends its command to the immutable version lineage.
+        Never infer the command from the current head or from an uncommitted message.
+        """
+        if not session or not subjects:
+            return
+        rows = self.conn.execute(
+            "SELECT v.entity, v.header FROM ledger l JOIN artifact_versions v "
+            "ON v.entity=l.entity AND v.revision=CAST(l.after_hash AS INTEGER) "
+            "WHERE l.op='revise' AND (l.reason IN ('private profile correction', "
+            "'undo private profile correction') OR l.reason GLOB 'private profile group *' "
+            "OR l.reason GLOB 'undo private profile group *') AND EXISTS ("
+            "SELECT 1 FROM artifact_evidence e JOIN sources s ON s.id=e.source "
+            "WHERE e.entity=v.entity AND e.revision=v.revision AND s.umo=?) "
+            "ORDER BY l.seq DESC LIMIT 576", (session,),
+        )
+        # At most 64 commands, each with one root and up to eight descendants.
+        for row in rows:
+            header = json.loads(row["header"])
+            if header["scope"] != "private" or header["subject_id"] not in subjects:
+                continue
+            lineage = json.loads(header["lineage"])
+            if not lineage["derived_from"]:
+                yield row["entity"], lineage["sources"][-1]
+
     def _verify_correction(self, key: str, reason: str) -> None:
         row = self.conn.execute(
             "SELECT op, reason FROM ledger WHERE entity=? AND op!='reinforce' ORDER BY seq DESC LIMIT 1",
