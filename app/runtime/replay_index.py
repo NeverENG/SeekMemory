@@ -1,4 +1,4 @@
-"""Process-local exact replay lookup. Only receipt metadata may enter this index.
+"""Process-local replay lookup with explicit retention policies. Only receipt metadata may enter this index.
 
 热缓存之外的回执存入匿名临时文件。只保存标识与回执元数据，不接受消息正文。
 """
@@ -115,12 +115,16 @@ class ReplayIndex(Generic[K, V]):
             self._degraded = False
             del self._hot[old]
 
-    def _append(self, key: K, value: V) -> None:
+    def _open(self) -> None:
         if self._file is None:
             file = tempfile.TemporaryFile(mode="w+b", buffering=0)
             self._cleanup = weakref.finalize(self, file.close)
             self._heads = array("I", [0]) * _BUCKETS
             self._file = file
+
+    def _append(self, key: K, value: V) -> None:
+        self._open()
+        assert self._file is not None
         slot = hash(key) % _BUCKETS
         previous = self._heads[slot]
         payload = json.dumps([key, self._encode(value)], separators=(",", ":")).encode("ascii")
@@ -130,9 +134,11 @@ class ReplayIndex(Generic[K, V]):
         checksum = zlib.crc32(payload, zlib.crc32(prefix))
         data = _HEADER.pack(previous, len(payload), checksum) + payload
         offset = self._file.seek(0, 2)
+        if offset < self._end:
+            raise OSError("truncated replay file")
         if offset + len(data) > self._max_bytes:
             raise ReplayCapacityError("replay_capacity")
-        if offset < self._end or self._file.write(data) != len(data):
+        if self._file.write(data) != len(data):
             raise OSError("incomplete replay write")
         self._end = offset + len(data)
         self._max_payload = max(self._max_payload, len(payload))
@@ -145,38 +151,87 @@ class ReplayIndex(Generic[K, V]):
                 raise RuntimeError("closed replay index")
             if key in self._hot:
                 return self._hot[key]
-            file = self._file
-            if file is None:
-                return None
-            position = self._heads[hash(key) % _BUCKETS]
-            expected = list(key) if isinstance(key, tuple) else key
-            while position:
-                file.seek(position - 1)
-                header = file.read(_HEADER.size)
-                if len(header) != _HEADER.size:
-                    raise OSError("incomplete replay header")
-                previous, length, checksum = _HEADER.unpack(header)
-                if previous >= position:
-                    raise OSError("invalid replay offset")
-                if length > self._max_payload or position - 1 + _HEADER.size + length > self._end:
-                    raise OSError("invalid replay length")
-                payload = file.read(length)
-                if len(payload) != length or zlib.crc32(payload, zlib.crc32(header[:_PREFIX.size])) != checksum:
-                    raise OSError("invalid replay payload")
-                if b"\x00" in payload:
-                    payload = _PACKED.sub(_unpack, payload)
-                saved_key, value = json.loads(payload)
-                if saved_key == expected:
-                    return self._decode(value)
-                position = previous
+            return self._lookup(key)
+
+    def _lookup(self, key: K) -> V | None:
+        file = self._file
+        if file is None:
             return None
+        position = self._heads[hash(key) % _BUCKETS]
+        expected = list(key) if isinstance(key, tuple) else key
+        while position:
+            file.seek(position - 1)
+            header = file.read(_HEADER.size)
+            if len(header) != _HEADER.size:
+                raise OSError("incomplete replay header")
+            previous, length, checksum = _HEADER.unpack(header)
+            if previous >= position:
+                raise OSError("invalid replay offset")
+            if length > self._max_payload or position - 1 + _HEADER.size + length > self._end:
+                raise OSError("invalid replay length")
+            payload = file.read(length)
+            if len(payload) != length or zlib.crc32(payload, zlib.crc32(header[:_PREFIX.size])) != checksum:
+                raise OSError("invalid replay payload")
+            if b"\x00" in payload:
+                payload = _PACKED.sub(_unpack, payload)
+            saved_key, value = json.loads(payload)
+            if saved_key == expected:
+                return self._decode(value)
+            position = previous
+        return None
+
+
+class ReceiptWindow(ReplayIndex[K, V]):
+    """Only for completed effects. Never use this for cursors or pending writes.
+
+    Keep the active file and two sealed generations. Reserve the fourth quarter
+    for staging the first successful write before retiring the oldest file.
+    """
+
+    def __init__(self, encode: Callable, decode: Callable, *, capacity: int = 512,
+                 max_bytes: int = _MAX_BYTES) -> None:
+        super().__init__(encode, decode, capacity=capacity, max_bytes=max_bytes)
+        self._segments: list[ReplayIndex[K, V]] = []
+
+    def _append(self, key: K, value: V) -> None:
+        if self._segments:
+            try:
+                self._segments[-1]._append(key, value)
+                return
+            except ReplayCapacityError:
+                pass
+        candidate = ReplayIndex(self._encode, self._decode, max_bytes=self._max_bytes // 4)
+        try:
+            candidate._append(key, value)
+        except BaseException:
+            candidate.close()
+            raise
+        self._segments.append(candidate)
+        if len(self._segments) > 3:
+            self._segments.pop(0).close()
+
+    def _lookup(self, key: K) -> V | None:
+        for segment in reversed(self._segments):
+            saved = segment._lookup(key)
+            if saved is not None:
+                return saved
+        return None
+
+    def close(self) -> None:
+        """Release all sealed generations and hot receipts."""
+        with self._lock:
+            super().close()
+            for segment in self._segments:
+                segment.close()
+            self._segments.clear()
 
 
 class ReplaySet(Generic[K]):
     """Membership-only replay index."""
 
-    def __init__(self, *, capacity: int = 512) -> None:
-        self._index: ReplayIndex[K, bool] = ReplayIndex(bool, bool, capacity=capacity)
+    def __init__(self, *, capacity: int = 512, rotate: bool = False) -> None:
+        index = ReceiptWindow if rotate else ReplayIndex
+        self._index: ReplayIndex[K, bool] = index(bool, bool, capacity=capacity)
 
     def ensure_capacity(self) -> None:
         """Check capacity before writing a new effect."""

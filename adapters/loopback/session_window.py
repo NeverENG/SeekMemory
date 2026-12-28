@@ -9,7 +9,7 @@ from dataclasses import asdict
 import time
 
 from app.runtime import InMemoryStateStore, SessionState
-from app.runtime.replay_index import ReplayIndex
+from app.runtime.session_index import SessionIndex
 
 
 def _settled(state: SessionState) -> bool:
@@ -25,7 +25,7 @@ class SessionWindow(InMemoryStateStore):
     def __init__(self, *, capacity: int) -> None:
         super().__init__(capacity=capacity)
         self._idle: OrderedDict[str, None] = OrderedDict()
-        self._cold = ReplayIndex[str, dict](dict, dict)
+        self._cold = SessionIndex()
         self._prepared: SessionState | None = None
 
     def prepare(self, session_id: str) -> bool:

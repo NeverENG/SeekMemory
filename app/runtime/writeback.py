@@ -12,7 +12,7 @@ from typing import Literal
 from . import transitions
 from .contracts import RunResult, SessionState, SessionStateStore
 from .recorder import RunRecorder
-from .replay_index import ReplayIndex
+from .replay_index import ReceiptWindow
 
 
 @dataclass
@@ -64,7 +64,7 @@ class DeliveryWritebacks:
     def __init__(self) -> None:
         self._sending = 0
         self._pending: dict[tuple[str, str], DeliveryReceipt] = {}
-        self._completed = ReplayIndex[tuple[str, str], _CompletedDelivery](
+        self._completed = ReceiptWindow[tuple[str, str], _CompletedDelivery](
             lambda r: [r.assistant_source_id, r.response_chars], lambda row: _CompletedDelivery(*row),
         )
 
