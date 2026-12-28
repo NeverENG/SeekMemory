@@ -9,7 +9,7 @@ from typing import Protocol, TYPE_CHECKING
 
 from .life_goals import GOALS, GoalStep, goal_hint, goal_step
 from .life_progress import Stage, progress_hint, progress_stage
-from .life_projects import Project, supersedes_project
+from .life_projects import Project, supersedes_project, unrelated_update
 from .life_threads import THREADS
 from .relationship_expression import Expression, TurnExpression
 
@@ -54,6 +54,9 @@ _NAMED = re.compile(
     rf"(?:(?:你)?还记得)?{_PERIOD}(?P<before>{_NAMED_TOPICS}){_SUFFIX}(?:吗[？?])?[，, ]*{_RESUME})"
     r"(?:吧|呀|好吗|吗)?[。！!？?～~]*"
 )
+_RECAP = re.compile(
+    rf"{_PERIOD}(?P<topic>{_NAMED_TOPICS}){_SUFFIX}[，, ]*(?:你?还记得)?(?:我们)?聊到哪(?:里|儿)?了?(?:吗|么)?[？?。]*"
+)
 _LISTEN = re.compile(
     r"[，,。](?:(?:你)?(?:先听我(?:说说?|讲讲?)|听我说就好|让我先说|我只想说说)"
     r"|(?P<share>我想(?:分享一下|说说看))|我(?:现在)?(?:有点|有些|有一点)(?:紧张|忐忑))"
@@ -88,7 +91,8 @@ def _time(source: Source, now: datetime) -> datetime:
 
 def _named_hint(reader: ContinuityReader, *, session: str, speaker: str, source_id: str,
                 text: str, now: datetime, since: datetime, until: datetime, target: str,
-                period: str, limit: int, disclosed: set[str], listen: re.Match[str] | None) -> str:
+                period: str, limit: int, disclosed: set[str], listen: re.Match[str] | None,
+                recap: bool = False) -> str:
     """Inspect a complete named window newest first. Keep only authorized stage labels."""
     # Respect installations that explicitly narrowed the original history budget.
     max_rows = limit - 1 if limit <= 48 else 8192
@@ -118,6 +122,11 @@ def _named_hint(reader: ContinuityReader, *, session: str, speaker: str, source_
             if row.role != "user" or row.speaker_id != speaker:
                 return ""
             line = row.text.strip()
+            if target not in line and isinstance(thread, Project) and unrelated_update(line):
+                # Never bypass an explicit stop embedded in a third-party update.
+                boundary = line.removeprefix("别的").replace("要不要", "").replace("取消", "")
+                if not _STOP.search(boundary):
+                    continue
             if target not in line and not (thread and thread.mentions.search(line)):
                 if not found and isinstance(thread, Project) and supersedes_project(line):
                     return ""
@@ -158,7 +167,10 @@ def _named_hint(reader: ContinuityReader, *, session: str, speaker: str, source_
     if thread and updates:
         if not found or stages:
             return ""
-        progress = thread.hint(target, period, updates)
+        if isinstance(thread, Project):
+            progress = thread.hint(target, period, updates, recap=recap)
+        else:
+            progress = thread.hint(target, period, updates)
     elif steps:
         if previous_mention >= until or now - previous_mention < timedelta(hours=8):
             return ""
@@ -202,6 +214,9 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
     phrase = text[:listen.start()] if listen else text
     named = None if _RETURN.fullmatch(phrase) else _NAMED.fullmatch(phrase)
     target = (named["after"] or named["before"]) if named else ""
+    recap = _RECAP.fullmatch(phrase) if not target else None
+    if recap and recap["topic"] not in _KNOWN:
+        target = recap["topic"]
     explicit = "聊" in text
     if not target and not _RETURN.fullmatch(text):
         return ""
@@ -223,9 +238,11 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
         note = _named_hint(reader, session=session, speaker=speaker, source_id=source_id, text=text,
                            now=now, since=since, until=until, target=target,
                            period="上个月" if month else "上周", limit=limit, disclosed=disclosed,
-                           listen=listen)
+                           listen=listen, recap=bool(recap))
         if note or target in _KNOWN:
             return note
+        if recap and not listen:
+            return "无法确定上次聊到哪里。请明确说记不清具体进度，邀请对方提醒你。不要编造任何细节。"
         # No historical facts, including when the topic never existed. Keep
         # this instruction identical for withheld, conflicting and absent data.
         return ("只表示愿意听，不提往事，不追问。" if listen else

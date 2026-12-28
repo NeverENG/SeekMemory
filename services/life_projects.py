@@ -47,10 +47,12 @@ _WITHDRAWAL = re.compile(
     r"(?:请|麻烦|你就|刚才|刚刚|刚说|前面|上面|这件事|那件事|这段|那段|把).{0,18}忘了(?:吧|啦|啊|好吗)?[。！？!?～~]*$"
 )
 _CLOSED = re.compile(
-    r"终止|中止|撤稿|停办|停工|结项|叫停|完结|收尾|被砍|散伙|不继续|"
+    r"退稿|没选上|过审了|未入选|终止|中止|撤稿|停办|停工|结项|叫停|完结|收尾|被砍|散伙|不继续|"
     r"(?:项目|这事|这件事|那件事).{0,8}退出|退出.{0,4}项目"
 )
 _RESPONSE = re.compile(
+    r"批注|(?:评审|主编|编辑|老师).{0,8}(?:建议|回信|意见)|"
+    r"(?:要求|让).{0,12}(?:交第.{1,2}版|修改.{0,8}交|交修改稿)|"
     r"(?:收到|拿到|得到|等到|给出|发来|给了|发了).{0,16}(?:反馈|意见|回复|答复|评价|修改建议)|"
     r"(?:反馈|意见|答复|回复|评语).{0,8}(?:到了|来了|出来了|到手|发过来|收到了|等到)|"
     r"(?:编辑|老师|评审|评委|对方|那边).{0,8}(?:回信|回了|回复了|给.{0,4}反馈)"
@@ -60,6 +62,42 @@ _RESPONSE = re.compile(
 def supersedes_project(line: str) -> bool:
     """An explicit withdrawal, closure or result can invalidate a previous milestone."""
     return any(rule.search(line) for rule in (_WITHDRAWAL, _CLOSED, _RESPONSE))
+
+
+# Exempt only an entire unrelated or non-factual turn. An extra clause
+# about a real result, a privacy boundary or an ambiguous subject wins.
+_OTHER = re.compile(
+    r"(?:(?:班上|我的?|我们班的?)?(?:室友|同事|朋友|同学|同桌|姐姐|妹妹|哥哥|弟弟|邻居|同伴)"
+    r"|(?:另外?|另一个|别的|其他)(?:一?[份篇个项本])?(?:稿子?|文章|项目|作品|计划)"
+    r"|(?![我这那咱他她你]|之前|现在|昨天|今天|关于|其实|后来)[\u4e00-\u9fffA-Za-z0-9]{2,16}这个项目)"
+    r"[^，,。！!？?；;我]{0,30}(?:回复|意见|反馈|答复|撤稿|停工|结项|终止|叫停|不继续|结束|取消|被砍)了?"
+    r"(?:[，,]我(?:这边)?(?:还没(?:有)?(?:动静|消息)?|还在等|还得继续等))?"
+)
+_EVENTUAL = re.compile(
+    r"(?:(?:要是|如果|假如|万一)[^，,。！？；;]{0,18}(?:[，,](?:那)?我?(?:可能)?就?)?"
+    r"|我?(?:也许|可能|打算|考虑|在考虑)(?:会|要不要|就)?)"
+    r"(?:我|这个项目)?(?:被砍|撤稿|停工|终止|不继续|取消)(?:了)?(?:怎么办|会怎样|呢)?"
+)
+_NEGATED = re.compile(
+    r"(?:我|这个项目|项目)?(?:目前|暂时|还|并)?没(?:有)?"
+    r"(?:(?:收到|拿到|等到)(?:对方|他们|老师|主编)?的?(?:意见|回复|答复|反馈)|撤稿|终止|停工|取消)"
+)
+
+
+def unrelated_update(line: str) -> bool:
+    """Recognize limited counterevidence, never opt out of an explicit stop."""
+    text = line.rstrip("。！？!?～~")
+    if len(text) > 64 or _WITHDRAWAL.search(text):
+        return False
+    if re.search(r"(?<!要)不要|别再|保密|忘记|不提|不聊|删|打住|隐私|不再|不想", text):
+        return False
+    return any(rule.fullmatch(text) for rule in (_OTHER, _EVENTUAL, _NEGATED))
+
+
+_RECAP = {
+    _Step.HALF: "进度到了一半", _Step.DRAFT: "初稿已经完成", _Step.TEST: "进入了测试阶段",
+    _Step.SUBMIT: "已经提交", _Step.FEEDBACK: "还在等待反馈", _Step.BLOCK: "遇到了瓶颈",
+}
 
 
 @dataclass(frozen=True)
@@ -82,12 +120,15 @@ class Project:
                 return step
         return None
 
-    def hint(self, target: str, period: str, updates: list[int]) -> str:
+    def hint(self, target: str, period: str, updates: list[int], *, recap: bool = False) -> str:
         """Accept chronological progress. A blocker is a detour, never proof of recovery."""
         path = [step for step in updates if step != _Step.BLOCK]
         if (not updates or len(set(updates)) != len(updates)
                 or any(a <= b for a, b in zip(path, path[1:]))):
             return ""
+        if recap:
+            return (f"【跨天续聊】对方问之前聊到哪里。只用过去时简短回答：{period}你说{_RECAP[_Step(updates[0])]}。"
+                    "不编造作品内容或之后的进展，不追问。")
         question = _QUESTIONS[_Step(updates[0])]
         return (f"【跨天续聊】对方想接着聊{period}提过的这件事。只承接当时的进度，"
                 f"用口语轻轻问一句，例如“{question}”不要猜测当前状态、结果或感受，不催促、不给建议。")

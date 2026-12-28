@@ -13,6 +13,7 @@ from pathlib import Path
 import sys
 
 from .dialogue_quality import NOTE, inject
+from .project_semantics import examples
 from .run import ROOT, production_digest, revision
 
 
@@ -88,6 +89,18 @@ def boundaries() -> list[Request]:
     return corpus
 
 
+def semantics() -> list[Request]:
+    """Compare direct continuation with a retrospective question after restart."""
+    corpus = []
+    for i, (topic, start, _, _) in enumerate(_SERIES):
+        for j, (line, keep) in enumerate(examples()):
+            history = (start, f"我的{topic}还在等反馈", line)
+            for mode, question in enumerate((f"继续聊上个月的{topic}吧", f"上个月的{topic}，还记得聊到哪了吗？")):
+                corpus.append(Request(f"meaning_{i}_{j}_{mode}", history, question, topic,
+                                      "反馈" if keep else "", restart=bool(mode)))
+    return corpus
+
+
 async def evaluate(case: Request, fixture) -> dict:
     async with AsyncExitStack() as stack:
         host = fixture.fixture.FollowupTest()
@@ -119,14 +132,16 @@ async def evaluate(case: Request, fixture) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=ROOT)
-    parser.add_argument("--boundaries", action="store_true")
+    suite = parser.add_mutually_exclusive_group()
+    suite.add_argument("--boundaries", action="store_true")
+    suite.add_argument("--semantics", action="store_true")
     args = parser.parse_args()
     repo = args.repo.resolve()
     sys.path.insert(0, str(repo / "tests"))
     import test_dialogue_correction_integration as fixture
     if not Path(inspect.getfile(fixture.fixture.AstrBotPlugin.start)).resolve().is_relative_to(repo):
         raise RuntimeError("mixed host revisions")
-    corpus = boundaries() if args.boundaries else cases()
+    corpus = semantics() if args.semantics else boundaries() if args.boundaries else cases()
     digest = hashlib.sha256(json.dumps([asdict(c) for c in corpus], sort_keys=True).encode()).hexdigest()
     rows = [asyncio.run(evaluate(c, fixture)) for c in corpus]
     print(json.dumps(dict(revision=revision(repo), production_sha256=production_digest(repo),
