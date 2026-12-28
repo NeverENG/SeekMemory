@@ -1,38 +1,90 @@
 # SeekMemory
 
-**为 AstrBot 和个人 DeepSeek Harness（DSH）提供长期记忆、对话控制与人格管理。**
+![SeekMemory 多平台接入愿景](docs/assets/readme-future-vision-v2.png)
 
-SeekMemory 从对话中提取事实、偏好和人物关系，保留原话与修订历史。生成回复前，它按当前话题检索记忆，检查哪些内容可以向当前对话对象披露，再把相关信息交给模型。
+**为 AI 助手提供可追溯、可纠错的长期记忆。** 支持 AstrBot 插件和个人 DeepSeek Harness（DSH）网关两种接入方式。上图展示多平台愿景，当前不同平台的账号不会自动合并。
 
-<div align="center">
-  <a href="https://github.com/NeverENG/SeekMemory/releases/latest">
-    <img src="https://img.shields.io/github/v/release/NeverENG/SeekMemory?label=version" alt="Latest release">
-  </a>
-  <img src="https://img.shields.io/badge/Python-3.10%2B-blue">
-  <img src="https://img.shields.io/badge/license-MIT%20or%20Apache--2.0-lightgrey">
-</div>
+[![最新版本](https://img.shields.io/github/v/release/NeverENG/SeekMemory?label=version)](https://github.com/NeverENG/SeekMemory/releases/latest)
+![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue)
+![MIT 或 Apache 2.0](https://img.shields.io/badge/license-MIT%20or%20Apache--2.0-lightgrey)
 
-[下载 AstrBot 插件](https://github.com/NeverENG/SeekMemory/releases/latest/download/astrbot_plugin_seekmemory.zip) · [下载独立 Gateway](https://github.com/NeverENG/SeekMemory/releases/latest/download/seekmemory-gateway.zip) · [安装与绑定](#接入方式) · [更新日志](CHANGELOG.md) · [English docs](docs/en/index.md)
+[下载 AstrBot 插件](https://github.com/NeverENG/SeekMemory/releases/latest/download/astrbot_plugin_seekmemory.zip) · [下载独立 Gateway](https://github.com/NeverENG/SeekMemory/releases/latest/download/seekmemory-gateway.zip) · [安装与绑定](#接入方式) · [管理界面](#管理与诊断) · [更新日志](CHANGELOG.md) · [English](docs/en/index.md)
 
-## 功能概览
+## 核心功能
 
-| 功能 | 主要作用 |
+- **[长期记忆](#长期记忆与召回)** 从对话中提取事实、偏好和人物关系，保留原话。回复前按当前话题检索，按权限筛选可用内容。
+- **[记忆纠错](#记忆管理)** 核对来源和历史版本，联动修订相关事实，支持整组撤销、遗忘和恢复。
+- **[跨月续聊](#对话控制与主动关心)** 区分指定时间段的项目进度与后续变化，减少把本月进展记到上个月的情况。
+- **[回复控制与提醒](#对话控制与主动关心)** 支持流式中断、暂停、继续和多事项提醒。两项功能默认关闭，可按需开启。
+- **[人格与关系](#人格与关系)** 定期整理记忆，记录人格变化，根据有依据的互动调整回复语气。
+- **[可视化管理](#管理与诊断)** 在记忆星图中查看关联，检查重复与冲突，查看哪些记忆进入了模型请求。
+
+<a id="quick-start"></a>
+
+## 接入方式
+
+| 入口 | 功能与要求 |
 | --- | --- |
-| [长期记忆](#长期记忆与召回) | 保存对话证据，提取可修订的记忆，按话题、人物和时间检索。 |
-| [记忆管理](#记忆管理) | 查看来源与历史，纠错、撤销、遗忘或恢复，排查重复和冲突。 |
-| [对话控制](#对话控制与主动关心) | 延续跨月话题，控制回复时机，打断流式输出，管理多项提醒。 |
-| [人格与关系](#人格与关系) | 整理长期记忆，追踪人格版本，根据可核实的互动调整语气。 |
-| [管理与诊断](#管理与诊断) | 浏览记忆星图，检查召回结果，追踪回复的生成和送达情况。 |
+| [AstrBot 插件](#安装-astrbot-插件) | 通过 AstrBot 已配置的 QQ 官 Bot、Telegram 或微信适配器接收消息，使用宿主模型和内置管理页。无需单独启动 Gateway。 |
+| [独立 Gateway](#独立-gateway) | 在本机运行记忆服务和管理页，可连接个人 DeepSeek Harness。需要 Python 3.10+。 |
+| [本地验证](#本地验证) | 使用临时数据库验证写入、重开与召回，无需连接模型或宿主。 |
 
-<img src="docs/assets/readme-future-vision-v2.png" alt="SeekMemory 多平台接入愿景" width="100%">
+**从 v0.7.0 升级前**，请停服，备份整个数据目录并保留旧程序。v0.8.0 会自动调整审计索引。不同会话复用运行编号后，旧索引无法直接重建。只回退程序不会恢复数据库。[升级预检与回退](docs/zh/guides/webui.md#离线升级和回退)
 
-*多平台接入愿景。当前提供 AstrBot 插件和独立 Gateway。AstrBot 中的不同平台或账号不会自动合并身份。*
+### 安装 AstrBot 插件
+
+从 [Latest Release](https://github.com/NeverENG/SeekMemory/releases/latest) 下载 `astrbot_plugin_seekmemory.zip` 和 `SHA256SUMS`，校验后通过 AstrBot 的 ZIP 安装入口导入。包内已包含管理页。先在 AstrBot 中接好消息平台和对话模型。
+
+1. 用本人账号私聊机器人发送 **绑定主人** 或 `/sm_bind`。首次发送 **记忆帮助** 也会提示绑定。
+2. 管理员在 SeekMemory 管理页打开 **系统 → 运行与任务**，5 分钟内输入本人私聊收到的 8 位绑定码并确认。请勿使用他人转发的码。重启插件后需重新领码。
+3. 保存后，在同一私聊发送 **收发验收** 或 `/sm_check`。在 5 分钟内按回执回复“确认收到”加空格和 6 位数字。这个回执码只在私聊中使用，与管理页的 8 位绑定码分开。
+4. 回到 **系统 → 运行与任务**，刷新验收。向导检查引擎、账本、日志和主人会话的模型配置。模型配置检查不会产生模型调用。确认收到后，可发送 **陪伴状态** 或 **记忆帮助** 查看可用能力。
+
+已有主人不会被覆盖。主人可发 `平台状态` 查看本次运行的收发概况。[平台与命令表](docs/zh/architecture/modules/adapters.md#qq-官方机器人telegram-与微信私聊) · [首次接入向导](docs/zh/guides/webui.md#首次接入向导)
+
+### 独立 Gateway
+
+从 [Latest Release](https://github.com/NeverENG/SeekMemory/releases/latest) 下载 `seekmemory-gateway.zip` 和 `seekmemory-gateway.zip.sha256`，校验后完整解压，进入 `SeekMemory-Gateway` 目录。打开管理页时，Windows 双击 `start-gateway.cmd`，macOS 或 Linux 执行 `/bin/sh start-gateway.command --panel`。这一步不会修改 DSH 配置。
+
+接入个人 DSH 还需要 Node.js 22.16+。先启动一次宿主创建配置并退出，再运行对应命令。启动器会备份并接入唯一的 DSH 配置。
+
+```bash
+# macOS / Linux
+/bin/sh start-gateway.command --launch
+
+# Windows
+python scripts/start_gateway.py --launch
+```
+
+保留运行窗口，重新打开宿主，在管理页点「网关在线」查看活动。记忆默认保存在 `~/.seekmemory/kernel/memory.db`。同一配置下的会话共用一个记忆主体，仅供单用户使用。多配置选择、连接检查和恢复请看[网关启动指南](scripts/gateway-quickstart.md)和 [DSH 接入说明](adapters/dsh/README.md)。
+
+### 本地验证
+
+在源码根目录使用 Python 3.10+ 运行。默认模式演示写入、重开、召回和未命中，交互模式允许手动指定事实和查询。两种模式均使用临时库，正常退出后自动清理。
+
+```bash
+python scripts/try_memory.py
+python scripts/try_memory.py --interactive
+```
+
+## 管理与诊断
+
+
+[管理页预览](dashboard/README.md)使用虚构数据。点击截图查看原图。
+
+| [![记忆星图，按类型筛选并展开记忆](docs/assets/readme-map.png)](docs/assets/readme-map.png) | [![咖啡偏好的记忆详情，含版本历史和关联入口](docs/assets/readme-fact.png)](docs/assets/readme-fact.png) |
+| --- | --- |
+| **记忆星图** · 拖动、缩放或按类型筛选。点开一颗星，查看具体内容和关联。 | **记忆库** · 按内容搜索记忆，查看可见范围和历史版本。 |
+| [![管理首页展示最近运行轨迹](docs/assets/readme-home.png)](docs/assets/readme-home.png) | [![人格工作室展示当前人格与版本](docs/assets/readme-persona.png)](docs/assets/readme-persona.png) |
+| **运行轨迹** · 查看单次请求的召回、工具调用和发送结果。 | **人格工作室** · 调整说话风格，对照历史版本，查看变化。 |
+
+**召回诊断** 根据查询文本、会话标识和说话人 ID，预览候选记忆、披露结果和预计提供给模型的文本。诊断只读，不调用模型。运行轨迹记录实际请求，记忆进入上下文后，模型仍可能没有采用。[诊断操作说明](docs/zh/guides/webui.md#召回诊断)
 
 ## 长期记忆与召回
 
 **记忆内核（Memory Kernel）** 负责保存原始记录、维护记忆版本，并为每次回复挑选可用的信息。
 
-<img src="docs/assets/v3-memory-algorithm-premium.png" alt="记忆内核从保存原始消息、提取记忆到检索和披露的流程" width="100%">
+![记忆内核与召回流程](docs/assets/v3-memory-algorithm-premium.png)
 
 | 术语 | 功能 |
 | --- | --- |
@@ -60,7 +112,7 @@ AstrBot 主人可在本人私聊中使用 `记忆帮助` 查看指令。管理�
 
 **对话运行时（AgentRuntime）** 按会话管理待处理消息、回复和定时任务，决定何时等待、发送或停止后续输出。
 
-<img src="docs/assets/v3-runtime-interruption-premium.png" alt="AgentRuntime 对话调度与中断机制概念图" width="100%">
+![对话运行时与中断机制概念图](docs/assets/v3-runtime-interruption-premium.png)
 
 *图中包含规划中的调度流程。下表列出当前 AstrBot 私聊支持的功能与启用条件。*
 
@@ -75,7 +127,7 @@ AstrBot 主人可在本人私聊中使用 `记忆帮助` 查看指令。管理�
 
 ## 人格与关系
 
-<img src="docs/assets/v3-dream-persona-architecture-premium.png" alt="Dream 整理记忆、形成自我印象并更新人格版本的流程" width="100%">
+![Dream 与人格版本链](docs/assets/v3-dream-persona-architecture-premium.png)
 
 - **后台记忆整理（Dream）** 定期处理待提取的对话，对记忆进行分类、强化、合并和修订。处理进度会保存，任务中断后可继续。
 - **人格版本链（Persona）** 保存初始人格和后续修订。持续出现且有独立证据支持的行为可形成自我印象，参与人格更新。管理页可对照各版内容及依据。
@@ -83,66 +135,20 @@ AstrBot 主人可在本人私聊中使用 `记忆帮助` 查看指令。管理�
 - **关系状态** 根据经核实的互动评估熟悉、信任、亲切、紧张等维度。证据不足时不估分。私聊中的 `陪伴状态` 同时展示近 7 天的活跃天数和输入量。
 - **关系驱动表达** 在 `relationship_mode` 为 `observe` 或 `enforce`，且当前私聊有可靠关系证据和有效人格时，为模型提供当轮语气建议。关系状态不改变记忆访问权限。
 
-## 管理与诊断
+<details>
+<summary>历版设计图 · 多平台愿景、记忆内核、对话运行时、人格版本链</summary>
 
+以下 4 张图保留早期设计思路。当前功能和接入范围以上文为准。
 
-以下截图来自项目自带的[管理页预览](dashboard/README.md)，使用虚构数据。点击图片可查看大图。
+![早期多平台愿景](docs/assets/readme-future-vision.jpg)
 
-| [![记忆星图，按类型筛选并展开记忆](docs/assets/readme-map.png)](docs/assets/readme-map.png) | [![咖啡偏好的记忆详情，含版本历史和关联入口](docs/assets/readme-fact.png)](docs/assets/readme-fact.png) |
-| --- | --- |
-| **记忆星图** · 拖动、缩放或按类型筛选。点开一颗星，查看具体内容和关联。 | **记忆库** · 按内容搜索记忆，查看可见范围和历史版本。 |
-| [![管理首页展示最近运行轨迹](docs/assets/readme-home.png)](docs/assets/readme-home.png) | [![人格工作室展示当前人格与版本](docs/assets/readme-persona.png)](docs/assets/readme-persona.png) |
-| **运行轨迹** · 查看单次请求的召回、工具调用和发送结果。 | **人格工作室** · 调整说话风格，对照历史版本，查看变化。 |
+![早期记忆内核设计](docs/assets/readme-memory-architecture.jpg)
 
-**召回诊断** 根据查询文本、会话标识和说话人 ID，预览候选记忆、披露结果和预计提供给模型的文本。诊断只读，不调用模型。运行轨迹记录实际请求，记忆进入上下文后，模型仍可能没有采用。[诊断操作说明](docs/zh/guides/webui.md#召回诊断)
+![早期对话运行时设计](docs/assets/readme-agent-runtime.jpg)
 
-<a id="quick-start"></a>
+![早期人格版本链设计](docs/assets/readme-persona-chain.jpg)
 
-## 接入方式
-
-| 入口 | 功能与要求 |
-| --- | --- |
-| [AstrBot 插件](#安装-astrbot-插件) | 通过 AstrBot 已配置的 QQ 官 Bot、Telegram 或微信适配器接收消息，使用宿主模型和内置管理页。无需单独启动 Gateway。 |
-| [独立 Gateway](#独立-gateway) | 在本机运行记忆服务和管理页，可连接个人 DeepSeek Harness。需要 Python 3.10+。 |
-| [本地验证](#本地验证) | 使用临时数据库验证写入、重开与召回，无需连接模型或宿主。 |
-
-**从 v0.7.0 升级前**，请停服，备份整个数据目录并保留旧程序。v0.8.0 会自动调整审计索引。不同会话复用运行编号后，旧索引无法直接重建。只回退程序不会恢复数据库。[升级预检与回退](docs/zh/guides/webui.md#离线升级和回退)
-
-### 安装 AstrBot 插件
-
-从 [Latest Release](https://github.com/NeverENG/SeekMemory/releases/latest) 下载 `astrbot_plugin_seekmemory.zip` 和 `SHA256SUMS`，校验后通过 AstrBot 的 ZIP 安装入口导入。包内已包含管理页。先在 AstrBot 中接好消息平台和对话模型。
-
-1. 用本人账号私聊机器人发送 **绑定主人** 或 `/sm_bind`。首次发送 **记忆帮助** 也会提示绑定。
-2. 管理员在 SeekMemory 管理页打开 **系统 → 运行与任务**，5 分钟内输入本人私聊收到的 8 位绑定码并确认。请勿使用他人转发的码。重启插件后需重新领码。
-3. 保存后，在同一私聊发送 **收发验收** 或 `/sm_check`。在 5 分钟内按回执回复“确认收到”加空格和 6 位数字。这个回执码只在私聊中使用，与管理页的 8 位绑定码分开。
-4. 回到 **系统 → 运行与任务**，刷新验收。向导检查引擎、账本、日志和主人会话的模型配置。模型配置检查不会产生模型调用。确认收到后，可发送 **陪伴状态** 或 **记忆帮助** 查看可用能力。
-
-已有主人不会被覆盖。主人可发 `平台状态` 查看本次运行的收发概况。不同平台或账号不会自动合并身份。[平台与命令表](docs/zh/architecture/modules/adapters.md#qq-官方机器人telegram-与微信私聊) · [首次接入向导](docs/zh/guides/webui.md#首次接入向导)
-
-### 独立 Gateway
-
-从 [Latest Release](https://github.com/NeverENG/SeekMemory/releases/latest) 下载 `seekmemory-gateway.zip` 和 `seekmemory-gateway.zip.sha256`，校验后完整解压，进入 `SeekMemory-Gateway` 目录。打开管理页时，Windows 双击 `start-gateway.cmd`，macOS 或 Linux 执行 `/bin/sh start-gateway.command --panel`。这一步不会修改 DSH 配置。
-
-接入个人 DSH 还需要 Node.js 22.16+。先启动一次宿主创建配置并退出，再运行对应命令。启动器会备份并接入唯一的 DSH 配置。
-
-```bash
-# macOS / Linux
-/bin/sh start-gateway.command --launch
-
-# Windows
-python scripts/start_gateway.py --launch
-```
-
-保留运行窗口，重新打开宿主，在管理页点「网关在线」查看活动。记忆默认保存在 `~/.seekmemory/kernel/memory.db`。同一配置下的会话共用一个记忆主体，仅供单用户使用。多配置选择、连接检查和恢复请看[网关启动指南](scripts/gateway-quickstart.md)和 [DSH 接入说明](adapters/dsh/README.md)。
-
-### 本地验证
-
-在源码根目录使用 Python 3.10+ 运行。默认模式演示写入、重开、召回和未命中，交互模式允许手动指定事实和查询。两种模式均使用临时库，正常退出后自动清理。
-
-```bash
-python scripts/try_memory.py
-python scripts/try_memory.py --interactive
-```
+</details>
 
 <details>
 <summary>开发与验证</summary>
