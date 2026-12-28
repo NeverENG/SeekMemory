@@ -79,6 +79,8 @@ Runtime 的 `accept_user` 仅对有稳定事件编号、明确标记为 private 
 
 一次服务进程保留最近 4096 条有稳定事件编号的输入凭据，按会话和事件编号识别重投。超时不代表后台任务已撤销。原请求已接收时，重投返回 `ignore`、原 Source 编号和空游标，不再触发回复。编号相同但发言人、场景、私聊属性或文本冲突时返回 `409 event_conflict`。无稳定编号、凭据已过期或重启后的输入不承诺去重。
 
+Gateway 每个进程最多保存 4096 个运行时会话，与上面的输入凭据窗口相互独立。可在 `/status` 的 `runtime_ingress` 查看 `session_count` 和 `session_capacity`。满载时，创建新会话的 `accept_user` 在捕获前返回 `503 session_capacity`，新会话无游标的 `record_delivery` 在登记交付前返回同一错误。已有会话仍可继续接收、确认与重投。即使已读完也保留会话，防止重用游标后迟到的回执确认新输入。请保持会话编号稳定，避免为每条消息新建编号。达到上限后应暂停新流量并在宿主保留未接收的请求，处理完未读与在途回执，再重启 Gateway 并仅重试明确被拒的输入。重启清空运行时会话和去重凭据，不能跨重启补交旧回执。 回执索引满载时，新的具名交付会在推进游标前返回 `503 delivery_unavailable`。保留并重试原确认，不能重发已送达的消息。
+
 `record_delivery` 要求非空的字符串 `session_id` 和 `run_id`，字段错误返回 `400 invalid_runtime_reply`。要推进已读，必须回传本进程同会话接收的 `source_id`（作为 `user_source_id`）及对应的 `read_through_seq`，无法核验时返回 `409 delivery_cursor_mismatch`。不带游标的确认不标已读。重复输入和重复交付返回 `replayed: true`，只计请求，不重复计算捕获或交付。
 
 入站信任边界比 HostGateway 窄：回环监听器只核实本次启动的 Bearer 令牌，不证明远程身份；宿主适配器（进程内 AstrBot 与独立的 DSH 客户端）负责把已核实的平台身份映射为宿主事实。`HostGateway.project()` 仅把宿主事实映射为 RuntimeInput；会话 ID、`subject_key`、消息 ID 或事件 ID 都不能替代令牌，也不能证明调用方身份。体积与接收时限归回环 HTTP 适配器；提示词信任归 #165，披露归 RecallService，调度归 AgentRuntime。已认证的异常本机调用方仍可能占用单线程服务直至有界的接收期限；该期限不约束业务执行。

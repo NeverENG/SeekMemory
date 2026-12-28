@@ -10,6 +10,21 @@ from pathlib import Path
 from unittest.mock import patch
 
 from adapters.loopback.runtime import MemoryService
+from adapters.loopback.runtime_ingress import RuntimeIngress
+from app.runtime import InMemoryStateStore, SessionState
+
+
+class SessionCapacityTest(unittest.TestCase):
+    def test_store_refuses_both_allocation_paths_but_allows_existing_updates(self) -> None:
+        store = InMemoryStateStore(capacity=1)
+        store.get("old")
+        with self.assertRaises(OverflowError):
+            store.get("extra")
+        with self.assertRaises(OverflowError):
+            store.put(SessionState("extra"))
+        store.put(SessionState("old", last_unread_seq=7))
+        self.assertEqual(store.session_count, 1)
+        self.assertEqual(store.get("old").last_unread_seq, 7)
 
 
 class LiveRuntimeIngressTest(unittest.TestCase):
@@ -169,6 +184,57 @@ class LiveRuntimeIngressTest(unittest.TestCase):
         self.live.runtime_event({**confirm, "read_through_seq": 2, "user_source_id": second["source_id"]})
         self.assertEqual(runtime.store.get("conv").unread_count, 1)
 
+    def test_full_gateway_keeps_cursors_and_rejects_new_sessions_before_capture(self) -> None:
+        captures = 0
+
+        def capture(body: dict) -> tuple[int, dict]:
+            nonlocal captures
+            captures += 1
+            return 200, {"source_id": f"source-{captures}"}
+
+        ingress = RuntimeIngress(owner="owner", capture=capture, recall=self.live.recall)
+        limit = ingress.diagnostics()["session_capacity"]
+        self.assertEqual(limit, 4096)
+        for i in range(limit):
+            request = self._user()
+            request["input"]["session_id"] = f"lane-{i}"
+            self.assertEqual(ingress.event(request)[0], 200)
+        self.assertEqual(ingress.diagnostics()["session_count"], limit)
+        self.assertTrue(ingress.event(request)[1]["replayed"])
+        self.assertEqual(ingress.event(self._user()), (503, {"error": "session_capacity"}))
+        self.assertEqual(captures, limit)
+        delivery = dict(kind="record_delivery", run_id="r1", session_id="conv")
+        self.assertEqual(ingress.event(delivery), (503, {"error": "session_capacity"}))
+        self.assertFalse(ingress.runtime.delivery_completed("conv", "r1"))
+        first = dict(delivery, session_id="lane-0", read_through_seq=1, user_source_id="source-1")
+        self.assertEqual(ingress.event(first)[0], 200)
+        # Even a fully read lane must retain its high-water mark after receipt eviction.
+        self.assertEqual(ingress.event(self._user())[0], 503)
+        newer = self._user()
+        newer["input"]["session_id"] = "lane-0"
+        newer["event_id"] = "new"
+        self.assertEqual(ingress.event(newer)[1]["read_through_seq"], 2)
+        self.assertEqual(ingress.event(first), (409, {"error": "delivery_cursor_mismatch"}))
+        self.assertEqual(ingress.runtime.store.get("lane-0").unread_count, 1)
+        self.assertEqual(ingress.runtime.store.get("lane-1").unread_count, 1)
+        self.assertEqual(ingress.diagnostics()["session_count"], limit)
+
+    def test_full_receipt_index_never_acknowledges_untracked_delivery(self):
+        ingress = RuntimeIngress(owner="owner", capture=self.live.capture, recall=self.live.recall)
+        delivery = dict(kind="record_delivery", run_id="r1", session_id="conv")
+        with patch("app.runtime.replay_index.ReplayIndex.ensure_capacity", side_effect=OSError):
+            self.assertEqual(ingress.event(delivery), (503, {"error": "delivery_unavailable"}))
+            self.assertFalse(ingress.runtime.delivery_completed("conv", "r1"))
+        self.assertEqual(ingress.event(delivery), (200, {"accepted": True}))
+        self.assertTrue(ingress.event(delivery)[1]["replayed"])
+
+    def test_delivery_without_cursor_uses_one_slot_and_replay_keeps_it(self) -> None:
+        delivery = dict(kind="record_delivery", run_id="r1", session_id="conv")
+        self.assertEqual(self.live.runtime_event(delivery)[0], 200)
+        self.assertTrue(self.live.runtime_event(delivery)[1]["replayed"])
+        report = self.live.status()[1]["runtime_ingress"]
+        self.assertEqual((report["session_count"], report["session_capacity"]), (1, 4096))
+
     def test_unrecorded_errors_are_never_acknowledged(self) -> None:
         self.assertEqual(self.live.runtime_event(dict(kind="record_error", session_id="conv",
                                                        run_id="r", error="private")),
@@ -213,6 +279,7 @@ class LiveRuntimeIngressTest(unittest.TestCase):
         with patch.object(self.live.runtime_ingress, "capture", return_value=(503, {"error": "unavailable"})):
             self.assertEqual(self.live.runtime_event(request), (503, {"error": "unavailable"}))
         self.assertEqual(self.live.buffer.items, [])
+        self.assertEqual(self.live.status()[1]["runtime_ingress"]["session_count"], 0)
         status, accepted = self.live.runtime_event(request)
         self.assertEqual(status, 200)
         self.assertEqual(len(self.live.buffer.items), 1)
