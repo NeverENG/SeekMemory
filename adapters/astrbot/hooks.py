@@ -207,6 +207,22 @@ class AstrBotHooks:
                 clock=self.clock,
             )
             self.turns.attach(event, runtime_input, req)
+            status = AstrBotRuntimeAdapter.get_extra(event, "_seekmemory_correction", "")
+            if status == "unconfirmed" and runtime_input.private and AstrBotRuntimeAdapter.matches_input(event):
+                # Never use a disputed profile or unrelated derived details to clarify a failed edit.
+                AstrBotRuntimeAdapter.set_recall_ids(event, ())
+                note = "请核对具体字段和新值，不要声称已修改。"
+                if "我叫" in text:
+                    note = ("若用户在讲叫人办事，用“你是让……对吧？”复述谁受托做什么，"
+                            "不假定已办完，不提姓名。只有确实在改名时才请对方明确姓名。不用人名招呼对方。")
+                elif "我的职业是" in text or "我的籍贯是" in text:
+                    note = "只复述本轮明确给出的那一项资料，勿补充其他信息，也不要声称已修改。"
+                note = "\n【本轮资料处理结果】未能确认资料更正。" + note
+                base = req.system_prompt or ""
+                budget = self._bindings.budget
+                if len(base) + len(note) <= budget.system_chars and len(note) <= budget.injection_chars:
+                    req.system_prompt = base + note
+                return
             context = self._bindings.services.runtime.build_context(runtime_input)
             block, info = context.text, context.info
             self._bindings.services.capacity_service.set_context_chars(len(block))
@@ -245,12 +261,10 @@ class AstrBotHooks:
             cue = self._continuity(event, runtime_input, info, req.system_prompt or "", used, expression)
             if cue:
                 req.system_prompt = (req.system_prompt or "") + cue
-            status = AstrBotRuntimeAdapter.get_extra(event, "_seekmemory_correction", "")
             if status and runtime_input.private and AstrBotRuntimeAdapter.matches_input(event):
                 note = {
                     "corrected": "已保存本次资料更正，简短确认即可。",
                     "restored": "已恢复上一次更正前的资料，简短确认即可。",
-                    "unconfirmed": "未能确认资料更正，请核对具体字段和新值，不要声称已修改。",
                 }.get(status)
                 if note:
                     note = "\n【本轮资料处理结果】" + note
@@ -568,6 +582,8 @@ class AstrBotHooks:
                 if pending:
                     AstrBotRuntimeAdapter.set_extra(event, "_seekmemory_pending_reply", pending)
                     self._begin_send_action(event, pending.session_id, run_id, pending.turn_id)
+                    if AstrBotRuntimeAdapter.get_extra(event, "_seekmemory_stream_receipt") is not None:
+                        await self.record_delivery(event)
                     return
             reply = self._bindings.services.runtime.record_reply(
                 run_id=run_id,
@@ -589,7 +605,7 @@ class AstrBotHooks:
         except Exception:
             logger.error("[seekmemory] reply callback failed, capture not confirmed")
 
-    def interrupt_stream(self, event, binding: PendingReply) -> None:
+    def interrupt_stream(self, event, binding: PendingReply, *, failed: bool = False) -> None:
         """Discard an unconfirmed full reply without claiming to undo any delivered prefix."""
         host = AstrBotRuntimeAdapter
         try:
@@ -599,10 +615,11 @@ class AstrBotHooks:
                 return
             host.set_extra(event, "_seekmemory_failed_run", run)
             host.set_extra(event, "_seekmemory_pending_reply", None)
-            self._finish_send_action(event, ActionStatus.CANCELLED, "stream_interrupted")
+            reason = "stream_unconfirmed" if failed else "stream_interrupted"
+            self._finish_send_action(event, ActionStatus.FAILED if failed else ActionStatus.CANCELLED, reason)
             self._bindings.services.runtime.record_error(
                 run_id=run, session_id=binding.session_id, decision=host.runtime_action(event),
-                reason=host.runtime_reason(event), error="stream_interrupted",
+                reason=host.runtime_reason(event), error=reason,
                 user_source_id=binding.user_source_id,
             )
             self._maybe_prune_runtime_episodes()
@@ -663,6 +680,10 @@ class AstrBotHooks:
         pending = AstrBotRuntimeAdapter.get_extra(event, "_seekmemory_pending_reply")
         if pending is not None:
             if not pending.matches(event, run_id, self.turns.generation):
+                return
+            proof = AstrBotRuntimeAdapter.get_extra(event, "_seekmemory_stream_receipt")
+            if proof is not None and not proof.matches(pending):
+                self.interrupt_stream(event, pending, failed=True)
                 return
             reply = self._bindings.services.runtime.record_reply(
                 run_id=run_id, session_id=pending.session_id, text=pending.text,

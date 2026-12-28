@@ -54,6 +54,8 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
         if request.path.endswith("/getMe"):
             return web.json_response({"ok": True, "result": {
                 "id": 99, "is_bot": True, "first_name": "Test", "username": "fixture_bot"}})
+        if request.path.endswith("/sendMessageDraft"):
+            return web.json_response({"ok": True, "result": True})
         if request.path.endswith("/sendMessage"):
             data = await request.post()
             if data["chat_id"] != PEER:
@@ -62,8 +64,15 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
                 return web.json_response({"ok": False, "error_code": 403, "description": "Forbidden"}, status=403)
             self.out.append(data["text"])
             return web.json_response({"ok": True, "result": {
-                "message_id": 100, "date": 1800000000, "chat": {"id": int(PEER), "type": "private"}}})
+                "message_id": 0 if getattr(self, "invalid_id", False) else 100,
+                "date": 1800000000, "chat": {"id": int(PEER), "type": "private"}}})
         data = await request.json()
+        if request.path == f"/v2/users/{PEER}/messages" and data.get("stream"):
+            text = data.get("content") or (data.get("markdown") or {}).get("content", "")
+            self.out.append(text)
+            if self.reject and data["stream"]["state"] == 10:
+                return web.json_response({})
+            return web.json_response({"id": "local"})
         if request.path == f"/v2/users/{PEER}/messages" and data.get("msg_id") == str(len(self.out) + 1):
             if data.get("msg_type") != 0 or "markdown" in data:
                 raise web.HTTPBadRequest()
@@ -174,7 +183,7 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
         result = status["ownerCheck"]
         self.assertEqual((result["attempted"], result["accepted"], result["confirmed"]), (1, 0, 0))
 
-    async def qq(self, webhook: bool) -> None:
+    async def qq_event(self, webhook: bool):
         from aiohttp import ClientSession
         from botpy.message import C2CMessage
         from astrbot.core.platform.message_type import MessageType
@@ -201,7 +210,10 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
             return kind(msg.message_str, msg, PlatformMetadata(name, "", "instance"),
                         msg.session_id, SimpleNamespace(api=api))
 
-        await self.check(event, "QQ 官方机器人")
+        return event
+
+    async def qq(self, webhook: bool) -> None:
+        await self.check(await self.qq_event(webhook), "QQ 官方机器人")
 
     async def test_qq(self) -> None:
         await self.qq(False)
@@ -245,3 +257,91 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
             return self.queue.get_nowait()
 
         await self.check(event, "微信")
+
+    async def test_stream_delivery(self):
+        number = 20
+        for platform in ("telegram", "qq", "webhook"):
+            for scenario in ("normal", "取消回复", "reject", "late"):
+                with self.subTest(platform=platform, scenario=scenario):
+                    await self.verify_stream(platform, scenario, number)
+                number += 2
+
+    async def test_stream_unconfirmed_when_telegram_lacks_a_final_message_id(self):
+        self.invalid_id = True
+        await self.verify_stream("telegram", "missing-id", 1)
+
+    async def test_stream_requests_normal_delivery_for_unknown_transport(self):
+        await self.case.restart_plugin(runtime_gate_enabled=True, open_to="everyone", proactive_enabled=False)
+        make = await self.telegram()
+        event = await make("早上好", 1)
+        event.send_streaming = AsyncMock()
+        await self.case.plugin.attention_gate(event)
+        await self.case.plugin.buffer_message(event)
+        self.assertIs(event.get_extra("enable_streaming"), False)
+        event.send_streaming.assert_not_called()
+
+    async def verify_stream(self, platform: str, scenario: str, number: int):
+        """Actual RespondStage and HTTP clients. Do not simulate after_message_sent."""
+        from astrbot.core.message.message_event_result import MessageChain, MessageEventResult, ResultContentType
+        from astrbot.core.pipeline.respond.stage import RespondStage
+        from telegram.error import Forbidden
+
+        await self.case.restart_plugin(runtime_gate_enabled=True, open_to="everyone", proactive_enabled=False)
+        plugin = self.case.plugin
+        make = await self.telegram() if platform == "telegram" else await self.qq_event(platform == "webhook")
+        self.reject = scenario == "reject"
+        self.out.clear()
+        event = await make("几点出门", number)
+        await plugin.attention_gate(event)
+        state = plugin.services.runtime.store
+        prior = state.get(event.unified_msg_origin).read_through_seq
+        if scenario in RACES:
+            later = await make(scenario, number + 1)
+            await plugin.attention_gate(later)
+        await plugin.buffer_message(event)
+        cursor = event.get_extra("_seekmemory_read_through_seq")
+        self.assertIsNotNone(cursor)
+        answer = SimpleNamespace(role="assistant", completion_text="明天上午")
+
+        async def chunks():
+            yield MessageChain().message("明天")
+            if scenario == "cancel":
+                await plugin.attention_gate(await make("取消回复", number + 1))
+            if scenario == "failure":
+                raise OSError("synthetic upstream failure")
+            if scenario != "late":
+                await plugin.capture_reply(event, answer)
+            yield MessageChain().message("下午" if scenario == "mismatch" else "上午")
+
+        stage = RespondStage()
+        stage.config = {}
+        event.set_result(MessageEventResult().set_result_content_type(
+            ResultContentType.STREAMING_RESULT).set_async_stream(chunks()))
+        try:
+            await stage.process(event)
+        except Forbidden:
+            self.assertEqual((platform, scenario), ("telegram", "reject"))
+        except OSError:
+            self.assertEqual(scenario, "failure")
+        if scenario == "late":
+            await plugin.capture_reply(event, answer)
+        event.set_result(MessageEventResult().message(answer.completion_text).set_result_content_type(
+            ResultContentType.STREAMING_FINISH))
+        await stage.process(event)
+        await plugin.capture_reply(event, answer)  # late duplicate must never revive an interrupted reply
+        success = scenario in ("normal", "late")
+        sent = "".join(self.out).strip()
+        if success:
+            self.assertEqual(sent, answer.completion_text)
+        if scenario in RACES:
+            self.assertFalse(sent)
+        if scenario in ("failure", "cancel"):
+            self.assertNotIn("上午", sent)
+        self.assertEqual(state.get(event.unified_msg_origin).read_through_seq,
+                         cursor if success else prior)
+        self.assertEqual(bool(event.get_extra("_seekmemory_assistant_source_id")), success)
+        self.assertIsNone(event.get_extra("_seekmemory_pending_reply"))
+        self.assertIsNone(event.get_extra("_seekmemory_send_action"))
+
+
+RACES = ("取消回复", "暂停回复", "不要回复", "我还没说完", "改到后天")

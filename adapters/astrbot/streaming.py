@@ -11,6 +11,7 @@ import weakref
 from .platforms import private_route
 from .runtime import AstrBotRuntimeAdapter as Host
 from .turns import PendingReply
+from .stream_receipts import StreamReceipt, transport, watch
 
 
 @dataclass
@@ -37,21 +38,31 @@ class PrivateStreams:
         """AstrBot 4.30 bypasses result decoration for STREAMING_RESULT.
 
         Intercept only a verifiable, writable instance with a normal bound setter.
-        Older SDKs or custom instance setters continue along the original path.
+        Request non-streaming output when the SDK does not expose a verifiable transport.
         """
         try:
-            setter = type(event).set_result
-            if ("set_result" in vars(event) or getattr(event.set_result, "__func__", None) is not setter
-                    or Host.get_extra(event, "action_type") == "live"):
+            if Host.get_extra(event, "action_type") == "live":
                 return
             run = hooks._bindings.run_tracer.run_id(event)
             binding = PendingReply.capture(event, run, "", hooks.turns.generation)
             if not binding or not Host.accepts_reply_callback(event, run):
                 return
+            setter = getattr(type(event), "set_result", None)
+            if not setter or "set_result" in vars(event) or getattr(event.set_result, "__func__", None) is not setter:
+                Host.set_extra(event, "enable_streaming", False)
+                return
             cursor = self._live.setdefault(binding.session_id, _Cursor(binding.cursor))
+            # A cancellation may have passed the attention gate before
+            # this older event reached buffer_message and registered a cursor.
+            state = hooks._bindings.services.runtime.store.get(binding.session_id)
+            cursor.latest = max(cursor.latest, binding.cursor, state.last_unread_seq)
+            method = transport(event)
+            if not method and callable(getattr(event, "send_streaming", None)):
+                Host.set_extra(event, "enable_streaming", False)
             ref = weakref.ref(event)
             owner = weakref.ref(hooks)
         except Exception:
+            Host.set_extra(event, "enable_streaming", False)
             return
 
         def set_result(result):
@@ -70,7 +81,10 @@ class PrivateStreams:
                         or not binding.matches(target, host._bindings.run_tracer.run_id(target),
                                                host.turns.generation)):
                     return value
-                result.set_async_stream(_guard(result.async_stream, ref, owner, binding, cursor))
+                receipt = StreamReceipt(binding) if method and method == transport(target) else None
+                result.set_async_stream(_guard(result.async_stream, ref, owner, binding, cursor, receipt))
+                if receipt:
+                    watch(target, owner, receipt, method)
                 Host.set_extra(target, "_seekmemory_open_stream", binding.run_id)
             except Exception:
                 # Never retry the setter, or turn an unsupported SDK into a failed send.
@@ -81,10 +95,11 @@ class PrivateStreams:
         try:
             event.set_result = set_result
         except Exception:
-            pass
+            Host.set_extra(event, "enable_streaming", False)
 
 
-async def _guard(source, ref, owner, binding: PendingReply, cursor: _Cursor) -> AsyncIterator:
+async def _guard(source, ref, owner, binding: PendingReply, cursor: _Cursor,
+                 receipt: StreamReceipt | None) -> AsyncIterator:
     """Check on both sides of a suspended pull. Never acknowledge a failed or partial stream."""
     def current() -> bool:
         host, event = owner(), ref()
@@ -104,7 +119,10 @@ async def _guard(source, ref, owner, binding: PendingReply, cursor: _Cursor) -> 
                 chunk = await anext(iterator)
             except StopAsyncIteration:
                 if current():
-                    Host.set_extra(ref(), "_seekmemory_open_stream", None)
+                    if receipt:
+                        receipt.complete = True
+                    else:
+                        Host.set_extra(ref(), "_seekmemory_open_stream", None)
                 return
             if not current():
                 return
