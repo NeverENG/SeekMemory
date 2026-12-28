@@ -72,6 +72,10 @@ _FEELING = re.compile(
     r"|松了(?:一)?口气)[。！!]*"
 )
 _STOP = re.compile(
+    r"(?:不准|禁止|请勿|切勿|不允许|不可以|不能|勿)(?:你|再|次|继续|主动|向我|跟我|和我|去|重复|提起){0,5}"
+    r"(?:提|问|追问|聊|谈|说|讨论|记|保存|打听|提醒)|"
+    r"(?:清空|清除|抹去|移除|擦除|清理).{0,24}(?:记忆|记录|消息|内容|话题|对话|聊天|这件事|刚才|刚刚)|"
+    r"(?:记忆|记录|对话|话题|这件事|刚才|刚刚).{0,24}(?:清空|清除|抹去|移除|擦除)|"
     r"(?<![特区分识类])别|别再|不许|不必|不希望|停止(?:提|问|聊|谈|说)|不用|不要|无需|不想|取消|撤销|改期|延期|推迟|提前|忘掉|忘记|遗忘|删除|删掉|算了|保密|"
     r"翻篇|到此为止|到这里|到这儿|先聊到这|就到这|就这样吧|换个话题|聊点别的|告一段落|尘埃落定|到此结束|打住|不谈|不方便说|"
     r"不提|别提|隐私|不再|不聊|不问|不说|结束|完了|已完成|搞定|通过了|没过|记错|更正|纠正"
@@ -124,7 +128,7 @@ def _named_hint(reader: ContinuityReader, *, session: str, speaker: str, source_
             line = row.text.strip()
             if target not in line and isinstance(thread, Project) and unrelated_update(line):
                 # Never bypass an explicit stop embedded in a third-party update.
-                boundary = line.removeprefix("别的").replace("要不要", "").replace("取消", "")
+                boundary = re.sub(r"^别的|要不要|取消|结束", "", line)
                 if not _STOP.search(boundary):
                     continue
             if target not in line and not (thread and thread.mentions.search(line)):
@@ -149,6 +153,11 @@ def _named_hint(reader: ContinuityReader, *, session: str, speaker: str, source_
             if thread:
                 milestone = thread.step(line)
                 if milestone:
+                    # A recap describes the requested calendar window. Validate
+                    # later evidence and boundaries but never backdate progress.
+                    # A live continuation still uses the latest verified stage.
+                    if recap and when >= until:
+                        continue
                     updates.append(milestone)
                     continue
                 if milestone == 0 and updates:
