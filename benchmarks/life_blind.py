@@ -11,9 +11,9 @@ from .life_dialogue import corpus as select_corpus
 
 
 def pair(before: Path, after: Path, output: Path, holdout: bool, projects: bool = False,
-         rc: bool = False, profiles: bool = False, calendar: bool = False) -> None:
+         rc: bool = False, profiles: bool = False, calendar: bool = False, independent: bool = False) -> None:
     """Check the complete corpus and balance positions without leaking version labels."""
-    cases, middle = select_corpus(holdout=holdout, projects=projects, rc=rc, profiles=profiles, calendar=calendar)
+    cases, middle = select_corpus(holdout=holdout, projects=projects, rc=rc, profiles=profiles, calendar=calendar, independent=independent)
     corpus = hashlib.sha256(repr((middle, cases)).encode()).hexdigest()
     baseline, current = (list(map(json.loads, path.read_text(encoding="utf-8").splitlines()))
                          for path in (before, after))
@@ -31,7 +31,7 @@ def pair(before: Path, after: Path, output: Path, holdout: bool, projects: bool 
                for row in (old, new)):
             raise ValueError("incomplete case")
         a, b = (new, old) if order[i] == "A" else (old, new)
-        if calendar and not profiles:
+        if (calendar or independent) and not profiles:
             facts = tuple(("上月" if n < 2 else "本月") + "：" + fact for n, fact in enumerate(facts))
         rows.append(dict(id=i, facts=facts, last=last, A=a["answer"], B=b["answer"]))
     output.mkdir(parents=True, exist_ok=False)
@@ -50,5 +50,6 @@ if __name__ == "__main__":
     parser.add_argument("--rc", action="store_true")
     parser.add_argument("--profiles", action="store_true")
     parser.add_argument("--calendar", action="store_true")
+    parser.add_argument("--independent", action="store_true")
     args = parser.parse_args()
-    pair(args.before, args.after, args.output, args.holdout, args.projects, args.rc, args.profiles, args.calendar)
+    pair(args.before, args.after, args.output, args.holdout, args.projects, args.rc, args.profiles, args.calendar, args.independent)

@@ -136,6 +136,8 @@ A project recap uses only verified milestones in the requested calendar month or
 
 Run `python -m benchmarks.life_projects --extended` for 1,260 scenarios. Use `python -m benchmarks.life_dialogue` to generate answers and `python -m benchmarks.life_blind` to prepare blinded comparisons. Pass `--calendar` to both for 160 project cases or `--calendar --profiles` for 60 profile cases.
 
+Replace `--calendar` with `--independent` in both commands for 160 independently written monthly conversations and 60 profile clarifications. Keep `--profiles` for the latter.
+
 Run `python -m benchmarks.life_projects --semantics` for continuation and recap after restart. Combine `--holdout` with `--rc` or `--profiles` in both `benchmarks.life_dialogue` and `benchmarks.life_blind` for 130 project and 26 profile cases.
 
 In private chat, explicitly naming a job search, move or disagreement with a friend from last week or last month can link short Chinese updates that use different words. For example, after “我最近在找工作” and “我还在等面试结果”, asking “接着聊上个月的求职吧” gives the model only the previous wait for interview results. [Milestone recognition](../../../../services/life_threads.py) requires an anchor in the specified period but can use updates up to the current turn. It recognizes a limited set of complete first-person statements. Repeated or reversed milestones, undisclosable evidence and ambiguous references suppress the cue. A request to listen omits the milestone. No new records or proactive reminders are created.

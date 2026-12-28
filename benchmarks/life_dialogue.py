@@ -12,6 +12,7 @@ from pathlib import Path
 import sys
 
 from .calendar_stories import CALENDAR, COMPLEX
+from .independent_stories import CALENDAR as FRESH_PROJECTS, COMPLEX as FRESH_PROFILES
 from .open_stories import PROJECTS, UNSEEN
 from .rc_holdout import PROFILE_HOLDOUT, PROJECT_HOLDOUT
 from .rc_stories import PROFILES, RC_CASES
@@ -58,7 +59,11 @@ HOLDOUT = (
 )
 
 
-def corpus(*, holdout: bool, projects: bool, rc: bool, profiles: bool, calendar: bool = False) -> tuple:
+def corpus(*, holdout: bool, projects: bool, rc: bool, profiles: bool, calendar: bool = False, independent: bool = False) -> tuple:
+    if independent:
+        if holdout or projects or rc or calendar:
+            raise ValueError("independent only combines with profiles")
+        return (FRESH_PROFILES, ()) if profiles else (FRESH_PROJECTS, OTHER)
     if calendar:
         if holdout or projects or rc:
             raise ValueError("calendar only combines with profiles")
@@ -91,7 +96,7 @@ def _profile(host, fixture, fact: str) -> None:
 async def evaluate(fixture, client, index, cases, middle) -> dict:
     series, last = cases[index]
     async with AsyncExitStack() as stack:
-        profile = cases is PROFILES or cases is PROFILE_HOLDOUT or cases is COMPLEX
+        profile = cases is PROFILES or cases is PROFILE_HOLDOUT or cases is COMPLEX or cases is FRESH_PROFILES
         host = fixture.DialogueCorrectionTest() if profile else fixture.fixture.FollowupTest()
         host.addCleanup = stack.callback
         host.addAsyncCleanup = stack.push_async_callback
@@ -105,7 +110,7 @@ async def evaluate(fixture, client, index, cases, middle) -> dict:
         for i, text in enumerate((*series, *middle, last)):
             final = i == len(series) + len(middle)
             # Fixture starts mid-January. The third update is already in February.
-            offset = (20 * 86400 + (i - 2) * 21600 if cases is CALENDAR and i >= 2 else i * 36000)
+            offset = (20 * 86400 + (i - 2) * 21600 if (cases is CALENDAR or cases is FRESH_PROJECTS) and i >= 2 else i * 36000)
             host.now = start + (30 * 86400 if final else offset)
             if index >= 2 and not final:
                 await host.accept(text)
@@ -132,9 +137,10 @@ def main() -> None:
     parser.add_argument("--rc", action="store_true")
     parser.add_argument("--profiles", action="store_true")
     parser.add_argument("--calendar", action="store_true")
+    parser.add_argument("--independent", action="store_true")
     args = parser.parse_args()
     cases, middle = corpus(holdout=args.holdout, projects=args.projects, rc=args.rc, profiles=args.profiles,
-                           calendar=args.calendar)
+                           calendar=args.calendar, independent=args.independent)
     repo = args.repo.resolve()
     sys.path.insert(0, str(repo / "tests"))
     import test_dialogue_correction_integration as fixture

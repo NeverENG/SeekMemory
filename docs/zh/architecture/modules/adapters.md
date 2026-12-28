@@ -137,6 +137,8 @@ DSH 每个宿主上下文只注册一次；卸载会撤销钩子、取消桥接�
 
 运行 `python -m benchmarks.life_projects --extended` 检查 1260 组场景。用 `python -m benchmarks.life_dialogue` 生成回答，用 `python -m benchmarks.life_blind` 制作盲评对照。两条命令加 `--calendar` 可检查 160 组项目场景，加 `--calendar --profiles` 则检查 60 组资料场景。
 
+将两条命令的 `--calendar` 换成 `--independent`，可复跑独立编写的 160 组跨月对话和 60 组资料澄清题。资料题仍需加 `--profiles`。
+
 运行 `python -m benchmarks.life_projects --semantics` 验证跨月续聊和重启后的回顾。用 `benchmarks.life_dialogue` 和 `benchmarks.life_blind` 时，将 `--holdout` 分别与 `--rc` 或 `--profiles` 合用可评估 130 个项目场景和 26 个资料纠错场景。
 
 私聊明确点名上周或上个月的求职、搬家、朋友矛盾时，[生活进展识别](../../../../services/life_threads.py)也能衔接用词不同的短句。例如先说“我最近在找工作”，后来补充“我还在等面试结果”，再说“接着聊上个月的求职吧”，模型只收到当时在等面试结果的提示。起点须落在指定时段，后续进展可以更新到本轮之前。只支持有限的本人完整陈述。相关进展重复、倒退、来源不可披露或无法确认指向时跳过。要求先听时不带出进度，不增加存储或主动提醒。
