@@ -5,15 +5,18 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 import re
+from typing import Protocol, runtime_checkable
 
 from .personal_statement import CATEGORIES, replacement, statement
 from .ports import ArtifactCache, ArtifactStore, SourceStore
 try:
     from ..core.domain.memory.artifact import Artifact, revise
+    from ..core.domain.memory.source import Source
     from ..recall.profile import fact_values, profile_subjects
     from ..recall.temporal import valid_at
 except ImportError:
     from core.domain.memory.artifact import Artifact, revise
+    from core.domain.memory.source import Source
     from recall.profile import fact_values, profile_subjects
     from recall.temporal import valid_at
 
@@ -94,6 +97,17 @@ def _restore(artifacts: ArtifactStore, current: Artifact, last_text: str, field:
     if (previous is None or previous.undo or previous.field != field
             or current.payload.get("text") != _render(previous)):
         return None
+    old = _previous_payload(artifacts, current)
+    value = _single_value(replace(current, payload=old), field) if old else ""
+    if not value or (previous.previous and value != previous.previous):
+        return None
+    restored = {**current.payload, "text": old["text"]}
+    if "tags" in old:
+        restored["tags"] = old["tags"]
+    return restored
+
+
+def _previous_payload(artifacts: ArtifactStore, current: Artifact) -> dict | None:
     # A later reinforcement may advance the version without changing the fact.
     history = artifacts.history(current.header.id)
     for row in reversed(history):
@@ -107,14 +121,7 @@ def _restore(artifacts: ArtifactStore, current: Artifact, last_text: str, field:
         break
     else:
         return None
-    old = next((row["payload"] for row in history if row["revision"] == target), None)
-    value = _single_value(replace(current, payload=old), field) if old else ""
-    if not value or (previous.previous and value != previous.previous):
-        return None
-    restored = {**current.payload, "text": old["text"]}
-    if "tags" in old:
-        restored["tags"] = old["tags"]
-    return restored
+    return next((row["payload"] for row in history if row["revision"] == target), None)
 
 
 def _last_correction(matches: list[tuple[Artifact, str]], sources: SourceStore,
@@ -138,14 +145,99 @@ def _last_correction(matches: list[tuple[Artifact, str]], sources: SourceStore,
             and times.get(art.header.lineage.sources[-1]) == latest]
 
 
+@runtime_checkable
+class ProfileGroups(Protocol):
+    """Only repositories with atomic membership validation can revise related facts."""
+
+    def active_dependents(self, node_id: str, limit: int) -> list[str]: ...
+    def commit_profile_group(self, observed: tuple[Artifact, ...], updates: tuple[Artifact, ...],
+                             evidence: dict[str, Source], *, undo: bool) -> None: ...
+
+
+def _supported_profile(ids: tuple[str, ...], evidence: dict[str, Source], field: str, old: str) -> bool:
+    """Replay explicit statements and their correction commands in lineage order."""
+    current = previous = ""
+    for key in ids:
+        line = evidence[key].text.strip().rstrip("。")
+        command = parse_correction(line)
+        if command:
+            if (not current or command.field != field
+                    or (command.previous and current != command.previous)):
+                return False
+            if command.undo:
+                if not previous:
+                    return False
+                current, previous = previous, ""
+            else:
+                current, previous = command.value, current
+        else:
+            values = fact_values(line)
+            if (not re.fullmatch(r"我[\u4e00-\u9fffA-Za-z·]{1,40}", line)
+                    or set(values) != {field} or (current and values[field] != current)):
+                return False
+            current, previous = values[field], ""
+    return current == old
+
+
+def _group_revision(artifacts: ArtifactStore, sources: SourceStore, keys: list[str],
+                    root: Artifact, updated: Artifact, evidence: dict[str, Source], row: Source,
+                    request: Correction, old: str) -> tuple[str, ...]:
+    """Accept a literal profile clause plus one independently attested preference or event."""
+    h = root.header
+    ids = h.lineage.sources
+    if (not isinstance(artifacts, ProfileGroups) or len(keys) > 8 or request.field not in _FACT
+            or set(root.payload) - {"level", "text", "tags"} or h.said_by != h.subject_id):
+        return ()
+    if not _supported_profile(ids, evidence, request.field, old):
+        return ()
+    before = root.payload["text"].rstrip("。")
+    after = updated.payload["text"].rstrip("。")
+    observed, updates = [root], [updated]
+    evidence = {**evidence, row.id: row}
+    for key in keys:
+        child = artifacts.get(key)
+        if not child or not valid_at(child):
+            return ()
+        ch = child.header
+        links = ch.lineage.sources
+        extra = set(links).difference(ids)
+        body = child.payload.get("text", "")
+        if (child.payload.get("level") != "fact" or set(child.payload) - {"level", "text", "tags"}
+                or not body.startswith(before) or not set(ids).issubset(links)
+                or len(links) > (63 if request.undo else 62) or len(extra) != 1 or row.id in links):
+            return ()
+        tail = body[len(before):]
+        extra_id = extra.pop()
+        source = sources.sources_by_ids([extra_id]).get(extra_id)
+        if (not source or source.session_id != row.session_id or source.speaker_id != row.speaker_id
+                or source.role != "user" or _stamp(source.at) > _stamp(row.at)
+                or not tail.startswith(("，", ",")) or old in tail or (request.value and request.value in tail)
+                or source.text.strip().rstrip("。") != "我" + tail[1:].rstrip("。")
+                or not statement(source.text.strip().rstrip("。"))):
+            return ()
+        evidence[extra_id] = source
+        payload = {**child.payload, "text": after + tail}
+        if request.undo:
+            prior = _previous_payload(artifacts, child)
+            if not prior or prior.get("text") != payload["text"]:
+                return ()
+            payload = prior
+        elif "tags" in payload:
+            payload["tags"] = [tag for tag in payload["tags"] if old not in str(tag)]
+        observed.append(child)
+        updates.append(revise(child, payload=payload, lineage=replace(ch.lineage, sources=(*links, row.id))))
+    artifacts.commit_profile_group(tuple(observed), tuple(updates), evidence, undo=request.undo)
+    return (h.id, *keys)
+
+
 def apply_correction(request: Correction, *, artifacts: ArtifactStore, cache: ArtifactCache,
                      sources: SourceStore, source_id: str, session: str, speaker: str,
-                     owner_id: str) -> str:
-    """Commit at most one matching private fact. Return the ID only after a successful CAS."""
+                     owner_id: str) -> tuple[str, ...]:
+    """Return every changed ID only after the entire correction has committed."""
     row = sources.sources_by_ids([source_id]).get(source_id)
     if (not session or not speaker or not row or row.session_id != session or row.speaker_id != speaker
             or row.role != "user" or parse_correction(row.text) != request):
-        return ""
+        return ()
     subjects = profile_subjects(speaker, owner_id)
     matches = []
     for subject in subjects:
@@ -166,28 +258,28 @@ def apply_correction(request: Correction, *, artifacts: ArtifactStore, cache: Ar
                    for key in ids):
                 continue
             if request.field in CATEGORIES.values() and old == request.value:
-                return ""
+                return ()
             if not request.previous or old == request.previous:
                 matches.append((art, old))
     if request.undo and request.field in CATEGORIES.values() and len(matches) > 1:
         matches = _last_correction(matches, sources, session, speaker, request.field)
     if len(matches) != 1:
-        return ""
+        return ()
     art, old = matches[0]
     h = art.header
     ids = h.lineage.sources
     if (not ids or len(ids) >= 64 or source_id in ids or request.value == old
             or artifacts.get(h.id) != art):
-        return ""
+        return ()
     evidence = sources.sources_by_ids(list(ids))
     if any(key not in evidence or evidence[key].session_id != session
            or evidence[key].speaker_id != speaker or evidence[key].role != "user"
            or _stamp(evidence[key].at) > _stamp(row.at) for key in ids):
-        return ""
+        return ()
     if request.undo:
         payload = _restore(artifacts, art, evidence[ids[-1]].text, request.field)
         if payload is None:
-            return ""
+            return ()
     else:
         payload = {**art.payload, "text": _render(request)}
         if "tags" in payload:
@@ -196,7 +288,11 @@ def apply_correction(request: Correction, *, artifacts: ArtifactStore, cache: Ar
             payload["tags"] = [t for t in payload["tags"] if obsolete not in str(t)]
     lineage = replace(h.lineage, sources=(*ids, source_id))
     replacement = revise(art, payload=payload, lineage=lineage)
+    if isinstance(artifacts, ProfileGroups):
+        keys = artifacts.active_dependents(h.id, 9)
+        if keys:
+            return _group_revision(artifacts, sources, keys, art, replacement, evidence, row, request, old)
     artifacts.commit(replacement, expected_revision=h.revision, op="revise",
                      reason="undo private profile correction" if request.undo else "private profile correction",
                      source_ids=lineage.sources, require_independent=True)
-    return h.id
+    return (h.id,)

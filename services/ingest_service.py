@@ -145,15 +145,17 @@ class IngestService:
             quoted = text.strip().startswith("把“") and ("”改成“" in text or "”改为“" in text)
             return "unconfirmed" if attempted or quoted else ""
         try:
-            entity = apply_correction(request, artifacts=self.artifacts, cache=self.cache,
-                                      sources=self.sources, source_id=source_id, session=session,
-                                      speaker=speaker, owner_id=self.owner_id())
+            entities = apply_correction(request, artifacts=self.artifacts, cache=self.cache,
+                                        sources=self.sources, source_id=source_id, session=session,
+                                        speaker=speaker, owner_id=self.owner_id())
         except Exception:  # A failed or contested write cannot be acknowledged.
             return "unconfirmed"
-        if not entity:
+        if not entities:
             return "unconfirmed"
-        self._cache_repairs.mark(entity, self)
-        self._cache_repairs.repair(entity)
+        for entity in entities:
+            self._cache_repairs.mark(entity, self)
+        for entity in entities:
+            self._cache_repairs.repair(entity)
         return "restored" if request.undo else "corrected"
 
     def usage_snapshot(self) -> dict[str, int]:
