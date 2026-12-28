@@ -43,8 +43,12 @@ _ACTION = re.compile(
 _TASK = re.compile(r"帮忙|送餐|开门|关门|唱歌|跑步|读书|买菜|接人|上班|回家|起床|下楼|打车|吃饭|起立|坐下|停车|出去|进来")
 
 
-# A writable attribute is a single value. Role descriptions, relative
-# clauses and plans belong to conversation, not to current profile facts.
+# Require a single value across all three profile fields. Single-character
+# coordinators such as 和 can also occur inside a name, title or place.
+_MULTIPLE = re.compile(r"或|以及|还有|加上|又是|兼任|同时|二选一|.{2}(?:和|与|及|跟|兼|同).{2}")
+
+
+# Role descriptions, relative clauses and plans belong to conversation.
 _COMPOUND = re.compile(
     r"但是?|不过|而且|而是|其实|只是|同时|另外|现在|目前|如今|后来|然后|以及|还有|也在|"
     r"曾(?:经|任|当|做|是|在)|以前|原来|之前|过去|出生|生于|前任|长大|住在|居住|搬到|来自|工作在|"
@@ -62,6 +66,10 @@ _TITLE = re.compile(
 
 def safe_value(field: str, value: str, *, bare_call: bool = False, paired_call: bool = False) -> bool:
     """Keep explicit labels separate from the ambiguous verb in “我叫…”."""
+    if field in ("name", "occupation", "origin"):
+        candidate = value.replace("呼和浩特", "____") if field == "origin" else value
+        if _MULTIPLE.search(candidate):
+            return False
     if field == "occupation" and re.match(r"前(?!端|台|线)|原(?!画)|退休|离职|曾是", value):
         return False
     if field in ("occupation", "origin"):

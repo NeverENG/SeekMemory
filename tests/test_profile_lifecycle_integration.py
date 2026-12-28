@@ -187,3 +187,19 @@ class ProfileLifecycleTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("已保存", await self.send("更正，我的姓名是张未来"))
         self.assertIn("已保存", await self.send("更正，我的职业是全科医生"))
         self.assertIn("已保存", await self.send("更正，我的籍贯是浙江省杭州市"))
+
+    async def test_single_profile_value_excludes_alternatives_and_lists(self):
+        self.extend("photo", "profile")
+        self.seed("job", "的职业是教师")
+        self.seed("home", "的籍贯是北京")
+        before = list(self.db.ledger.entries())
+        for field, first, second in (("姓名", "张三", "李四"), ("职业", "医生", "护士"),
+                                     ("籍贯", "上海", "北京")):
+            for link in ("或", "和", "与", "及", "跟", "兼", "或是", "以及"):
+                with self.subTest(field=field, link=link):
+                    result = await self.send(f"更正，我的{field}是{first}{link}{second}")
+                    self.assertNotIn("已保存", result)
+        self.assertEqual(list(self.db.ledger.entries()), before)
+        for body in ("我的姓名是陈和宁", "我的职业是调和师", "我的籍贯是内蒙古呼和浩特市"):
+            self.assertIn("已保存", await self.send("更正，" + body))
+        self.assertTrue(self.db.ledger.verify())
