@@ -271,7 +271,8 @@ def apply_correction(request: Correction, *, artifacts: ArtifactStore, cache: Ar
     check_field = not request.undo and request.field in _FACT
     if check_field:
         body = _PREFIX.sub("", row.text.strip()).rstrip("。！!")
-        if not safe_value(request.field, request.value, bare_call=body.startswith("我叫")):
+        if not safe_value(request.field, request.value, bare_call=body.startswith("我叫"),
+                          paired_call=bool(_PAIR.fullmatch(body))):
             return ()
         if request.field == "origin" and body.startswith("我是") and not asserts_current(body, "origin", request.value):
             return ()

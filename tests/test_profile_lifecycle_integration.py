@@ -124,3 +124,19 @@ class ProfileLifecycleTest(unittest.IsolatedAsyncioTestCase):
         before = list(self.db.ledger.entries())
         self.assertIn("未能确认", await self.send("撤销上次姓名更正"))
         self.assertEqual(list(self.db.ledger.entries()), before)
+
+    async def test_contrastive_name_corrections_also_reject_calls_and_titles(self):
+        self.extend("photo", "profile")
+        self.extend("trip", "photo", "去过南京")
+        before = list(self.db.ledger.entries())
+        for prefix in ("你记错了，我叫", "我不叫林海，我叫", "更正，我不叫林海,我叫"):
+            for name in ("救护车", "王教授", "张总", "李师兄", "安静点", "欧阳老师"):
+                with self.subTest(prefix=prefix, name=name):
+                    self.assertIn("未能确认", await self.send(prefix + name))
+        self.assertEqual(list(self.db.ledger.entries()), before)
+        for key in ("profile", "photo", "trip"):
+            self.assertEqual(self.plugin.cache.get(key).header.revision, 1)
+        self.assertIn("已保存", await self.send("我不叫林海，我叫欧阳清风"))
+        self.assertIn("欧阳清风", self.plugin.cache.get("trip").payload["text"])
+        self.assertIn("已恢复", await self.send("撤销上次姓名更正"))
+        self.assertTrue(self.db.ledger.verify())

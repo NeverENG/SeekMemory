@@ -25,6 +25,7 @@ _CALL = re.compile(
     r"魏苏吕丁任沈姚卢姜崔钟谭陆汪范金石廖贾夏韦付方白邹孟熊秦邱江尹薛闫段雷侯龙史陶黎贺顾毛"
     r"郝龚邵万钱严覃武戴莫孔向常汤易赖文康兰乔安颜纪阮齐傅辛萧季宁温柳][\u4e00-\u9fff]{1,2}"
 )
+_COMPOUND_CALL = re.compile(r"(?:欧阳|司马|上官|诸葛|夏侯|东方|皇甫|慕容|令狐|司徒|尉迟|公孙)[\u4e00-\u9fff]{1,2}")
 # “我是…人” also describes age groups or duties. Require an explicit 籍贯
 # for place names outside the conservative set recognised in that shortcut.
 _PLACES = frozenset((
@@ -35,13 +36,14 @@ _PLACES = frozenset((
 ).split())
 _ACTION = re.compile(
     r"[来去帮给送拿接喊买找带吃喝做陪等看了他她你我]|联系|出门|说话|走开|"
+    r"(?:教授|导师|师[兄姐弟妹父]|同事|先生|女士|小姐|总监|总裁|总|工|董|哥|姐|叔|姨|爷|点|一下)$|"
     r"车$|警察|保安|医生|护士|律师|师傅|司机|经理|老板|记者|助理|主任|秘书|阿姨|叔叔|哥哥|姐姐|弟弟|妹妹|"
     r"^..[跑走读唱跳坐站睡说回打停写下上开关]|爸爸|妈妈|爸妈|老师|同学|快递|奶茶|辆车"
 )
 _TASK = re.compile(r"帮忙|送餐|开门|关门|唱歌|跑步|读书|买菜|接人|上班|回家|起床|下楼|打车|吃饭|起立|坐下|停车|出去|进来")
 
 
-def safe_value(field: str, value: str, *, bare_call: bool = False) -> bool:
+def safe_value(field: str, value: str, *, bare_call: bool = False, paired_call: bool = False) -> bool:
     """Keep explicit labels separate from the ambiguous verb in “我叫…”."""
     if field == "occupation" and re.match(r"前(?!端|台|线)|原(?!画)|退休|离职|曾是", value):
         return False
@@ -51,8 +53,9 @@ def safe_value(field: str, value: str, *, bare_call: bool = False) -> bool:
         return True
     if not _NAME.fullmatch(value) or _TASK.search(value):
         return False
-    if bare_call and re.fullmatch(r"[\u4e00-\u9fff]+", value):
-        return bool(_CALL.fullmatch(value) and not _ACTION.search(value))
+    if (bare_call or paired_call) and re.fullmatch(r"[\u4e00-\u9fff]+", value):
+        name = _CALL.fullmatch(value) or (paired_call and _COMPOUND_CALL.fullmatch(value))
+        return bool(name and not _ACTION.search(value))
     return True
 
 
