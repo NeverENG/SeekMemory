@@ -379,3 +379,11 @@ python -m benchmarks.dialogue_quality --holdout --dry-run
 - 在本机启动兼容 Chat Completions 的模型。运行 `python -m benchmarks.life_dialogue --base-url http://127.0.0.1:30289/v1 --model MODEL --repo /path/to/SeekMemory > before.jsonl`。使用同一模型和评测脚本切换代码目录，将另一份输出存入 `after.jsonl`。输出只用于合成对话，含末轮回答，请保存在仓库外或 `.tmp/`。
 - `python -m benchmarks.life_blind before.jsonl after.jsonl .tmp/judging` 随机平衡位置。只把 `blind.json` 交给独立评审，逐行评估事实连续性、倾听边界、自然度和虚构，允许平局。评分锁定后按 `key.json` 中的新版位置解盲。
 - 默认 12 组，两个版本的生成与配对命令都加 `--holdout` 可另测 8 组，使用新输出目录。每组题集前两例逐轮生成，保留最近六轮回答作为历史。其余通过插件注入合成历史，只生成末轮。两组分别报告，盲评只比较末轮。提示包含进展问法示例，开发集参与提示调整，不代表线上表现。
+
+## 开放项目、依赖树与流式回复
+
+- `python -m benchmarks.life_projects` 检查 96 个自定义项目进展和边界场景。对话生成和盲评命令同时加 `--projects` 使用 12 组项目对话，再加 `--holdout` 切至另 8 组。
+- `python -m benchmarks.profile_trees` 验证 96 个多层修订和撤销场景。上述两个离线检查支持 `--repo /path/to/SeekMemory`。
+- 使用 AstrBot 4.30.5 运行 `python benchmarks/stream_interruptions.py`。可用 `--root /path/to/SeekMemory` 对照真实 RespondStage 与本地分块接收端，不向外部平台发送。
+- `PYTHONHASHSEED=42 python -m benchmarks.session_churn` 轮转 2 万会话 8 次，核对回流游标并测量匿名快照文件。`python -m benchmarks.receipt_rotation` 在单个索引 512 KiB 的缩小配额下尝试写入 10 万个不同身份，抽查近期回执和资源释放。两者均支持 `--repo`。回执过期后重投可能再次生效，不能把百万轮短编号下的最早记录校验外推至任意负载。
+- 宿主长稳报告中的 `scratch_bytes`、`scratch_files` 和 `largest_scratch` 统计采样时仍打开的 TemporaryFile，不含 SQLite 数据库及其日志。
