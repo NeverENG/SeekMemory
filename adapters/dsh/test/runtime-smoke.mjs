@@ -37,7 +37,7 @@ test('authenticated loopback smoke against the executable mock contract', { time
   });
   assert.deepEqual(reply.data, fixture.reply);
   for (const [kind, data] of [
-    ['record_delivery', { read_through_seq: 7, assistant_source_id: 'assistant-source-1' }],
+    ['record_delivery', { run_id: 'r', user_source_id: 'u', read_through_seq: 7, assistant_source_id: 'assistant-source-1' }],
     ['record_error', { error: 'host_error' }],
     ['action_result', { action_id: 'action-1', result: fixture.action_result }],
   ]) assert.equal((await bridge.event(kind, 'owner', { session_id: fixture.input.session_id, ...data })).ok, true);

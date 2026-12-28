@@ -288,6 +288,10 @@ class AgentRuntime:
                 raise
             return reply
 
+    def delivery_completed(self, session_id: str, run_id: str) -> bool:
+        """Check the completed receipt without retrying pending writes or reading the clock."""
+        return self._writebacks.completed(session_id, run_id) is not None
+
     def record_delivery(
         self,
         *,
@@ -303,7 +307,7 @@ class AgentRuntime:
         now: float | None = None,
     ) -> None:
         """Retain confirmed delivery before state/audit writes; failures remain retryable / 状态及审计写入前保留已确认交付，失败可补写。"""
-        if self._writebacks.completed(session_id, run_id) is not None:
+        if self.delivery_completed(session_id, run_id):
             return
         if self._writebacks.pending(session_id, run_id) is not None:
             # Replay repairs the original receipt even if the clock is now unavailable.

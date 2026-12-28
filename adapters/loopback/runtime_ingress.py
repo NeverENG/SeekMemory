@@ -5,7 +5,10 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
+from dataclasses import dataclass
 import datetime
+import hashlib
 import math
 import time
 from typing import Callable
@@ -50,7 +53,7 @@ def _valid_input(facts: dict) -> bool:
     timestamps = {"event_time", "received_at"}
     cursors = {"unread_count", "unread_seq"}
     if not isinstance(facts, dict) or not isinstance(facts.get("session_id"), str) \
-            or not facts["session_id"] or not isinstance(facts.get("text"), str) \
+            or not facts["session_id"].strip() or not isinstance(facts.get("text"), str) \
             or not facts["text"].strip() or facts.get("kind", "message") != "message":
         return False
     for key, value in facts.items():
@@ -96,6 +99,13 @@ def _delivery_fields(body: dict) -> tuple[int, tuple[str, ...], int | None] | No
     return response_chars, tool_calls, seq
 
 
+@dataclass(frozen=True, slots=True)
+class _InputReceipt:
+    fingerprint: bytes
+    source_id: str
+    cursor: int | None
+
+
 class RuntimeIngress:
     """Accept DSH runtime events without replacing Source/Buffer or disclosure owners.
 
@@ -109,6 +119,10 @@ class RuntimeIngress:
         self.recall = recall
         # Fields a newer host sent that this kernel does not know; exposed by /status.
         self.ignored_fields: dict[str, int] = {}
+        # The service worker serializes events. Keep no message text or transport objects.
+        # 工作线程串行处理事件，近期回执不保存消息正文和宿主对象。
+        self._inputs: OrderedDict[tuple[str, str], _InputReceipt] = OrderedDict()
+        self._cursors: dict[tuple[str, int], str] = {}
         # The live memory store remains authoritative; runtime decision state is process-local.
         self.runtime = AgentRuntime(InMemoryStateStore(), clock=time.time)
 
@@ -116,6 +130,9 @@ class RuntimeIngress:
         """Drop additive host fields instead of failing the whole capture."""
         for key in facts:
             if key not in _INPUT_FIELDS:
+                if (len(key) > 64 or not key.isidentifier()
+                        or (key not in self.ignored_fields and len(self.ignored_fields) >= 64)):
+                    key = "_other"
                 self.ignored_fields[key] = self.ignored_fields.get(key, 0) + 1
         return {key: value for key, value in facts.items() if key in _INPUT_FIELDS}
 
@@ -141,9 +158,28 @@ class RuntimeIngress:
                 if not _valid_input(facts):
                     return 400, {"error": "invalid_runtime_input"}
                 event = HostGateway.project(HostRequest(**facts))
-                event_id = str(body.get("event_id") or event.event_id or "")
+                if "event_id" in body and not isinstance(body["event_id"], str):
+                    return 400, {"error": "invalid_runtime_input"}
+                event_id = body.get("event_id") or event.event_id or ""
+                if event_id and not event_id.strip():
+                    return 400, {"error": "invalid_runtime_input"}
             except (TypeError, ValueError, OverflowError):
                 return 400, {"error": "invalid_runtime_input"}
+            key = (event.session_id, event_id)
+            if event_id:
+                fingerprint = hashlib.sha256(repr((
+                    event.speaker_id, event.scene, event.private, event.text,
+                )).encode()).digest()
+                previous = self._inputs.get(key)
+                if previous is not None:
+                    if previous.fingerprint != fingerprint:
+                        return 409, {"error": "event_conflict"}
+                    return 200, {
+                        "decision": {"action": "ignore", "reason": "duplicate_event",
+                                     "attention": "ambient", "must_reply": False},
+                        "source_id": previous.source_id, "turn_id": event_id,
+                        "read_through_seq": None, "replayed": True,
+                    }
             # The fixed subject can label a whole group. Only bind private owner
             # events with stable IDs, preserving legacy content-derived Source IDs.
             speaker = self.owner if (
@@ -157,6 +193,15 @@ class RuntimeIngress:
             if status != 200:
                 return status, saved
             receipt = self.runtime.accept_user(event, event_id=event_id, now=time.time())
+            if event_id:
+                cursor = receipt.read_through_seq
+                self._inputs[key] = _InputReceipt(fingerprint, saved["source_id"], cursor)
+                if cursor is not None:
+                    self._cursors[(event.session_id, cursor)] = saved["source_id"]
+                if len(self._inputs) > 4096:
+                    (session, _), old = self._inputs.popitem(last=False)
+                    if old.cursor is not None:
+                        self._cursors.pop((session, old.cursor), None)
             return 200, {
                 "decision": {
                     "action": receipt.decision.action.value,
@@ -189,9 +234,16 @@ class RuntimeIngress:
             }
         if kind == "record_delivery":
             reply = _delivery_fields(body)
-            if reply is None:
+            if reply is None or any(not isinstance(body.get(k), str) or not body[k].strip()
+                                    for k in ("run_id", "session_id")):
                 return 400, {"error": "invalid_runtime_reply"}
             response_chars, tool_calls, read_through_seq = reply
+            if read_through_seq is not None:
+                source = self._cursors.get((body["session_id"], read_through_seq))
+                if not source or source != body.get("user_source_id"):
+                    return 409, {"error": "delivery_cursor_mismatch"}
+            if self.runtime.delivery_completed(body["session_id"], body["run_id"]):
+                return 200, {"accepted": True, "replayed": True}
             self.runtime.record_delivery(
                 run_id=str(body.get("run_id") or ""), session_id=str(body.get("session_id") or ""),
                 decision=str(body.get("decision") or "reply"),
@@ -203,18 +255,9 @@ class RuntimeIngress:
                 read_through_seq=read_through_seq, now=time.time(),
             )
             return 200, {"accepted": True}
-        if kind == "record_error":
-            self.runtime.record_error(
-                run_id=str(body.get("run_id") or ""), session_id=str(body.get("session_id") or ""),
-                decision=str(body.get("decision") or "reply"), reason=str(body.get("reason") or "error"),
-                error=str(body.get("error") or "host_error"),
-                user_source_id=str(body.get("user_source_id") or ""),
-                assistant_source_id=str(body.get("assistant_source_id") or ""),
-            )
-            return 200, {"accepted": True}
-        if kind == "action_result":
-            # No action ledger is wired into this process. Acknowledging would claim an
-            # audit record that does not exist, so report the gap explicitly instead.
+        if kind in ("record_error", "action_result"):
+            # The loopback runtime has neither an episode recorder nor an action ledger.
+            # 该进程没有审计记录器和动作账本，不能向调用方确认已写入。
             return 501, {"error": "not_implemented"}
         return 400, {"error": "unsupported_event"}
 

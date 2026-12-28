@@ -75,7 +75,11 @@ Runtime 的 `accept_user` 仅对有稳定事件编号、明确标记为 private 
 
 网关执行模型：HTTP 处理线程只做鉴权、限额、解析与入队；记忆服务由单一 worker 线程持有，SQLite 连接与 Cache 因此保持单线程归属。`/healthz`、`/status` 不进入业务队列：`/healthz` 由内存中的启动信息与计数直接应答，`/status` 返回 worker 最近一次刷新的快照（可能略滞后于最后一次写入）。业务队列有界（默认 8，可用启动配置 `gateway_queue_size` 调整），满时返回 `429 queue_full` 并带 `Retry-After`；等待超过 30 秒返回 `503 job_timeout`。每个响应带 `x-request-id`（调用方提供合法值时回显，否则生成），`/healthz` 暴露请求计数、状态码分布、队列深度与最慢耗时；访问日志只记录路由、状态码、耗时与请求 ID，不含正文、令牌或会话标识。这不是多进程或多实例保证，也不提供跨重启队列。
 
-运行时事件边界：`accept_user` 忽略未知字段并计入 `/status` 的 `runtime_ingress.ignored_fields`，不再整条拒绝；非对象 JSON 返回 `400 invalid_body`；`record_delivery` 的字段类型错误返回 `400 invalid_runtime_reply`，不再落到 500；`action_result` 因未接入动作账本明确返回 `501 not_implemented`。所有错误体为 `{"error": "<code>"}`，不含正文或令牌。
+运行时事件边界：`accept_user` 忽略未知字段，`/status` 下的 `runtime_ingress.ignored_fields` 最多单列 64 种短字段名，其余合并计数。非对象 JSON 返回 `400 invalid_body`。本机内核未接入错误审计和动作账本，`record_error` 与 `action_result` 返回 `501 not_implemented`。平台错误计数只代表收到了请求。错误体为 `{"error": "<code>"}`，不含正文或令牌。
+
+一次服务进程保留最近 4096 条有稳定事件编号的输入凭据，按会话和事件编号识别重投。超时不代表后台任务已撤销。原请求已接收时，重投返回 `ignore`、原 Source 编号和空游标，不再触发回复。编号相同但发言人、场景、私聊属性或文本冲突时返回 `409 event_conflict`。无稳定编号、凭据已过期或重启后的输入不承诺去重。
+
+`record_delivery` 要求非空的字符串 `session_id` 和 `run_id`，字段错误返回 `400 invalid_runtime_reply`。要推进已读，必须回传本进程同会话接收的 `source_id`（作为 `user_source_id`）及对应的 `read_through_seq`，无法核验时返回 `409 delivery_cursor_mismatch`。不带游标的确认不标已读。重复输入和重复交付返回 `replayed: true`，只计请求，不重复计算捕获或交付。
 
 入站信任边界比 HostGateway 窄：回环监听器只核实本次启动的 Bearer 令牌，不证明远程身份；宿主适配器（进程内 AstrBot 与独立的 DSH 客户端）负责把已核实的平台身份映射为宿主事实。`HostGateway.project()` 仅把宿主事实映射为 RuntimeInput；会话 ID、`subject_key`、消息 ID 或事件 ID 都不能替代令牌，也不能证明调用方身份。体积与接收时限归回环 HTTP 适配器；提示词信任归 #165，披露归 RecallService，调度归 AgentRuntime。已认证的异常本机调用方仍可能占用单线程服务直至有界的接收期限；该期限不约束业务执行。
 
@@ -85,13 +89,13 @@ Runtime 的 `accept_user` 仅对有稳定事件编号、明确标记为 private 
 
 ## DSH 协议桥
 
-DSH 的 RuntimeBridge 复用 KernelClient 的本机认证连接。服务在 healthz 声明 runtime_contract: 1 后，桥接器通过 POST /runtime/events 传递输入、回复、交付、错误及动作执行结果，通过 POST /runtime/context 获取 MemoryContext。公共字段以 app/runtime/contracts/ 为准，共享非空样例同时由 Python 和 Node 测试校验。消息时间按已知毫秒或带时区字符串转为 epoch 秒；未知时间为 0，不猜历史时区。
+DSH 的 RuntimeBridge 复用 KernelClient 的本机认证连接。服务在 healthz 声明 runtime_contract: 1 后，桥接器通过 POST /runtime/events 传递输入、回复及交付确认，本机内核暂不支持错误审计和动作结果落账，通过 POST /runtime/context 获取 MemoryContext。公共字段以 app/runtime/contracts/ 为准，共享非空样例同时由 Python 和 Node 测试校验。消息时间按已知毫秒或带时区字符串转为 epoch 秒；未知时间为 0，不猜历史时区。
 
 subject_key 表示稳定记忆归属，session_id 表示本轮运行会话，二者不混用。pre-step 只在消息 ID 匹配时使用对应的 Source 回执与事件时间；服务的 runtime_gate_enabled 明确开启后，才把其 RunDecision 映射为宿主放行或拒绝，不实现第二套注意力策略。
 
 DSH 当前只在 `session/event` 异步捕获用户与助手消息，并在 `agent/pre-step` 修改模型前决策；这两个位置不能阻止模型运行后已准备交付的旧回复。现有 `runtime_contract=1` 无跨进程 run handle/发送前有效性检查，loopback 健康检查报告本次启动的生效门控（生产组装仍默认关闭）；因此尚未提供 DSH 普通回复的旧消息抑制。若需跨进程控制，须另行审定宿主可控的最终发送入口、lane 身份及线协议/回退语义，不能把捕获成功当作发送取消。
 
-旧服务或不支持此运行时协议的服务沿用 capture/recall。运行时写请求一旦发出，即使失败或超时，也不再补发 legacy capture，避免重复保存。普通 assistant/message 只映射为 record_reply，没有发送完成证明时不调用 record_delivery。桥接器不新增模型循环、调度器、主动发送或工具执行能力；真实 `scripts/serve.py` 现支持 runtime 接收与上下文，但 `runtime_gate_enabled=false`，会话决策仅保存在进程内，重启不承诺恢复。运行时上下文仍复用 RecallService 的披露及预算，DSH 传入显式 `budget_chars` 和 `k`；宿主不能从错误主体读取或写入。`/runtime/context` 与旧 `/recall` 只接受布尔型的显式 `private`，错误类型在披露前返回 400；字段缺失仍分别默认非私聊与私聊，不改变原有兼容行为。
+旧服务或不支持此运行时协议的服务沿用 capture/recall。运行时写请求一旦发出，即使失败或超时，也不再补发 legacy capture，避免重复保存。普通 assistant/message 只映射为 record_reply，没有发送完成证明时不调用 record_delivery。桥接器不新增模型循环、调度器、主动发送或工具执行能力；真实 `scripts/serve.py` 现支持 runtime 接收与上下文，但 `runtime_gate_enabled` 默认关闭，会话决策仅保存在进程内，重启不承诺恢复。运行时上下文仍复用 RecallService 的披露及预算，DSH 传入显式 `budget_chars` 和 `k`；宿主不能从错误主体读取或写入。`/runtime/context` 与旧 `/recall` 只接受布尔型的显式 `private`，错误类型在披露前返回 400；字段缺失仍分别默认非私聊与私聊，不改变原有兼容行为。
 
 DSH 每个宿主上下文只注册一次；卸载会撤销钩子、取消桥接请求并清空上下文缓存，迟到的响应不再注入。Node 集成测试覆盖真实 `scripts/serve.py` 记忆入口及其 AgentRuntime 路径。
 

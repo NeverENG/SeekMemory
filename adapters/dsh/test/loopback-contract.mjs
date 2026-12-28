@@ -58,6 +58,16 @@ test('real DSH loopback runtime keeps legacy Source identity and disclosed conte
     assert.equal(accepted.ok, true);
     assert.equal(accepted.data.decision.action, 'reply');
     assert.equal(accepted.data.turn_id, 'live-u1');
+    const retry = await bridge.event('accept_user', subject, { input, event_id: 'live-u1' });
+    assert.equal(retry.data.decision.action, 'ignore');
+    assert.equal(retry.data.read_through_seq, null);
+    const delivered = await bridge.event('record_delivery', subject, {
+      session_id: sessionId, run_id: 'run1', user_source_id: accepted.data.source_id,
+      read_through_seq: accepted.data.read_through_seq,
+    });
+    assert.equal(delivered.ok, true);
+    const error = await bridge.event('record_error', subject, { session_id: sessionId, run_id: 'run2' });
+    assert.equal(error.reason, 'http_501');
     const legacy = await client.capture({ subject_key: subject, session: sessionId,
       role: 'user', text: input.text, msg_id: 'live-u1', at: new Date(eventTime * 1000).toISOString() });
     assert.equal(legacy.ok, true);

@@ -32,6 +32,8 @@ class _Activity:
         self.last_seen_at = time.time()
         self.last_status = status
         self.health = "ok" if 200 <= status < 300 else "error"
+        if route == "runtime_event" and kind == "record_error" and status == 501:
+            self.host_errors += 1
         if self.health == "error":
             self.errors += 1
             return
