@@ -310,7 +310,7 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
             first, last = "  明天 ", "上午  "
         if scenario == "newline":
             last += "\n"
-        answer = SimpleNamespace(role="assistant", completion_text=first + last)
+        answer = SimpleNamespace(role="assistant", completion_text=last if scenario.startswith("tool-final") else first + last)
 
         async def chunks():
             if scenario.startswith("reasoning"):
@@ -322,6 +322,8 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
             if self.tool_status:
                 yield MessageChain(chain=[], type="break")
                 await event.send(MessageChain(type="tool_call").message("查询中"))
+                if scenario == "tool-final-reasoning":
+                    yield MessageChain(type="reasoning").message("思考中")
                 if scenario == "tool-reject":
                     self.reject = True
             if scenario in ("cancel", "tool-cancel"):
@@ -330,13 +332,16 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
                 raise OSError("synthetic upstream failure")
             if scenario != "late":
                 await plugin.capture_reply(event, answer)
-            if scenario in ("mismatch", "tool-mismatch"):
+            if scenario in ("mismatch", "tool-mismatch", "tool-final-mismatch"):
                 last_part = "下午"
             elif scenario == "interior-space":
                 last_part = " 上午"
             else:
                 last_part = last
-            yield MessageChain().message(last_part)
+            if scenario == "tool-final-substitution":
+                yield MessageChain(type="reasoning").message(last_part)
+            else:
+                yield MessageChain().message(last_part)
 
         stage = RespondStage()
         stage.config = {}
@@ -354,17 +359,18 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
             ResultContentType.STREAMING_FINISH))
         await stage.process(event)
         await plugin.capture_reply(event, answer)  # late duplicate must never revive an interrupted reply
-        success = scenario in ("normal", "late", "padding", "newline", "tool", "reasoning")
+        success = scenario in ("normal", "late", "padding", "newline", "tool", "reasoning",
+                               "tool-final", "tool-final-reasoning")
         sent = "".join(self.out).strip()
         if success:
             expected = answer.completion_text.strip()
-            if scenario == "tool":
+            if self.tool_status:
                 self.assertIn("查询中", sent)
                 sent = sent.replace("查询中", "").replace("\n", "")
-            if scenario == "reasoning":
+            if scenario in ("reasoning", "tool-final-reasoning"):
                 self.assertIn("思考中", sent)
                 sent = sent.replace("思考中", "")
-            self.assertEqual(sent.strip(), expected)
+            self.assertEqual(sent.strip(), (first + last).strip())
         if scenario in RACES:
             self.assertFalse(sent)
         if scenario in ("failure", "cancel", "tool-cancel"):
@@ -381,4 +387,5 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
 
 RACES = ("取消回复", "暂停回复", "不要回复", "我还没说完", "改到后天")
 DISPLAY_CASES = ("newline", "padding", "tool", "reasoning", "interior-space", "reasoning-substitution",
-                 "tool-mismatch", "reasoning-reject", "tool-reject", "tool-cancel")
+                 "tool-mismatch", "reasoning-reject", "tool-reject", "tool-cancel",
+                 "tool-final", "tool-final-reasoning", "tool-final-mismatch", "tool-final-substitution")

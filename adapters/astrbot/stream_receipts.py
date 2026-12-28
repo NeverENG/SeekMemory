@@ -34,6 +34,23 @@ def transport(event) -> str:
     return method
 
 
+class _AnswerDigest:
+    def __init__(self) -> None:
+        self.body = hashlib.sha256()
+        self.stripped = b""
+
+    def update(self, text: str) -> None:
+        # Match capture_reply's strip() across chunk boundaries without
+        # retaining content or losing significant spaces between words.
+        if not self.stripped:
+            text = text.lstrip()
+        content = text.rstrip()
+        if content:
+            self.body.update(content.encode())
+            self.stripped = self.body.digest()
+        self.body.update(text[len(content):].encode())
+
+
 @dataclass
 class StreamReceipt:
     binding: PendingReply
@@ -42,13 +59,16 @@ class StreamReceipt:
     final: bool = False
     offered: object = field(default_factory=hashlib.sha256, repr=False)
     submitted: object = field(default_factory=hashlib.sha256, repr=False)
-    body: object = field(default_factory=hashlib.sha256, repr=False)
-    stripped: bytes = field(default=b"", repr=False)
+    answer: _AnswerDigest = field(default_factory=_AnswerDigest, repr=False)
+    segment: _AnswerDigest | None = field(default=None, repr=False)
 
     def present(self, chunk) -> None:
         """Hash the full presentation for transport and only the answer for capture."""
         kind = getattr(chunk, "type", None)
         if kind == "break":
+            # The tool loop may report only the final LLM answer. The platform
+            # must still accept all segments, including pre-tool narration.
+            self.segment = _AnswerDigest()
             return
         for part in getattr(chunk, "chain", ()) or ():
             text = getattr(part, "text", None)
@@ -57,17 +77,12 @@ class StreamReceipt:
             self.offered.update(text.encode())
             if kind in ("reasoning", "tool_call", "tool_call_result"):
                 continue
-            # Match capture_reply's strip() across chunk boundaries without
-            # retaining content or losing significant spaces between words.
-            if not self.stripped:
-                text = text.lstrip()
-            content = text.rstrip()
-            if content:
-                self.body.update(content.encode())
-                self.stripped = self.body.digest()
-            self.body.update(text[len(content):].encode())
+            self.answer.update(text)
+            if self.segment is not None:
+                self.segment.update(text)
 
     def matches(self, pending: PendingReply) -> bool:
+        expected = hashlib.sha256(pending.text.encode()).digest()
         return (self.valid and self.final and self.complete
                 and self.binding.generation is pending.generation
                 and self.binding.event_id == pending.event_id
@@ -77,7 +92,8 @@ class StreamReceipt:
                 and self.binding.cursor == pending.cursor
                 and self.binding.run_id == pending.run_id
                 and self.submitted.digest() == self.offered.digest()
-                and self.stripped == hashlib.sha256(pending.text.encode()).digest())
+                and (self.answer.stripped == expected
+                     or (self.segment is not None and self.segment.stripped == expected)))
 
 
 class _TelegramMessages:
