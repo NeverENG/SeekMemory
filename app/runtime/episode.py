@@ -15,6 +15,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
+from .replay_index import ReplaySet
 from .tools import ToolCall
 from .contracts.ports import EpisodeRepository
 
@@ -164,15 +165,15 @@ class JsonlEpisodeStore:
         self.path = Path(path)
         self._lock = threading.RLock()
         self.last_error = ""
-        self._seen_runs: set[tuple[str, str]] | None = None
+        self._seen_runs: ReplaySet[tuple[str, str]] | None = None
 
-    def _runs(self) -> set[tuple[str, str]]:
+    def _runs(self) -> ReplaySet[tuple[str, str]]:
         """Load completed run identities once; reload after an uncertain append.
 
         首次读取已保存运行编号，追加结果不确定时重新读取；不增加文件字段。
         """
         if self._seen_runs is None:
-            seen: set[tuple[str, str]] = set()
+            seen: ReplaySet[tuple[str, str]] = ReplaySet()
             if self.path.exists():
                 with self.path.open(encoding="utf-8") as handle:
                     for line in handle:

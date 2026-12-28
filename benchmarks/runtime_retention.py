@@ -94,6 +94,9 @@ async def measure(turns: int) -> dict:
         "no_resend": sink.models == sink.sends == 0,
         "new_wait_preserved": (state.revision, state.unread_count, state.wait_until) == (revision, 1, 102),
     }
+    # Leave headroom for allocator variance and dictionary resizing after warmup.
+    if turns >= 20_000:
+        checks["retained_growth_below_1_mib"] = samples[turns] - samples[turns // 2] < 1024 * 1024
     return {"turns": turns, "retained_bytes": samples, "bytes_per_turn": round(samples[turns] / turns, 1),
             "checks": checks, "ok": all(checks.values())}
 

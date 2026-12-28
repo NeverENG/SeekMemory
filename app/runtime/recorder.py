@@ -15,6 +15,7 @@ try:
 except ImportError:  # Top-level scripts/tests / 顶层脚本及测试导入
     from core.domain.memory.source import Source, make_source_id
 from .episode import EpisodeRecord, normalize_tool_calls, safe_error_code
+from .replay_index import ReplayIndex, ReplaySet
 
 if TYPE_CHECKING:
     from ..ports import ArtifactCache
@@ -134,9 +135,14 @@ class RunRecorder:
         self.episodes = episodes
         self.cache = cache
         self.clock = clock or (lambda: datetime.datetime.now().isoformat(timespec="seconds"))
-        self._turns: dict[str, _CompletedTurn] = {}
-        self._replies: dict[str, _CompletedReply] = {}
-        self._episodes: set[str] = set()
+        self._turns = ReplayIndex[str, _CompletedTurn](
+            lambda t: [t.turn_id, t.topic_id, t.replayed], lambda row: _CompletedTurn(*row),
+        )
+        self._replies = ReplayIndex[str, _CompletedReply](
+            lambda r: [r.session_id, r.turn_id, r.assistant_source_id, r.response_chars],
+            lambda row: _CompletedReply(*row),
+        )
+        self._episodes = ReplaySet[str]()
         self._pending_turns: dict[str, _SourceWriteback] = {}
         self._pending_replies: dict[str, _SourceWriteback] = {}
         self._pending_episodes: dict[str, EpisodeRecord] = {}
@@ -175,7 +181,10 @@ class RunRecorder:
         key = source_id
         existing = self._turns.get(key)
         if existing is not None:
-            return existing.accept(key)
+            receipt = existing.accept(key)
+            if not receipt.replayed:
+                self._turns[key] = existing
+            return receipt
 
         source = Source(
             source_id,
@@ -253,8 +262,9 @@ class RunRecorder:
 
         原始消息或投影待补写时也能读取已准备编号，不表示写入已经成功。
         """
-        if run_id in self._replies:
-            return self._replies[run_id].receipt(run_id)
+        completed = self._replies.get(run_id)
+        if completed is not None:
+            return completed.receipt(run_id)
         progress = self._pending_replies.get(run_id)
         if progress is None:
             return None

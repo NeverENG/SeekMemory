@@ -176,6 +176,24 @@ class ActionTest(unittest.TestCase):
                                                reason="y", action="z", delivered=False))
         self.assertEqual(episode_store.last_error, "RuntimeError")
 
+    def test_long_jsonl_reopens_without_duplicating_or_conflating_old_runs(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "episodes.jsonl")
+            with open(path, "w", encoding="utf-8") as handle:
+                for index in range(12000):
+                    handle.write(json.dumps({"session_id": "s", "run_id": str(index)}) + "\n")
+            sink = JsonlEpisodeStore(path)
+            first = EpisodeRecord("s", "t", "reply", "direct", "send", True, run_id="0")
+            other = EpisodeRecord("other", "t", "reply", "direct", "send", True, run_id="0")
+            sink.append(first)
+            sink.append(other)
+            sink.append(first)
+            reopened = JsonlEpisodeStore(path)
+            reopened.append(first)
+            reopened.append(other)
+            with open(path, encoding="utf-8") as handle:
+                self.assertEqual(sum(1 for _ in handle), 12001)
+
     def test_episode_jsonl_has_no_message_body(self) -> None:
         path = os.path.join(tempfile.mkdtemp(prefix="seekmem_episode_"), "episodes.jsonl")
         recorder = EpisodeRecorder(JsonlEpisodeStore(path))
