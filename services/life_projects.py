@@ -54,7 +54,7 @@ _CLOSED = re.compile(
 _RESPONSE = re.compile(
     r"批注|(?:评审|主编|编辑|老师).{0,8}(?:建议|回信|意见)|"
     r"(?:要求|让).{0,12}(?:交第.{1,2}版|修改.{0,8}交|交修改稿)|"
-    r"(?:收到|拿到|得到|等到|给出|发来|给了|发了|提供了|提出了|递交了|给我).{0,16}(?:反馈|意见|回复|答复|评价|修改建议)|"
+    r"(?:收到|拿到|得到|等到|给出|发来|给了|发了|提供了|提出了|递交了|回复了|给我).{0,16}(?:反馈|意见|回复|答复|评价|建议)|"
     r"(?:反馈|意见|答复|回复|评语).{0,8}(?:到了|来了|出来了|到手|发过来|收到了|等到)|"
     r"(?:编辑|老师|评审|评委|对方|那边).{0,8}(?:回信|回了|回复了|给.{0,4}反馈)"
 )
@@ -125,6 +125,11 @@ class Project:
         r"(?:收到|拿到|得到)了?反馈|反馈(?:来了|到了|出来了)|交完了|不弄了|不干了|放一放|暂缓|告吹"
     )
 
+    @staticmethod
+    def denies_result(line: str) -> bool:
+        """Do not re-ask for a result the speaker already said was missing."""
+        return bool(re.search(r"没(?:有)?(?:收到|拿到|等到)", line))
+
     def step(self, line: str) -> int | None:
         if self.topic in {"项目", "这件事", "那件事", "这个", "那个", "事情", "话题", "计划", "工作"}:
             return None
@@ -136,7 +141,8 @@ class Project:
                 return step
         return None
 
-    def hint(self, target: str, period: str, updates: list[int], *, recap: bool = False) -> str:
+    def hint(self, target: str, period: str, updates: list[int], *, recap: bool = False,
+             avoid_repeat: bool = False) -> str:
         """Accept chronological progress. A blocker is a detour, never proof of recovery."""
         path = [step for step in updates if step != _Step.BLOCK]
         if (not updates or len(set(updates)) != len(updates)
@@ -145,6 +151,9 @@ class Project:
         if recap:
             return (f"【跨天续聊】对方问之前聊到哪里。只用过去时简短回答：{period}你说{_RECAP[_Step(updates[0])]}。"
                     "不编造作品内容或之后的进展，不追问。")
+        if avoid_repeat and updates[0] == _Step.FEEDBACK:
+            return (f"【跨天续聊】{period}这件事还在等反馈。不要再问结果，也不要猜测新进度。"
+                    "只轻轻接住这个话题，比如“嗯，那次还在等消息，你接着说。”")
         question = _QUESTIONS[_Step(updates[0])]
         return (f"【跨天续聊】对方想接着聊{period}提过的这件事。只承接当时的进度，"
                 f"用口语轻轻问一句，例如“{question}”不要猜测当前状态、结果或感受，不催促、不给建议。")

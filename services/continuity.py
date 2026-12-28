@@ -76,8 +76,8 @@ _STOP = re.compile(
     # negation and action in the same clause without enumerating audiences.
     r"(?:停止|不准|禁止|请勿|切勿|不允许|不可以|不能|勿)[^，,。！!？?；;\n]{0,18}"
     r"(?:提|问|追问|聊|谈|说|讨论|记|保存|打听|提醒)|"
-    r"(?:清空|清除|抹去|抹掉|移除|擦除|清理).{0,24}(?:记忆|记录|消息|内容|话题|对话|聊天|这件事|刚才|刚刚)|"
-    r"(?:记忆|记录|对话|话题|这件事|刚才|刚刚).{0,24}(?:清空|清除|抹去|抹掉|移除|擦除)|"
+    r"(?:清空|清除|抹去|抹掉|移除|擦除|清理).{0,24}(?:记忆|记录|消息|内容|话题|对话|聊天|这件事|刚才|刚刚|前面|上次|以上)|"
+    r"(?:记忆|记录|对话|话题|这件事|刚才|刚刚|前面|上次|以上).{0,24}(?:清空|清除|抹去|抹掉|移除|擦除)|"
     r"(?<![特区分识类])别|别再|不许|不必|不希望|不用|不要|无需|不想|取消|撤销|改期|延期|推迟|提前|忘掉|忘记|遗忘|删除|删掉|算了|保密|"
     r"翻篇|到此为止|到这里|到这儿|先聊到这|就到这|就这样吧|换个话题|聊点别的|告一段落|尘埃落定|到此结束|打住|不谈|不方便说|"
     r"不提|别提|隐私|不再|不聊|不问|不说|结束|完了|已完成|搞定|通过了|没过|记错|更正|纠正"
@@ -111,6 +111,7 @@ def _named_hint(reader: ContinuityReader, *, session: str, speaker: str, source_
     steps: list[GoalStep] = []
     thread = THREADS.get(target) if target in _KNOWN else Project(target)
     updates: list[int] = []
+    avoid_repeat = False
     for page in pages:
         for row in page:
             when = _time(row, now)
@@ -132,6 +133,10 @@ def _named_hint(reader: ContinuityReader, *, session: str, speaker: str, source_
                 # Never bypass an explicit stop embedded in a third-party update.
                 boundary = re.sub(r"^别的|要不要|取消|结束", "", line)
                 if not _STOP.search(boundary):
+                    # A denial after the latest milestone is enough to avoid
+                    # another status question. It cannot prove a new milestone.
+                    if not updates and not found and thread.denies_result(line):
+                        avoid_repeat = True
                     continue
             if target not in line and not (thread and thread.mentions.search(line)):
                 if not found and isinstance(thread, Project) and supersedes_project(line):
@@ -179,7 +184,7 @@ def _named_hint(reader: ContinuityReader, *, session: str, speaker: str, source_
         if not found or stages:
             return ""
         if isinstance(thread, Project):
-            progress = thread.hint(target, period, updates, recap=recap)
+            progress = thread.hint(target, period, updates, recap=recap, avoid_repeat=avoid_repeat)
         else:
             progress = thread.hint(target, period, updates)
     elif steps:

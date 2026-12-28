@@ -33,6 +33,14 @@ class ProjectRecapTest(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(await self.recap((after, submitted), question=question, days=days))
         self.assertIn("提交", await self.recap(half, (2, submitted)))
 
+    async def test_denied_feedback_is_not_asked_twice(self):
+        wait = (1, "我的短篇还在等反馈")
+        cue = await self.recap(wait, (18, "我还没收到反馈呀"), question="继续聊上个月的短篇吧")
+        self.assertIn("不要再问结果", cue)
+        self.assertNotIn("后来收到反馈了吗", cue)
+        for line in ("麻烦清空前面讲的事情", "姐姐回复了意见", "我已经收到了几条建议"):
+            self.assertFalse(await self.recap(wait, (18, line)))
+
     async def test_current_stop_still_suppresses_past_month(self):
         for line in ("不准再问了", "请勿再次提及", "我不准你再提", "请清空刚才的记忆",
                      "停止追问", "我是说禁止你以后再提", "请勿再向任何人提起", "麻烦你把刚刚说的话从记忆里抹掉",
