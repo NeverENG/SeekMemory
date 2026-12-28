@@ -18,7 +18,15 @@ from typing import BinaryIO, Callable, Generic, TypeVar
 
 K = TypeVar("K", str, tuple[str, str])
 V = TypeVar("V")
-_BUCKETS = 32768
+_BUCKETS = 262144
+_MAX_BYTES = 96 * 1024 * 1024
+_OVERFLOW = 512
+
+
+class ReplayCapacityError(OSError):
+    """The next receipt would exceed bounded storage. Existing receipts remain valid."""
+
+
 _PREFIX = struct.Struct(">QI")  # Previous offset + 1, payload length.
 _HEADER = struct.Struct(">QII")  # Prefix followed by a checksum over prefix and payload.
 
@@ -30,13 +38,16 @@ class ReplayIndex(Generic[K, V]):
     Publish a new chain head after a full append. A failed append leaves the hot copy intact.
     """
 
-    def __init__(self, encode: Callable, decode: Callable, *, capacity: int = 512) -> None:
+    def __init__(self, encode: Callable, decode: Callable, *, capacity: int = 512, max_bytes: int = _MAX_BYTES) -> None:
         if capacity < 1:
             raise ValueError("capacity must be positive")
+        if not 0 < max_bytes <= _MAX_BYTES:
+            raise ValueError("invalid replay byte budget")
+        self._max_bytes = max_bytes
         self._capacity = capacity
         self._encode, self._decode = encode, decode
         self._hot: OrderedDict[K, V] = OrderedDict()
-        self._heads = array("Q")
+        self._heads = array("I")
         self._file: BinaryIO | None = None
         self._lock = threading.RLock()
         self._end = self._max_payload = 0
@@ -48,35 +59,52 @@ class ReplayIndex(Generic[K, V]):
         with self._lock:
             self._closed = True
             self._hot.clear()
-            self._heads = array("Q")
+            self._heads = array("I")
             if self._file is not None:
                 self._cleanup()
                 self._file = None
+
+    def ensure_capacity(self) -> None:
+        """Apply pressure before new work. Never expire a previously seen identity."""
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("closed replay index")
+            if len(self._hot) >= self._capacity + _OVERFLOW:
+                self._drain(1)
+                if len(self._hot) >= self._capacity + _OVERFLOW:
+                    raise ReplayCapacityError("replay_capacity")
 
     def __setitem__(self, key: K, value: V) -> None:
         with self._lock:
             if self._closed:
                 raise RuntimeError("closed replay index")
+            if len(self._hot) >= self._capacity + _OVERFLOW and key not in self._hot:
+                self.ensure_capacity()
             self._hot[key] = value
             self._hot.move_to_end(key)
-            # Bound catch-up work per callback after temporary storage recovers.
-            for _ in range(min(4, len(self._hot) - self._capacity)):
-                old, saved = next(iter(self._hot.items()))
-                try:
-                    self._append(old, saved)
-                except (OSError, TypeError, ValueError, OverflowError):
-                    if not self._degraded:
-                        logging.getLogger(__name__).warning("runtime replay spill unavailable, retaining receipts")
-                    self._degraded = True
-                    break
-                self._degraded = False
-                del self._hot[old]
+            self._drain(4)
+
+    def _drain(self, limit: int) -> None:
+        # Bound catch-up work per callback after temporary storage recovers.
+        for _ in range(min(limit, len(self._hot) - self._capacity)):
+            old, saved = next(iter(self._hot.items()))
+            try:
+                self._append(old, saved)
+            except (OSError, TypeError, ValueError, OverflowError) as exc:
+                if not self._degraded:
+                    logging.getLogger(__name__).warning(
+                        "runtime replay spill unavailable (%s), retaining bounded receipts", type(exc).__name__
+                    )
+                self._degraded = True
+                break
+            self._degraded = False
+            del self._hot[old]
 
     def _append(self, key: K, value: V) -> None:
         if self._file is None:
             file = tempfile.TemporaryFile(mode="w+b", buffering=0)
             self._cleanup = weakref.finalize(self, file.close)
-            self._heads = array("Q", [0]) * _BUCKETS
+            self._heads = array("I", [0]) * _BUCKETS
             self._file = file
         slot = hash(key) % _BUCKETS
         previous = self._heads[slot]
@@ -85,6 +113,8 @@ class ReplayIndex(Generic[K, V]):
         checksum = zlib.crc32(payload, zlib.crc32(prefix))
         data = _HEADER.pack(previous, len(payload), checksum) + payload
         offset = self._file.seek(0, 2)
+        if offset + len(data) > self._max_bytes:
+            raise ReplayCapacityError("replay_capacity")
         if offset < self._end or self._file.write(data) != len(data):
             raise OSError("incomplete replay write")
         self._end = offset + len(data)
@@ -128,6 +158,10 @@ class ReplaySet(Generic[K]):
 
     def __init__(self, *, capacity: int = 512) -> None:
         self._index: ReplayIndex[K, bool] = ReplayIndex(bool, bool, capacity=capacity)
+
+    def ensure_capacity(self) -> None:
+        """Check capacity before writing a new effect."""
+        self._index.ensure_capacity()
 
     def add(self, key: K) -> None:
         self._index[key] = True

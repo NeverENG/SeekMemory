@@ -155,9 +155,19 @@ def apply_correction(request: Correction, *, artifacts: ArtifactStore, cache: Ar
                     or h.lineage.derived_from or not valid_at(art) or art.payload.get("level") != "fact"):
                 continue
             old = _single_value(art, request.field)
-            if old and request.field in CATEGORIES.values() and old == request.value:
+            if not old:
+                continue
+            ids = h.lineage.sources
+            if not 1 <= len(ids) <= 64:
+                continue
+            evidence = sources.sources_by_ids(list(ids))
+            if any(key not in evidence or evidence[key].session_id != session
+                   or evidence[key].speaker_id != speaker or evidence[key].role != "user"
+                   for key in ids):
+                continue
+            if request.field in CATEGORIES.values() and old == request.value:
                 return ""
-            if old and (not request.previous or old == request.previous):
+            if not request.previous or old == request.previous:
                 matches.append((art, old))
     if request.undo and request.field in CATEGORIES.values() and len(matches) > 1:
         matches = _last_correction(matches, sources, session, speaker, request.field)
@@ -188,5 +198,5 @@ def apply_correction(request: Correction, *, artifacts: ArtifactStore, cache: Ar
     replacement = revise(art, payload=payload, lineage=lineage)
     artifacts.commit(replacement, expected_revision=h.revision, op="revise",
                      reason="undo private profile correction" if request.undo else "private profile correction",
-                     source_ids=lineage.sources)
+                     source_ids=lineage.sources, require_independent=True)
     return h.id

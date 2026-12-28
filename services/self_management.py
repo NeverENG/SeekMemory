@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from datetime import date
 from typing import Protocol, runtime_checkable
@@ -28,7 +29,7 @@ except ImportError:
     from recall.temporal import valid_at
 
 
-_LIST = re.compile(r"(查看我的记忆|查看已遗忘记忆)(?: +([1-9][0-9]{0,2}))?")
+_LIST = re.compile(r"(查看我的记忆|查看已遗忘记忆)(?: +([1-9][0-9]{0,8}))?")
 _DETAIL = re.compile(r"(查看记忆来源|查看记忆历史|确认遗忘|确认恢复) *#?([0-9a-fA-F]{12})")
 _OPS = {"create": "创建", "forget": "遗忘", "revise": "修订", "reinforce": "强化"}
 _UNAVAILABLE = "这条记忆不可用或版本已变化，请重新发送“查看我的记忆”。"
@@ -41,6 +42,13 @@ class PrivateFactReader(Protocol):
     def recent_operations(self, node_id: str) -> list[dict]: ...
     def private_facts(self, session: str, subjects: frozenset[str], state: str) -> list[Artifact]: ...
     def active_dependents(self, node_id: str, limit: int) -> list[str]: ...
+
+
+@runtime_checkable
+class PrivateFactHistory(Protocol):
+    """Independent from the recent report window."""
+
+    def private_fact_heads(self, session: str, subjects: frozenset[str], state: str) -> Iterator[tuple[str, int]]: ...
 
 
 @runtime_checkable
@@ -143,6 +151,20 @@ class PrivateMemories:
             return action
         return None
 
+    def _candidates(self, session: str, speaker: str, state: str, code: str) -> Iterator[Artifact]:
+        subjects = profile_subjects(speaker, self.owner)
+        if isinstance(self.artifacts, PrivateFactHistory):
+            for key, revision in self.artifacts.private_fact_heads(session, subjects, state):
+                if code and memory_code(session, speaker, key, revision) != code:
+                    continue
+                art = self.artifacts.get(key)
+                if art and art.header.revision == revision and art.header.state == state:
+                    yield art
+        elif isinstance(self.artifacts, PrivateFactReader):
+            for art in self.artifacts.private_facts(session, subjects, state):
+                if not code or _code(session, speaker, art) == code:
+                    yield art
+
     def respond(self, text: str, *, session: str, speaker: str, source_id: str) -> str:
         """Require an exact received command before reading or revising anything."""
         if not (speaker and session and source_id and recognizes(text)):
@@ -158,22 +180,26 @@ class PrivateMemories:
             return _UNAVAILABLE
         archived = bool(listing and listing[1] == "查看已遗忘记忆" or detail and detail[1] == "确认恢复")
         state = "forgotten" if archived else "active"
-        candidates = self.artifacts.private_facts(session, profile_subjects(speaker, self.owner), state)
+        candidates = self._candidates(session, speaker, state, detail[2].lower() if detail else "")
         if listing:
             page = int(listing[2] or 1)
             start = (page - 1) * 5
             lines = []
+            skipped = 0
             for art in candidates:
                 rows = self.evidence(art, session, speaker)
                 if not rows:
                     continue
+                if skipped < start:
+                    skipped += 1
+                    continue
                 label = (f"{_date(rows[-1].at)} 遗忘，原编号 {_code(session, speaker, art, -1)}"
                          if archived else art.payload["text"])
                 lines.append(f"#{_code(session, speaker, art)} {label}")
-                if len(lines) > start + 5:
+                if len(lines) > 5:
                     break
-            result = lines[start:start + 5] or ["本页暂无可查看的私聊事实。"]
-            if len(lines) > start + 5:
+            result = lines[:5] or ["本页暂无可查看的私聊事实。"]
+            if len(lines) > 5:
                 result.append(f"下一页发送“{listing[1]} {page + 1}”。")
             if archived:
                 result.append("发送“确认恢复 编号”重新启用该事实。")
@@ -181,10 +207,9 @@ class PrivateMemories:
                 result.append("发送“查看记忆来源 编号”或“查看记忆历史 编号”。"
                               "“确认遗忘 编号”停止召回，保留原文与历史，可用“查看已遗忘记忆”找回。")
             return "\n".join(result)
-        matches = [art for art in candidates if _code(session, speaker, art) == detail[2].lower()]
-        if len(matches) != 1:
+        art = next(candidates, None)
+        if art is None or next(candidates, None) is not None:
             return _UNAVAILABLE
-        art = matches[0]
         rows = self.evidence(art, session, speaker)
         if not rows:
             return _UNAVAILABLE
@@ -197,7 +222,8 @@ class PrivateMemories:
             updated = revise(art, state="active" if archived else "forgotten", lineage=lineage)
             self.artifacts.commit(updated, expected_revision=h.revision,
                                   op="revise" if archived else "forget",
-                                  reason="private memory control", source_ids=lineage.sources)
+                                  reason="private memory control", source_ids=lineage.sources,
+                                  require_independent=True)
             try:
                 if archived:
                     self.cache.put(updated)

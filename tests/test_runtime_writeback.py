@@ -81,6 +81,33 @@ class WritebackTest(unittest.IsolatedAsyncioTestCase):
             assistant_source_id=f"source-{run_id}", response_chars=17,
         )
 
+    async def test_pressure_blocks_before_model_and_again_before_send(self):
+        recorder = self.runtime.recorder
+        with patch.object(recorder, "ensure_reply_capacity", side_effect=OSError("full")):
+            result = await self.runtime.dispatch_deferred(self.context)
+            self.assertEqual(result.error, "writeback_pending")
+            self.assertEqual((self.calls, self.sends), (0, 0))
+        with patch.object(recorder, "ensure_reply_capacity", side_effect=[None, OSError("full")]):
+            result = await self.runtime.dispatch_deferred(self.context)
+            self.assertEqual(result.error, "writeback_pending")
+            self.assertEqual((self.calls, self.sends), (1, 0))
+        self.assertTrue((await self.runtime.dispatch_deferred(self.context)).delivered)
+        self.assertEqual(self.sends, 1)
+
+    async def test_delivery_pressure_preserves_already_confirmed_work(self):
+        with patch.object(self.store, "put", side_effect=OSError("busy")):
+            for i in range(256):
+                self.runtime.record_delivery(session_id=str(i), run_id=str(i), decision="reply", reason="direct")
+            with self.assertRaisesRegex(OSError, "writeback_full"):
+                self.record_normal("new")
+            blocked = await self.runtime.dispatch_deferred(self.context)
+            self.assertEqual(blocked.error, "writeback_pending")
+            self.assertEqual((self.calls, self.sends), (0, 0))
+        self.assertEqual(self.runtime.retry_writebacks(), 256)
+        self.assertTrue(self.runtime.delivery_completed("0", "0"))
+        self.assertTrue((await self.runtime.dispatch_deferred(self.context)).delivered)
+        self.assertEqual(self.sends, 1)
+
     async def test_other_delivery_cannot_confirm_blocked_background_runs(self):
         self.failure_stage = "audit"
         self.record_normal("older")

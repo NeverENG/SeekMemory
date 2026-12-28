@@ -314,6 +314,8 @@ class AgentRuntime:
             # 重复确认只补写原凭据，不依赖当前时钟和回调内容。
             self._writebacks.retry(self.store, self.recorder, session_id)
             return
+        if run_id:
+            self._writebacks.ensure_capacity()
         moment = self.clock() if now is None else float(now)
         self._writebacks.remember(DeliveryReceipt(
             run_id=run_id, session_id=session_id, moment=moment, mode="normal",
@@ -502,6 +504,10 @@ class AgentRuntime:
             if own is not None:
                 return own.result(True)
         if self._writebacks.for_session(session_id) is not None:
+            return RunResult(run_id, session_id, False, error="writeback_pending")
+        try:
+            self._writebacks.ensure_capacity(self.recorder)
+        except OSError:
             return RunResult(run_id, session_id, False, error="writeback_pending")
         return None
 

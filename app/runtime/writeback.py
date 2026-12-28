@@ -62,14 +62,38 @@ class DeliveryWritebacks:
     """
 
     def __init__(self) -> None:
+        self._sending = 0
         self._pending: dict[tuple[str, str], DeliveryReceipt] = {}
         self._completed = ReplayIndex[tuple[str, str], _CompletedDelivery](
             lambda r: [r.assistant_source_id, r.response_chars], lambda row: _CompletedDelivery(*row),
         )
 
+    def ensure_capacity(self, recorder: RunRecorder | None = None) -> None:
+        """Check before generating and again before committing the external send."""
+        self._check_slot()
+        self._completed.ensure_capacity()
+        check = getattr(recorder, "ensure_reply_capacity", None)
+        if callable(check):
+            check()
+
+    def _check_slot(self) -> None:
+        if len(self._pending) + self._sending >= 256:
+            raise OSError("writeback_full")
+
+    def reserve_send(self, recorder: RunRecorder | None) -> None:
+        """Protect an in-flight host send from concurrent normal callbacks."""
+        self.ensure_capacity(recorder)
+        self._sending += 1
+
+    def release_send(self) -> None:
+        """Release on cancellation or immediately before synchronous receipt capture."""
+        self._sending -= 1
+
     def remember(self, receipt: DeliveryReceipt) -> DeliveryReceipt:
         """Store the first confirmed delivery before fallible writes / 在可能失败的写入前保留首次交付。"""
         key = (receipt.session_id, receipt.run_id)
+        if key not in self._pending:
+            self._check_slot()
         return self._pending.setdefault(key, receipt)
 
     def completed(self, session_id: str, run_id: str) -> RunResult | None:
@@ -101,10 +125,10 @@ class DeliveryWritebacks:
                 continue
             try:
                 self._finish(receipt, store, recorder)
+                if receipt.run_id:
+                    self._completed[key] = _CompletedDelivery(receipt.assistant_source_id, receipt.response_chars)
             except Exception:
                 continue
-            if receipt.run_id:
-                self._completed[key] = _CompletedDelivery(receipt.assistant_source_id, receipt.response_chars)
             self._pending.pop(key, None)
             receipt.text = ""
             completed += 1

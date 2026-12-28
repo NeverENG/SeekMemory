@@ -129,9 +129,13 @@ class AstrBotRunRecorder(RunRecorder):
 class AstrBotBuffer(Buffer):
     """Apply existing UTC+8 views and age signals over the base queue behavior / 在基础队列行为之上应用既有 UTC+8 视图及年龄信号。"""
 
+    projection_limit = 512
+
     def __init__(
-        self, path: str = "", extraction=None, clock: Callable[[], float] | None = None
+        self, path: str = "", extraction=None, clock: Callable[[], float] | None = None,
+        *, defer_reply: Callable[[], bool] | None = None,
     ) -> None:
+        self._defer_reply = defer_reply
         self._source_times: dict[str, float] = {}
         self.clock = clock or (lambda: 0.0)
         super().__init__(path, extraction=extraction)
@@ -151,17 +155,21 @@ class AstrBotBuffer(Buffer):
             now=True,
             clock=self.clock,
         )
+        if fields.get("role") == "assistant" and self._defer_reply is not None:
+            fields["deferred"] = fields.get("deferred", False) or self._defer_reply()
         turn = super().add(
             umo, text, sender, source_id, at,
             source=source, **fields,
         )
         if turn is not None:
-            stamp = utc8_timestamp(at)
-            if stamp and turn.source_id:
-                self._source_times[turn.source_id] = stamp
-            self.items = [self._view(item) for item in self.items]
-            self._timestamps()
-            return self._view(turn)
+            view = self._view(turn)
+            if self.items and self.items[-1] is turn:
+                stamp = utc8_timestamp(at)
+                if stamp and turn.source_id:
+                    self._source_times[turn.source_id] = stamp
+                self.items[-1] = view
+                self._timestamps()
+            return view
         return None
 
     def _topic_for(

@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import replace
 import json
 
@@ -98,11 +99,20 @@ class ArtifactRepository(TreeTransactions, SqliteRepository):
         reason: str = "",
         source_ids: tuple[str, ...] = (),
         state_events: tuple[StateEvent, ...] = (),
+        require_independent: bool = False,
     ) -> None:
         """Commit one expected revision, evidence, events and ledger atomically; errors roll back / 原子提交一个预期版本、证据、事件及账本，错误时回滚。"""
         if op not in _COMMIT_OPERATIONS:
             raise ValueError(f"unknown commit op: {op}")
+        if require_independent and self.conn.in_transaction:
+            raise VersionError("independent revision requires its own transaction")
         with self.conn:
+            if require_independent:
+                self.conn.execute("BEGIN IMMEDIATE")
+                key = art.header.id
+                if (art.header.lineage.derived_from or self.active_dependents(key, 1)
+                        or self.tree_snapshot(key) or self.tree_children(key, 1)):
+                    raise VersionError("private fact has dependencies")
             self._commit_conn(
                 art,
                 expected_revision=expected_revision,
@@ -274,19 +284,28 @@ class ArtifactRepository(TreeTransactions, SqliteRepository):
         ).fetchall()
         return [dict(row) for row in rows]
 
-    def private_facts(self, session: str, subjects: frozenset[str], state: str) -> list[Artifact]:
-        """Bound candidates by current-version evidence. Caller still checks every source."""
+    def _private_rows(self, session: str, subjects: frozenset[str], state: str, *, heads: bool):
         if not session or not subjects or state not in ("active", "forgotten"):
-            return []
+            return
         marks = ",".join("?" for _ in subjects)
-        rows = self.conn.execute(
-            SELECT_SQL + " WHERE n.family = 'memory' AND n.level = 'fact' AND n.scope = 'private' "
+        select = "SELECT n.id, n.revision FROM nodes n" if heads else SELECT_SQL
+        yield from self.conn.execute(
+            select + " WHERE n.family = 'memory' AND n.level = 'fact' AND n.scope = 'private' "
             f"AND n.state = ? AND n.subject_id IN ({marks}) AND EXISTS ("
             "SELECT 1 FROM artifact_evidence e JOIN sources s ON s.id = e.source "
             "WHERE e.entity = n.id AND e.revision = n.revision AND s.umo = ?) "
-            "ORDER BY n.updated_at DESC, n.id DESC LIMIT 120",
+            "ORDER BY n.updated_at DESC, n.id DESC" + ("" if heads else " LIMIT 120"),
             (state, *subjects, session),
-        ).fetchall()
+        )
+
+    def private_fact_heads(self, session: str, subjects: frozenset[str], state: str) -> Iterator[tuple[str, int]]:
+        """Stream current identities without decoding payloads for unrelated codes."""
+        for row in self._private_rows(session, subjects, state, heads=True):
+            yield row["id"], row["revision"]
+
+    def private_facts(self, session: str, subjects: frozenset[str], state: str) -> list[Artifact]:
+        """Keep the recent candidate budget for reports and governance."""
+        rows = self._private_rows(session, subjects, state, heads=False)
         return [art for art in map(row_to_artifact, rows) if art is not None]
 
     def list_recent(self, limit: int) -> list[Artifact]:

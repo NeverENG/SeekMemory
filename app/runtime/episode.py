@@ -10,12 +10,12 @@ import hashlib
 import re
 import threading
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
-from .replay_index import ReplaySet
+from .replay_index import ReplayCapacityError, ReplaySet
 from .tools import ToolCall
 from .contracts.ports import EpisodeRepository
 
@@ -167,31 +167,43 @@ class JsonlEpisodeStore:
         self.last_error = ""
         self._seen_runs: ReplaySet[tuple[str, str]] | None = None
 
-    def _runs(self) -> ReplaySet[tuple[str, str]]:
-        """Load completed run identities once; reload after an uncertain append.
+        self._scan_only = False
 
-        首次读取已保存运行编号，追加结果不确定时重新读取；不增加文件字段。
-        """
-        if self._seen_runs is None:
-            seen: ReplaySet[tuple[str, str]] = ReplaySet()
-            if self.path.exists():
-                with self.path.open(encoding="utf-8") as handle:
-                    for line in handle:
-                        try:
-                            row = json.loads(line)
-                        except ValueError:
-                            continue
-                        if isinstance(row, dict) and row.get("run_id"):
-                            seen.add((str(row.get("session_id") or ""), str(row["run_id"])))
-            self._seen_runs = seen
-        return self._seen_runs
+    def _identities(self) -> Iterator[tuple[str, str]]:
+        if self.path.exists():
+            with self.path.open(encoding="utf-8") as handle:
+                for line in handle:
+                    try:
+                        row = json.loads(line)
+                    except ValueError:
+                        continue
+                    if isinstance(row, dict) and row.get("run_id"):
+                        yield str(row.get("session_id") or ""), str(row["run_id"])
+
+    def _seen(self, key: tuple[str, str]) -> bool:
+        # JSONL is already authoritative. If indexing hits the quota, use a
+        # streaming lookup instead of blocking every append after restart.
+        if not self._scan_only:
+            try:
+                if self._seen_runs is None:
+                    self._seen_runs = ReplaySet()
+                    for old in self._identities():
+                        self._seen_runs.add(old)
+                if key in self._seen_runs:
+                    return True
+                self._seen_runs.ensure_capacity()
+                return False
+            except ReplayCapacityError:
+                self._scan_only = True
+                self._seen_runs = None
+        return key in self._identities()
 
     def append(self, episode: EpisodeRecord) -> None:
         """Append safe metadata under the instance lock; do not swallow failed writes / 在实例锁内追加安全信息，不吞掉写入失败。"""
         with self._lock:
             try:
                 key = (episode.session_id, episode.run_id)
-                if episode.run_id and key in self._runs():
+                if episode.run_id and self._seen(key):
                     self.last_error = ""
                     return
                 self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -201,8 +213,8 @@ class JsonlEpisodeStore:
                     handle.write(json.dumps(payload, ensure_ascii=False,
                                             sort_keys=True) + "\n")
                 self.last_error = ""
-                if episode.run_id:
-                    self._runs().add(key)
+                if episode.run_id and self._seen_runs is not None:
+                    self._seen_runs.add(key)
             except Exception as exc:  # noqa: BLE001 - let the recorder retry / 交给记录器重试
                 self._seen_runs = None
                 self.last_error = type(exc).__name__

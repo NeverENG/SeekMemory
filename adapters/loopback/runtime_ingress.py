@@ -34,6 +34,8 @@ def _event_at(value: float) -> str:
         return ""
 
 
+_SESSION_CAPACITY = 4096
+
 _INPUT_FIELDS = frozenset({
     "session_id", "text", "speaker_id", "scene", "conversation_id", "thread_id",
     "self_id", "role", "event_id", "kind", "private", "mentioned", "question",
@@ -124,7 +126,13 @@ class RuntimeIngress:
         self._inputs: OrderedDict[tuple[str, str], _InputReceipt] = OrderedDict()
         self._cursors: dict[tuple[str, int], str] = {}
         # The live memory store remains authoritative; runtime decision state is process-local.
-        self.runtime = AgentRuntime(InMemoryStateStore(), clock=time.time)
+        self._sessions = InMemoryStateStore(capacity=_SESSION_CAPACITY)
+        self.runtime = AgentRuntime(self._sessions, clock=time.time)
+
+    def diagnostics(self) -> dict:
+        """Report occupancy without exposing any session identifiers."""
+        return {"ignored_fields": dict(self.ignored_fields),
+                "session_count": self._sessions.session_count, "session_capacity": _SESSION_CAPACITY}
 
     def _accept_unknown(self, facts: dict) -> dict:
         """Drop additive host fields instead of failing the whole capture."""
@@ -180,6 +188,10 @@ class RuntimeIngress:
                         "source_id": previous.source_id, "turn_id": event_id,
                         "read_through_seq": None, "replayed": True,
                     }
+            # Single worker: no concurrent allocation between preflight and observation.
+            # Do not reserve a slot on a failed Source capture.
+            if not self._sessions.can_accept(event.session_id):
+                return 503, {"error": "session_capacity"}
             # The fixed subject can label a whole group. Only bind private owner
             # events with stable IDs, preserving legacy content-derived Source IDs.
             speaker = self.owner if (
@@ -244,16 +256,22 @@ class RuntimeIngress:
                     return 409, {"error": "delivery_cursor_mismatch"}
             if self.runtime.delivery_completed(body["session_id"], body["run_id"]):
                 return 200, {"accepted": True, "replayed": True}
-            self.runtime.record_delivery(
-                run_id=str(body.get("run_id") or ""), session_id=str(body.get("session_id") or ""),
-                decision=str(body.get("decision") or "reply"),
-                reason=str(body.get("reason") or "delivered"),
-                response_chars=response_chars,
-                tool_calls=tool_calls,
-                user_source_id=str(body.get("user_source_id") or ""),
-                assistant_source_id=str(body.get("assistant_source_id") or ""),
-                read_through_seq=read_through_seq, now=time.time(),
-            )
+            # A delivery without a cursor can also create a session via write-back.
+            if not self._sessions.can_accept(body["session_id"]):
+                return 503, {"error": "session_capacity"}
+            try:
+                self.runtime.record_delivery(
+                    run_id=str(body.get("run_id") or ""), session_id=str(body.get("session_id") or ""),
+                    decision=str(body.get("decision") or "reply"),
+                    reason=str(body.get("reason") or "delivered"),
+                    response_chars=response_chars,
+                    tool_calls=tool_calls,
+                    user_source_id=str(body.get("user_source_id") or ""),
+                    assistant_source_id=str(body.get("assistant_source_id") or ""),
+                    read_through_seq=read_through_seq, now=time.time(),
+                )
+            except OSError:
+                return 503, {"error": "delivery_unavailable"}
             return 200, {"accepted": True}
         if kind in ("record_error", "action_result"):
             # The loopback runtime has neither an episode recorder nor an action ledger.

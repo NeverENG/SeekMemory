@@ -41,8 +41,21 @@ def session_state_from_payload(
 class InMemoryStateStore:
     """Ephemeral state storage; get may return a live object / 临时状态存储，get 可能返回原对象。"""
 
-    def __init__(self) -> None:
+    def __init__(self, *, capacity: int | None = None) -> None:
+        if capacity is not None and capacity < 1:
+            raise ValueError("capacity must be positive")
+        self._capacity = capacity
         self._items: dict[str, SessionState] = {}
+
+    @property
+    def session_count(self) -> int:
+        """Number of resident sessions, without allocating a new one."""
+        return len(self._items)
+
+    def can_accept(self, session_id: str) -> bool:
+        """Single-writer admission check. Never recycle a cursor, even after all reads."""
+        return (self._capacity is None or self.session_count < self._capacity
+                or str(session_id or "") in self._items)
 
     def get(self, session_id: str) -> SessionState:
         """Read or create state in this instance / 在当前实例读取或创建状态。"""
@@ -50,11 +63,13 @@ class InMemoryStateStore:
         state = self._items.get(key)
         if state is None:
             state = SessionState(session_id=key)
-            self._items[key] = state
+            self.put(state)
         return state
 
     def put(self, state: SessionState) -> None:
         """Replace one session in memory / 替换一个内存会话。"""
+        if not self.can_accept(state.session_id):
+            raise OverflowError("session capacity reached")
         self._items[str(state.session_id or "")] = state
 
 

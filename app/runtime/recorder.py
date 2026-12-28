@@ -21,6 +21,9 @@ if TYPE_CHECKING:
     from ..ports import ArtifactCache
 
 
+_MAX_PENDING = 256
+
+
 class SourceSink(Protocol):
     """Append-only evidence capability / 只追加的原始证据能力。"""
     def append_sources(self, sources: list[Source]) -> int:
@@ -147,6 +150,13 @@ class RunRecorder:
         self._pending_replies: dict[str, _SourceWriteback] = {}
         self._pending_episodes: dict[str, EpisodeRecord] = {}
 
+    def ensure_reply_capacity(self) -> None:
+        """Check writeback pressure before starting an external reply / 发送前拒绝已满的待补写队列。"""
+        if len(self._pending_replies) >= _MAX_PENDING or len(self._pending_episodes) >= _MAX_PENDING:
+            raise OSError("writeback_full")
+        self._episodes.ensure_capacity()
+        self._replies.ensure_capacity()
+
     @staticmethod
     def new_run_id() -> str:
         """Create a random run ID independent of clock precision / 创建不依赖时钟精度的随机运行编号。"""
@@ -195,6 +205,10 @@ class RunRecorder:
             clean,
             moment,
         )
+        if key not in self._pending_turns:
+            if len(self._pending_turns) >= _MAX_PENDING:
+                raise OSError("writeback_full")
+            self._turns.ensure_capacity()
         progress = self._pending_turns.setdefault(key, _SourceWriteback(source, deferred))
         result = self._finish_user(key, progress)
         # Mark only explicit receipt delivery, not background write-back completion.
@@ -252,6 +266,10 @@ class RunRecorder:
             moment,
             reply_to=str(reply_to or "") or None,
         )
+        if key not in self._pending_replies:
+            if len(self._pending_replies) >= _MAX_PENDING:
+                raise OSError("writeback_full")
+            self._replies.ensure_capacity()
         progress = self._pending_replies.setdefault(
             key, _SourceWriteback(source, recall_ids=tuple(dict.fromkeys(recall_ids or ()))),
         )
@@ -433,11 +451,20 @@ class RunRecorder:
             run_id=key,
         )
         pending_key = key or self.new_run_id()
+        if pending_key not in self._pending_episodes:
+            if len(self._pending_episodes) >= _MAX_PENDING:
+                raise OSError("writeback_full")
+            self._episodes.ensure_capacity()
         episode = self._pending_episodes.setdefault(pending_key, episode)
+        self._finish_episode(pending_key, episode)
+
+    def _finish_episode(self, key: str, episode: EpisodeRecord) -> None:
+        if episode.run_id:
+            self._episodes.ensure_capacity()
         self.episodes.record(episode)
-        self._pending_episodes.pop(pending_key, None)
-        if key:
-            self._episodes.add(key)
+        if episode.run_id:
+            self._episodes.add(episode.run_id)
+        self._pending_episodes.pop(key, None)
 
     def _write_source(self, progress: _SourceWriteback) -> None:
         """Resume only unfinished evidence and queue stages / 仅续写未完成的证据及队列阶段。"""
@@ -460,6 +487,7 @@ class RunRecorder:
 
     def _finish_user(self, key: str, progress: _SourceWriteback) -> _CompletedTurn:
         """Complete and release a user write-back / 完成并释放用户消息写回。"""
+        self._turns.ensure_capacity()
         self._write_source(progress)
         result = _CompletedTurn(progress.source.turn_id, progress.topic_id)
         self._turns[key] = result
@@ -468,6 +496,7 @@ class RunRecorder:
 
     def _finish_reply(self, key: str, progress: _SourceWriteback) -> RecordedReply:
         """Complete reply stages, retaining successful reinforcement IDs / 完成回复阶段，保留已完成强化编号。"""
+        self._replies.ensure_capacity()
         self._write_source(progress)
         if self.checkpoint is not None:
             for art_id in progress.recall_ids:
@@ -504,11 +533,8 @@ class RunRecorder:
         if self.episodes is not None:
             for key, episode in list(self._pending_episodes.items()):
                 try:
-                    self.episodes.record(episode)
+                    self._finish_episode(key, episode)
                 except Exception:
                     continue
-                self._pending_episodes.pop(key, None)
-                if episode.run_id:
-                    self._episodes.add(episode.run_id)
                 completed += 1
         return completed

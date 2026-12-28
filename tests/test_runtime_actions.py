@@ -8,6 +8,7 @@ import os
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -110,6 +111,7 @@ class ActionTest(unittest.TestCase):
 
     def test_db_state_and_episode_stores(self) -> None:
         db = open_store(os.path.join(tempfile.mkdtemp(prefix="seekmem_runtime_db_"), "memory.db"))
+        self.addCleanup(db.close)
         state_store = RepoStateStore(db.runtime_state)
         state = state_store.get("s1")
         state.quiet_until = 321
@@ -142,6 +144,7 @@ class ActionTest(unittest.TestCase):
 
     def test_db_pruning_and_storage_failures_are_observable(self) -> None:
         db = open_store(os.path.join(tempfile.mkdtemp(prefix="seekmem_runtime_prune_"), "memory.db"))
+        self.addCleanup(db.close)
         recorder = EpisodeRecorder(RepoEpisodeStore(db.runtime_episodes))
         for i in range(3):
             recorder.record(EpisodeRecord(
@@ -193,6 +196,17 @@ class ActionTest(unittest.TestCase):
             reopened.append(other)
             with open(path, encoding="utf-8") as handle:
                 self.assertEqual(sum(1 for _ in handle), 12001)
+
+    def test_jsonl_outgrows_index_without_losing_early_or_late_receipts(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as folder, patch("tempfile.TemporaryFile", side_effect=OSError):
+            path = Path(folder) / "audit.jsonl"
+            path.write_text("".join(json.dumps({"session_id": "s", "run_id": str(i)}) + "\n"
+                                    for i in range(1100)), encoding="utf-8")
+            sink = JsonlEpisodeStore(str(path))
+            for run in ("0", "1099", "new", "new"):
+                sink.append(EpisodeRecord("s", "t", "reply", "direct", "send", True, run_id=run))
+            self.assertEqual(len(path.read_text(encoding="utf-8").splitlines()), 1101)
 
     def test_episode_jsonl_has_no_message_body(self) -> None:
         path = os.path.join(tempfile.mkdtemp(prefix="seekmem_episode_"), "episodes.jsonl")

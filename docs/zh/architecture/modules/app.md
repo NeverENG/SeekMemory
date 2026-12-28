@@ -148,6 +148,8 @@ Runtime 调度选项由 `app/config/runtime.py` 提供只读类型化快照；�
 
 ## 提交与证据约束
 
+为本人私聊修订设置 `require_independent=True` 时，存储须在同一事务中拒绝有派生依赖或树边的修改。默认值为 `False`，不影响其他调用。
+
 ArtifactStore.commit 要求 expected_revision；commit_many 用于一组必须原子完成的版本写入。存储实现需满足这些协议，但协议本身不实现 IO。
 
 `TreeArtifactStore` 和 `TreeCache` 是 TreeService 所需的窄接口，也集中声明在 `app/ports.py`，分别包含六个存储方法和三个缓存方法；实现由 `store/` 提供。它们不再由 core 声明或导出。缓存未命中不表示数据库中不存在，缓存 `put` 不负责落库；连接和缓存的生命周期由调用方管理。

@@ -402,7 +402,7 @@ class AstrBotHooks:
                 bool(self._bindings._c("runtime_gate_enabled", False)),
             )
         except Exception:
-            pass
+            logger.error("[seekmemory] input callback failed, capture not confirmed")
 
     async def _manage_memory(self, event, turn: RuntimeInput, receipt) -> None:
         """Handle explicit commands without model generation or re-ingesting list contents."""
@@ -569,7 +569,7 @@ class AstrBotHooks:
                     reply.turn_id,
                 )
         except Exception:
-            pass
+            logger.error("[seekmemory] reply callback failed, capture not confirmed")
 
     async def record_delivery(self, event) -> None:
         """Acknowledge only confirmed host delivery and delegate runtime writeback / 仅确认宿主已证实交付，并委托运行时写回。"""
