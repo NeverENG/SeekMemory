@@ -75,7 +75,17 @@ class ExtractionRepository(SqliteRepository):
             )
         return int(cur.rowcount or 0)
 
-    def pending_extractions(self, now: str = "") -> list[dict[str, Any]]:
+    def pending_user_topic(self, session_id: str, source_id: str) -> str:
+        """Look up the exact user parent even outside the projection / 查询视图之外的同会话用户父消息话题。"""
+        row = self.conn.execute(
+            "SELECT e.topic_id FROM extraction_state e JOIN sources s ON s.id = e.source_id "
+            "WHERE e.source_id = ? AND e.session_id = ? AND s.role = 'user' "
+            "AND e.state IN ('pending', 'retrying', 'deferred')",
+            (source_id, session_id),
+        ).fetchone()
+        return str(row["topic_id"]) if row else ""
+
+    def pending_extractions(self, now: str = "", *, limit: int = -1, offset: int = 0) -> list[dict[str, Any]]:
         """Read queued Source projections with optional retry-time filtering / 读取队列中的原始消息视图，可按重试时间筛选。"""
         rows = self.conn.execute(
             "SELECT e.source_id, e.turn_id, e.session_id, e.topic_id, e.state, "
@@ -86,8 +96,8 @@ class ExtractionRepository(SqliteRepository):
             "JOIN blobs b ON b.hash = s.blob "
             "WHERE e.state IN ('pending', 'retrying') "
             "AND (? = '' OR e.next_attempt_at = '' OR e.next_attempt_at <= ?) "
-            "ORDER BY e.created_at, e.source_id",
-            (str(now or ""), str(now or "")),
+            "ORDER BY e.created_at, e.source_id LIMIT ? OFFSET ?",
+            (str(now or ""), str(now or ""), int(limit), max(0, int(offset))),
         ).fetchall()
         out = []
         for row in rows:
@@ -181,13 +191,16 @@ class ExtractionRepository(SqliteRepository):
                 changed += int(cur.rowcount or 0)
         return changed
 
-    def ready_extraction_ids(self, now: str = "") -> set[str]:
+    def ready_extraction_ids(self, now: str = "", *, source_ids: list[str] | None = None) -> set[str]:
         """Read queued IDs whose retry delay has elapsed / 读取已到重试时间的队列编号。"""
         current = now or now_iso()
+        if source_ids == []:
+            return set()
+        clause = " AND source_id IN (" + ",".join("?" for _ in source_ids) + ")" if source_ids else ""
         rows = self.conn.execute(
             "SELECT source_id FROM extraction_state "
             "WHERE state IN ('pending', 'retrying') "
-            "AND (next_attempt_at = '' OR next_attempt_at <= ?)",
-            (current,),
+            "AND (next_attempt_at = '' OR next_attempt_at <= ?)" + clause,
+            (current, *(source_ids or ())),
         ).fetchall()
         return {str(row["source_id"]) for row in rows}

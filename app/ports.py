@@ -279,7 +279,10 @@ class ExtractionStore(Protocol):
     ) -> bool:
         """Queue a Source reference, preserving evidence and deferred admission / 排队原始消息引用，保留证据及延后接纳状态。"""
         ...
-    def pending_extractions(self, now: str = "") -> list[dict]:
+    def pending_user_topic(self, session_id: str, source_id: str) -> str:
+        """Look up the exact user parent even outside the projection / 查询视图之外的同会话用户父消息话题。"""
+        ...
+    def pending_extractions(self, now: str = "", *, limit: int = -1, offset: int = 0) -> list[dict]:
         """Read pending rows eligible at the supplied time / 读取指定时刻可处理的待抽取行。"""
         ...
     def queue_counts(self) -> dict[str, int]:
@@ -288,7 +291,7 @@ class ExtractionStore(Protocol):
     def release_deferred(self, limit: int = 50) -> int:
         """Admit a bounded set of deferred rows / 限量接纳延后处理行。"""
         ...
-    def ready_extraction_ids(self, now: str = "") -> set[str]:
+    def ready_extraction_ids(self, now: str = "", *, source_ids: list[str] | None = None) -> set[str]:
         """Read Source IDs ready at the supplied time / 读取指定时刻可处理的原始消息编号。"""
         ...
     def mark_extraction_succeeded(self, source_ids: list[str]) -> int:

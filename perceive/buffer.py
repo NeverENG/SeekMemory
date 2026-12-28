@@ -30,9 +30,14 @@ from .ports import ExtractionStore
 class Buffer:
     """Own a pending Source projection; use legacy JSON only for compatibility input / 管理待处理原始消息视图，旧 JSON 仅用于兼容输入。"""
 
+    # Pull-style consumers require arbitrary subject lookup. Only paged hosts opt in.
+    projection_limit = 0
+
     def __init__(self, path: str = "", extraction: ExtractionStore | None = None) -> None:
         self._legacy = PendingFile(path)
         self._extraction = extraction
+        self._offset = 0
+        self._more = False
         self.items: list[DialogueTurn] = []
         self.last_ts = 0.0
         self.load()
@@ -115,13 +120,21 @@ class Buffer:
         )
         previous = self._last_for_session(turn.session_id)
         parent = self._paired_parent(turn)
-        turn = replace(turn, topic_id=self._topic_for(turn, previous, parent))
+        topic = ""
+        if (self.projection_limit and self._extraction is not None and turn.role == "assistant"
+                and parent is None and turn.reply_to):
+            topic = self._extraction.pending_user_topic(turn.session_id, turn.reply_to)
+        turn = replace(turn, topic_id=topic or self._topic_for(turn, previous, parent))
         if self._extraction is not None:
             turn, inserted = self._enqueue(turn, source=source, turn_id=turn_id, deferred=deferred)
             if not inserted:
                 # A replay does not revive extracted/deferred work or reset the idle clock.
                 # 重放不复活已抽取/延后任务，也不重置空闲时钟。
                 return next((row for row in self.items if row.source_id == turn.source_id), turn)
+        if self._extraction is not None and self.projection_limit and len(self.items) >= self.projection_limit:
+            if not deferred:
+                self._more = True
+            return turn
         prepared = list(self.items)
         if not deferred:
             prepared.append(turn)
@@ -134,8 +147,15 @@ class Buffer:
         """Rebuild the pending projection after deferred admission is released / 在延后接纳释放后重建待处理视图。"""
         if self._extraction is None:
             return len(self.items)
+        self._offset = 0
         self._load_projection()
         return len(self.items)
+
+    def advance_window(self) -> None:
+        """Rotate past a page with no eligible work, wrapping to the oldest pending rows."""
+        if self._extraction is not None and (self._more or self._offset):
+            self._offset = self._offset + len(self.items) if self._more else 0
+            self._load_projection()
 
     def _enqueue(
         self,
@@ -278,7 +298,17 @@ class Buffer:
     def _load_projection(self) -> None:
         """Prepare the complete Source projection before replacing it / 准备完整原始消息视图后再替换。"""
         prepared: list[DialogueTurn] = []
-        for row in self._extraction.pending_extractions():
+        limit = self.projection_limit
+        if limit:
+            page = self._extraction.pending_extractions(limit=limit + 1, offset=self._offset)
+            if not page and self._offset:
+                self._offset = 0
+                page = self._extraction.pending_extractions(limit=limit + 1)
+            self._more = len(page) > limit
+            page = page[:limit]
+        else:
+            page = self._extraction.pending_extractions()
+        for row in page:
             prepared.append(
                 DialogueTurn(
                     str(row["session_id"]),
@@ -316,6 +346,8 @@ class Buffer:
         legacy_rows = {id(row) for row in rows if not row.source_id}
         self._publish([item for item in self.items
                        if item.source_id not in wanted and id(item) not in legacy_rows])
+        if (self._more or self._offset) and len(self.items) < self.projection_limit // 2:
+            self.reload()
         return changed
 
     def mark_failed(
@@ -325,9 +357,12 @@ class Buffer:
         source_ids = [turn.source_id for turn in rows if turn.source_id]
         if self._extraction is None:
             return 0
-        return self._extraction.mark_extraction_failed(
+        changed = self._extraction.mark_extraction_failed(
             source_ids, error_type, max_attempts=max_attempts
         )
+        if self.projection_limit and changed:
+            self.reload()
+        return changed
 
     def migrate_legacy(self) -> int:
         """Admit supported legacy rows before archiving the original file; retain Source / 在归档原文件前接纳受支持的旧行，并保留原始消息。"""

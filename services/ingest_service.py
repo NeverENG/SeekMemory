@@ -294,6 +294,9 @@ class IngestService:
                 }
             ready, failure = await self._resolve_topics(topics, max_attempts=max_attempts)
             if not ready:
+                advance = getattr(self.buffer, "advance_window", None)
+                if callable(advance):
+                    advance()
                 if failure is not None:
                     raise failure
                 if triage_metrics:
@@ -356,7 +359,11 @@ class IngestService:
 
         按队列就绪状态筛选后解析提供方，失败输入保留待处理。
         """
-        ready_ids = self.extraction.ready_extraction_ids()
+        if getattr(self.buffer, "projection_limit", 0):
+            ids = [turn.source_id for _, _, part in topics for turn in part if turn.source_id]
+            ready_ids = self.extraction.ready_extraction_ids(source_ids=ids)
+        else:
+            ready_ids = self.extraction.ready_extraction_ids()
         ready: list[ReadyTopic] = []
         failure: Exception | None = None
         for session_id, topic_id, part in topics:

@@ -699,6 +699,23 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.plugin.store.sources.latest_user_source(event.unified_msg_origin))
         self.assertFalse(any(row["kind"] == "recall" for row in self.plugin.journal.events))
 
+    async def test_capacity_pressure_defers_user_and_assistant_without_hiding_evidence(self) -> None:
+        await self.restart_plugin(open_to="everyone")
+        self.plugin.services.capacity_service.backpressure = True
+        event = PrivateEvent("first", "deferred-pair")
+        await self.plugin.buffer_message(event)
+        await self.plugin.capture_reply(
+            event, SimpleNamespace(role="assistant", completion_text="reply"),
+        )
+        self.assertFalse(self.plugin.buffer.items)
+        queue = self.plugin.store.extraction
+        self.assertEqual(queue.queue_counts()["deferred"], 2)
+        self.assertEqual(queue.release_deferred(), 2)
+        self.assertEqual(self.plugin.buffer.reload(), 2)
+        rows = self.plugin.buffer.items
+        self.assertEqual({row.role for row in rows}, {"user", "assistant"})
+        self.assertEqual(len({row.topic_id for row in rows}), 1)
+
     async def test_normal_source_failure_keeps_host_delivery_correlated(self) -> None:
         await self.restart_plugin(open_to="everyone")
         event = PrivateEvent("first", "partial-source")

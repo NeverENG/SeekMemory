@@ -457,6 +457,7 @@ class AstrBotPlugin(star.Star):
                 str(self.data_path.parent / "pending.json"),
                 extraction=self.store.extraction,
                 clock=self.clock,
+                defer_reply=self._admit_deferred,
             )
             migrated = self.buffer.migrate_legacy()
             if self.buffer.load_error:
