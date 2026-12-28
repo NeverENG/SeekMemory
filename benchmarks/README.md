@@ -368,6 +368,14 @@ python -m benchmarks.dialogue_quality --holdout --dry-run
 
 在仓库根目录执行。测试只使用合成消息。以下结果各自计数，不与真实模型的问答分数合并。
 
+- `python -m benchmarks.profile_groups` 验证 72 个派生纠错场景。姓名、职业、籍贯与两类独立后半句组合，覆盖 30 个整组流程（含重启和成员变化后拒绝撤销）及 42 个拒绝写入场景。使用 `--repo /path/to/SeekMemory` 对比旧版，保持评测脚本与场景不变。
 - `python -m benchmarks.private_revisions` 在独立 SQLite 实例中验证 120 个纠错、撤销、翻页、遗忘、恢复和重启恢复场景。对照旧版可加 `--repo /path/to/SeekMemory`，两次报告的 evaluator_sha256 应相同。
 - `python -m benchmarks.runtime_million` 在 16 个会话间轮转一百万次接收、回复与交付，复核最早的 100 轮。存储写入与审计为计数替身。报告每个采样点的进程常驻内存（仅 POSIX）、临时文件数量、总字节和最大单文件。检查后半段 RSS 端点增长不超过 8 MiB、单文件不超过 96 MiB、无重复写入且实例释放后文件关闭。短编号场景不会触及配额，极小配额与磁盘故障另见 `tests/test_runtime_replay_index.py`。
 - 在带 AstrBot 4.30.5 的隔离测试环境运行 `python -m benchmarks.astrbot_soak --warmup 16384`，或追加 `--seconds 259200 --interval 20` 做 72 小时观察。真实事件、ProcessStage、插件运行时、抽取队列和 SQLite 参与测试。模型使用计数替身，模拟交付与抽取消费，每轮重复确认一次，每 1024 轮核对累计抽取队列条数。仅在临时目录写入测试数据库，无线上平台调用。长稳进程必须以 PASS 结束后才能报告通过。
+
+## 跨月进展与独立盲评
+
+- `python -m benchmarks.life_threads` 检查 168 项私聊进展与拒绝触发场景。可用 `--repo` 选择待测版本。
+- 在本机启动兼容 Chat Completions 的模型。运行 `python -m benchmarks.life_dialogue --base-url http://127.0.0.1:30289/v1 --model MODEL --repo /path/to/SeekMemory > before.jsonl`。使用同一模型和评测脚本切换代码目录，将另一份输出存入 `after.jsonl`。输出只用于合成对话，含末轮回答，请保存在仓库外或 `.tmp/`。
+- `python -m benchmarks.life_blind before.jsonl after.jsonl .tmp/judging` 随机平衡位置。只把 `blind.json` 交给独立评审，逐行评估事实连续性、倾听边界、自然度和虚构，允许平局。评分锁定后按 `key.json` 中的新版位置解盲。
+- 默认 12 组，两个版本的生成与配对命令都加 `--holdout` 可另测 8 组，使用新输出目录。每组题集前两例逐轮生成，保留最近六轮回答作为历史。其余通过插件注入合成历史，只生成末轮。两组分别报告，盲评只比较末轮。提示包含进展问法示例，开发集参与提示调整，不代表线上表现。
