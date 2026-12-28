@@ -20,6 +20,7 @@ from ...services.self_management import recognizes as manages_memory
 from ...services.continuity import continuity_hint
 from ...services.relationship_expression import TurnExpression, task_format_hint
 from .time import UTC8
+from .turns import PendingReply, PrivateTurns
 from .attention import AttentionHooks
 from .runtime import AstrBotRuntimeAdapter
 from .owner_binding import setup_guide
@@ -35,6 +36,7 @@ class AstrBotHooks:
     def __init__(self, host: HookHost | None = None) -> None:
         self.host = host
         self.clock = getattr(host, "clock", None) or (lambda: 0.0)
+        self.turns = PrivateTurns()
         self._action_attempts: dict = {}
         self._activity = ActivityMonitor()
         self._checks = PlatformChecks()
@@ -55,6 +57,7 @@ class AstrBotHooks:
 
         在宿主工作停止后清理进程内回调关联，避免重启使用上次运行的工具尝试。
         """
+        self.turns = PrivateTurns()
         self._action_attempts.clear()
         self._management_receipts.clear()
         self._accepted_inputs.clear()
@@ -200,6 +203,7 @@ class AstrBotHooks:
                 names=getattr(self._bindings, "_address_names", lambda: ())(),
                 clock=self.clock,
             )
+            self.turns.attach(event, runtime_input, req)
             context = self._bindings.services.runtime.build_context(runtime_input)
             block, info = context.text, context.info
             self._bindings.services.capacity_service.set_context_chars(len(block))
@@ -535,7 +539,8 @@ class AstrBotHooks:
             if not self._may_observe(event):
                 return
             run_id = self._bindings.run_tracer.run_id(event)
-            if not AstrBotRuntimeAdapter.accepts_reply_callback(event, run_id, new_response=True):
+            if (AstrBotRuntimeAdapter.get_extra(event, "_seekmemory_pending_reply") is not None
+                    or not AstrBotRuntimeAdapter.accepts_reply_callback(event, run_id, new_response=True)):
                 return
             try:
                 self._bindings.run_tracer.response(
@@ -551,6 +556,12 @@ class AstrBotHooks:
             text = str(getattr(response, "completion_text", "") or "").strip()
             if not text:
                 return
+            if self._bindings._c("runtime_gate_enabled", False) is True:
+                pending = PendingReply.capture(event, run_id, text, self.turns.generation)
+                if pending:
+                    AstrBotRuntimeAdapter.set_extra(event, "_seekmemory_pending_reply", pending)
+                    self._begin_send_action(event, pending.session_id, run_id, pending.turn_id)
+                    return
             reply = self._bindings.services.runtime.record_reply(
                 run_id=run_id,
                 session_id=str(getattr(event, "unified_msg_origin", "") or ""),
@@ -571,6 +582,49 @@ class AstrBotHooks:
         except Exception:
             logger.error("[seekmemory] reply callback failed, capture not confirmed")
 
+    async def guard_reply(self, event: AstrMessageEvent) -> None:
+        """Veto a superseded private result once, before host decoration finishes.
+
+        只在装饰阶段拦截一次已被新输入取代的私聊结果，不接管后续发送。
+        """
+        host = AstrBotRuntimeAdapter
+        try:
+            if (self._bindings._c("runtime_gate_enabled", False) is not True
+                    or not self._may_observe(event) or not event.is_private_chat()
+                    or getattr(event, "_has_send_oper", False)):
+                return
+            result = event.get_result()
+            if not result or not result.chain or not result.is_llm_result():
+                return
+            run_id = self._bindings.run_tracer.run_id(event)
+            if (not run_id or not host.accepts_reply_callback(event, run_id)
+                    or host.get_extra(event, "_seekmemory_checked_run") == run_id):
+                return
+            pending = host.get_extra(event, "_seekmemory_pending_reply")
+            if (not isinstance(pending, PendingReply) or not pending.matches(event, run_id, self.turns.generation)
+                    or host.get_extra(event, "_streaming_finished", False)
+                    or result.get_plain_text().strip() != pending.text):
+                return
+            host.set_extra(event, "_seekmemory_checked_run", run_id)
+            state = self._bindings.services.runtime.store.get(pending.session_id)
+            if state.last_unread_seq <= pending.cursor:
+                return
+            # stop_event alone leaves a sendable chain in some SDK stages.
+            # 仅调用 stop_event 仍可能在后续宿主阶段留下可发送的消息链。
+            event.stop_event()
+            result.chain.clear()
+            host.set_extra(event, "_seekmemory_failed_run", run_id)
+            host.set_extra(event, "_seekmemory_pending_reply", None)
+            self._finish_send_action(event, ActionStatus.CANCELLED, "superseded")
+            self._bindings.services.runtime.record_error(
+                run_id=run_id, session_id=pending.session_id,
+                decision=host.runtime_action(event), reason=host.runtime_reason(event),
+                error="superseded", user_source_id=pending.user_source_id,
+            )
+            self._maybe_prune_runtime_episodes()
+        except Exception:
+            logger.warning("[seekmemory] could not verify private reply supersession")
+
     async def record_delivery(self, event) -> None:
         """Acknowledge only confirmed host delivery and delegate runtime writeback / 仅确认宿主已证实交付，并委托运行时写回。"""
         if not self._may_observe(event):
@@ -578,6 +632,19 @@ class AstrBotHooks:
         run_id = self._bindings.run_tracer.run_id(event)
         if not AstrBotRuntimeAdapter.accepts_reply_callback(event, run_id):
             return
+        pending = AstrBotRuntimeAdapter.get_extra(event, "_seekmemory_pending_reply")
+        if pending is not None:
+            if not pending.matches(event, run_id, self.turns.generation):
+                return
+            reply = self._bindings.services.runtime.record_reply(
+                run_id=run_id, session_id=pending.session_id, text=pending.text,
+                speaker_id=pending.speaker_id, turn_id=pending.turn_id,
+                reply_to=pending.user_source_id, recall_ids=pending.recall_ids,
+            )
+            if reply is None:
+                return
+            AstrBotRuntimeAdapter.bind_reply(event, reply)
+            AstrBotRuntimeAdapter.set_extra(event, "_seekmemory_pending_reply", None)
         binding = None
         if AstrBotRuntimeAdapter.assistant_source_id(event):
             binding = AstrBotRuntimeAdapter.delivery(event, run_id)
@@ -625,6 +692,9 @@ class AstrBotHooks:
             return
         role = str(getattr(response, "role", "") or "")
         run_id = self._bindings.run_tracer.run_id(event)
+        pending = AstrBotRuntimeAdapter.get_extra(event, "_seekmemory_pending_reply")
+        if role == "err" and pending is not None and not pending.matches(event, run_id, self.turns.generation):
+            return
         if role == "err" and not AstrBotRuntimeAdapter.accepts_reply_callback(event, run_id):
             return
         try:
@@ -637,6 +707,7 @@ class AstrBotHooks:
         # Close the send before fallible audit I/O. RunRecorder owns pending writes.
         # 先结束发送，再写审计。待补写记录由 RunRecorder 管理。
         AstrBotRuntimeAdapter.set_extra(event, "_seekmemory_failed_run", run_id)
+        AstrBotRuntimeAdapter.set_extra(event, "_seekmemory_pending_reply", None)
         AstrBotRuntimeAdapter.set_extra(event, "_seekmemory_delivery", None)
         self._finish_send_action(event, ActionStatus.FAILED, "agent_error")
         self._bindings.services.runtime.record_error(

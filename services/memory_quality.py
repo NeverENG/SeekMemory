@@ -67,6 +67,7 @@ def review(view: PrivateMemories, access: AccessService) -> dict | None:
     if window is None:
         return None
     groups: dict[str, list[str]] = defaultdict(list)
+    equivalent: dict[_Claim, dict[str, str]] = defaultdict(dict)
     claims: dict[str, dict[str, str]] = defaultdict(dict)
     issues = []
     checked = len(window.facts)
@@ -92,6 +93,7 @@ def review(view: PrivateMemories, access: AccessService) -> dict | None:
         # several turns, cannot establish a present contradiction on its own.
         if claim and supported:
             claims[claim.field].setdefault(claim.value, code)
+            equivalent[claim][code] = text
 
     evidence = issues
     issues = []
@@ -101,6 +103,11 @@ def review(view: PrivateMemories, access: AccessService) -> dict | None:
             limited |= len(values) > 4
             issues.append(_issue("conflict", "同一资料项有不同说法，或同一偏好出现相反表述。",
                                  "核对来源日期和版本，区分情况变化与记错。无法确认时保留两者。", list(values.values())))
+    for entries in equivalent.values():
+        if len(set(entries.values())) > 1:
+            limited |= len(entries) > 4
+            issues.append(_issue("duplicate", "多条不同表述的原文分别支持同一项明确说法。",
+                                 "核对各自来源与时间，确认无差异后再决定是否去重。", list(entries)))
     for codes in groups.values():
         if len(codes) > 1:
             limited |= len(codes) > 4

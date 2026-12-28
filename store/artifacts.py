@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import replace
+import hashlib
 import json
 
 try:
@@ -113,6 +114,8 @@ class ArtifactRepository(TreeTransactions, SqliteRepository):
                 if (art.header.lineage.derived_from or self.active_dependents(key, 1)
                         or self.tree_snapshot(key) or self.tree_children(key, 1)):
                     raise VersionError("private fact has dependencies")
+                if reason == "undo private profile correction":
+                    self._verify_correction(key, "private profile correction")
             self._commit_conn(
                 art,
                 expected_revision=expected_revision,
@@ -164,6 +167,68 @@ class ArtifactRepository(TreeTransactions, SqliteRepository):
                 and logged("revise", restored_revision, "private memory control")
                 and logged("forget", restored_revision - 1, _REVIEW_REASON))
 
+    def _verify_private_sources(self, evidence: dict[str, Source]) -> None:
+        marks = ",".join("?" for _ in evidence)
+        rows = self.conn.execute(
+            "SELECT s.id, s.umo, s.at, s.role, s.flags, b.content AS text "
+            "FROM sources s JOIN blobs b ON b.hash = s.blob "
+            f"WHERE s.id IN ({marks})", tuple(evidence),
+        )
+        if {row["id"]: SourceRepository._source_from_row(row) for row in rows} != evidence:
+            raise VersionError("private review evidence changed")
+        if (len({(row.session_id, row.speaker_id) for row in evidence.values()}) != 1
+                or any(row.role != "user" for row in evidence.values())):
+            raise VersionError("private review actor mismatch")
+
+    def _verify_correction(self, key: str, reason: str) -> None:
+        row = self.conn.execute(
+            "SELECT op, reason FROM ledger WHERE entity=? AND op!='reinforce' ORDER BY seq DESC LIMIT 1",
+            (key,),
+        ).fetchone()
+        if not row or row["op"] != "revise" or row["reason"] != reason:
+            raise VersionError("private correction membership changed")
+
+    def commit_profile_group(self, observed: tuple[Artifact, ...], updates: tuple[Artifact, ...],
+                             evidence: dict[str, Source], *, undo: bool) -> None:
+        """Commit exactly one private root and all its direct leaves, or roll back the entire group."""
+        keys = [art.header.id for art in observed]
+        if (not 2 <= len(keys) <= 9 or len(set(keys)) != len(keys) or len(updates) != len(keys)
+                or self.conn.in_transaction or not 1 <= len(evidence) <= 576):
+            raise ValueError("invalid private correction group")
+        root = observed[0].header
+        command = updates[0].header.lineage.sources[-1]
+        prior = root.lineage.sources[-1]
+        group = dump_json([prior if undo else command, keys[0], sorted(keys[1:])])
+        reason = "private profile group " + hashlib.sha256(group.encode()).hexdigest()
+        with self.conn:
+            self.conn.execute("BEGIN IMMEDIATE")
+            self._verify_private_sources(evidence)
+            if self.active_dependents(root.id, 9) != sorted(keys[1:]):
+                raise VersionError("private correction group changed")
+            for old, updated in zip(observed, updates):
+                h, new = old.header, updated.header
+                ids = h.lineage.sources
+                expected = replace(h, revision=h.revision + 1, time=replace(h.time, updated=new.time.updated),
+                                   lineage=replace(h.lineage, sources=(*ids, command)))
+                if (new != expected or self.get(h.id) != old or h.family != "memory"
+                        or h.scope != "private" or h.state != "active" or h.shareable == "secret"
+                        or h.subject_id != root.subject_id or h.said_by != root.said_by
+                        or h.lineage.derived_from != (() if h == root else (root.id,))
+                        or (h != root and self.active_dependents(h.id, 1))
+                        or self.tree_snapshot(h.id) or self.tree_children(h.id, 1)
+                        or not 1 <= len(ids) < 64 or len(set(ids)) != len(ids) or command in ids
+                        or set(self.current_evidence_ids(h.id, 65)) != set(ids)
+                        or not set(new.lineage.sources).issubset(evidence)):
+                    raise VersionError("private correction changed")
+                if undo:
+                    if ids[-1] != prior:
+                        raise VersionError("private correction source changed")
+                    self._verify_correction(h.id, reason)
+            for old, updated in zip(observed, updates):
+                self._commit_conn(updated, expected_revision=old.header.revision, op="revise",
+                                  reason=("undo " if undo else "") + reason,
+                                  source_ids=updated.header.lineage.sources)
+
     def commit_reviewed_forget(self, observed: tuple[Artifact, ...], updates: tuple[Artifact, ...],
                                evidence: dict[str, Source]) -> None:
         """Guard the retained head as well as every target in a single bounded transaction."""
@@ -183,17 +248,7 @@ class ArtifactRepository(TreeTransactions, SqliteRepository):
                         or set(self.current_evidence_ids(h.id, 65)) != set(h.lineage.sources)
                         or not set(h.lineage.sources).issubset(evidence)):
                     raise VersionError("private review changed")
-            marks = ",".join("?" for _ in evidence)
-            rows = self.conn.execute(
-                "SELECT s.id, s.umo, s.at, s.role, s.flags, b.content AS text "
-                "FROM sources s JOIN blobs b ON b.hash = s.blob "
-                f"WHERE s.id IN ({marks})", tuple(evidence),
-            )
-            if {row["id"]: SourceRepository._source_from_row(row) for row in rows} != evidence:
-                raise VersionError("private review evidence changed")
-            if (len({(row.session_id, row.speaker_id) for row in evidence.values()}) != 1
-                    or any(row.role != "user" for row in evidence.values())):
-                raise VersionError("private review actor mismatch")
+            self._verify_private_sources(evidence)
             for old, updated in zip(observed[1:], updates):
                 h, new = old.header, updated.header
                 ids = new.lineage.sources

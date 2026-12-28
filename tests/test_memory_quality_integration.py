@@ -102,6 +102,15 @@ class MemoryQualityTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(report["conflict"], 1)
         self.assertEqual(len(report["issues"][0]["codes"]), 2)
 
+    async def test_paraphrase_needs_independent_current_evidence(self):
+        self.add("historic", "主人叫林海", original="我以前叫林海")
+        self.assertFalse(self.inspect()["issues"])
+        self.add("current", "用户叫林海")
+        report = self.inspect()
+        self.assertEqual(report["duplicate"], 1)
+        self.assertEqual(len(report["issues"][0]["codes"]), 2)
+        self.assertNotIn("林海", str(report))
+
     async def test_bounded_window_and_no_uncapped_reads(self):
         for index in range(119):
             self.add(f"item{index}", f"我收藏第{index}枚徽章")

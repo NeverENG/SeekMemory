@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from . import followups
+from .policy.attention import PRIVATE_PAUSE_SECONDS
 from .contracts import AttentionDecision, AttentionLevel, RunDecision, RuntimeInput, SessionState, WakeAction
 
 MAX_FOLLOWUP_SPEAKERS = 64
@@ -65,6 +66,11 @@ def apply_attention(state: SessionState, policy_decision: AttentionDecision,
                     state.proactive_due_at = 0.0
             elif decision.reason == "no_reply_requested" and not state.next_retry_at:
                 state.wait_until = 0.0
+    if decision.reason == "reply_paused" and decision.attention is AttentionLevel.PRIVATE:
+        # An explicit pause has no auto-send deadline / 主动暂停不安排自动发送。
+        state.wait_until = state.next_retry_at = 0.0
+        state.quiet_until = max(state.quiet_until, moment + PRIVATE_PAUSE_SECONDS)
+        return state
     if wait_seconds > 0 and decision.action in (
         WakeAction.OBSERVE,
         WakeAction.WAIT,

@@ -10,11 +10,37 @@ from pathlib import Path
 from unittest.mock import patch
 
 from adapters.loopback.runtime import MemoryService
+from adapters.loopback.session_window import SessionWindow
 from adapters.loopback.runtime_ingress import RuntimeIngress
 from app.runtime import InMemoryStateStore, SessionState
 
 
 class SessionCapacityTest(unittest.TestCase):
+    def test_window_restores_cold_cursors_after_multiple_rotations(self) -> None:
+        store = SessionWindow(capacity=3)
+        self.addCleanup(store._cold.close)
+        for lap in range(3):
+            for key in map(str, range(1200)):
+                self.assertTrue(store.prepare(key))
+                state = store.get(key)
+                self.assertEqual((state.revision, state.read_through_seq), (lap, lap))
+                state.last_unread_seq = state.read_through_seq = state.revision = lap + 1
+                store.put(state)
+        self.assertEqual(store.session_count, 3)
+
+    def test_pending_work_and_storage_errors_block_rotation(self) -> None:
+        store = SessionWindow(capacity=1)
+        self.addCleanup(store._cold.close)
+        for fields in (dict(unread_count=1), dict(proactive_due_at=10), dict(wait_until=1e12),
+                       dict(next_retry_at=30), dict(followup_due={"a": 1})):
+            store.put(SessionState("busy", **fields))
+            self.assertFalse(store.prepare("other"))
+        store.put(SessionState("busy", revision=99))
+        for method in ("get", "__setitem__"):
+            with patch.object(type(store._cold), method, side_effect=OSError()):
+                self.assertFalse(store.prepare("other"))
+                self.assertEqual(store.get("busy").revision, 99)
+
     def test_store_refuses_both_allocation_paths_but_allows_existing_updates(self) -> None:
         store = InMemoryStateStore(capacity=1)
         store.get("old")
@@ -209,7 +235,11 @@ class LiveRuntimeIngressTest(unittest.TestCase):
         first = dict(delivery, session_id="lane-0", read_through_seq=1, user_source_id="source-1")
         self.assertEqual(ingress.event(first)[0], 200)
         # Even a fully read lane must retain its high-water mark after receipt eviction.
-        self.assertEqual(ingress.event(self._user())[0], 503)
+        status, parked = ingress.event(self._user())
+        self.assertEqual(status, 200)
+        self.assertEqual(ingress.event(first), (409, {"error": "delivery_cursor_mismatch"}))
+        self.assertEqual(ingress.event(dict(delivery, read_through_seq=1,
+                                            user_source_id=parked["source_id"]))[0], 200)
         newer = self._user()
         newer["input"]["session_id"] = "lane-0"
         newer["event_id"] = "new"

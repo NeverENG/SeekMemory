@@ -12,6 +12,8 @@ class Main(AstrBotPlugin):
     inject_memory = _HOOKS["inject_memory"]
     buffer_message = _HOOKS["buffer_message"]
     capture_reply = _HOOKS["capture_reply"]
+    if "guard_reply" in _HOOKS:
+        guard_reply = _HOOKS["guard_reply"]
     record_delivery = _HOOKS["record_delivery"]
     observe_agent_begin = _HOOKS["observe_agent_begin"]
     observe_agent_done = _HOOKS["observe_agent_done"]

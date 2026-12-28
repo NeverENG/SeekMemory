@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from importlib import import_module
 from pathlib import Path
+from dataclasses import replace
 import sys
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -77,13 +78,13 @@ class DialogueCorrectionTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.plugin.cache.get("profile").header.revision, 1)
         self.assertEqual(self.db.artifacts.get("profile").header.revision, 1)
 
-    def _add_name(self, key, *, other_session=False, derived=False):
+    def _add_name(self, key, *, other_session=False, derived=False, parent="profile", hobby="摄影"):
         session = "other:FriendMessage:speaker" if other_session else self.session
-        text = "我喜欢摄影" if derived else "我叫任宇"
+        text = "我喜欢" + hobby if derived else "我叫任宇"
         row = Source(key, key, session, "speaker", "user", text, self.original.at)
         self.db.sources.append_sources([row])
         ids = ("old", key) if derived else (key,)
-        lineage = Lineage(sources=ids, derived_from=("profile",) if derived else ())
+        lineage = Lineage(sources=ids, derived_from=(parent,) if derived else ())
         fact = "他叫林海，喜欢摄影" if derived else "他叫任宇"
         art = make("memory", {"level": "fact", "text": fact}, id=key,
                    subject_id="speaker", said_by="speaker", scope="private", lineage=lineage)
@@ -99,8 +100,85 @@ class DialogueCorrectionTest(unittest.IsolatedAsyncioTestCase):
         self._add_name("conflict")
         self.assertIn("未能确认", await self.send("你记错了，我叫林溪"))
 
-    async def test_active_dependent_blocks_correction_without_partial_revision(self):
+    async def test_direct_dependents_follow_correction_and_group_undo(self):
+        for key in ("first", "second"):
+            self._add_name(key, derived=True)
+        self.assertIn("已保存", await self.send("你记错了，我叫林溪"))
+        for key in ("first", "second"):
+            updated = self.db.artifacts.get(key)
+            self.assertEqual(updated.payload["text"], "用户叫林溪，喜欢摄影")
+            self.assertEqual(self.plugin.cache.get(key), updated)
+            self.assertEqual(updated.header.lineage.sources[-1],
+                             self.db.artifacts.get("profile").header.lineage.sources[-1])
+        self.plugin.cache.load()
+        self.assertIn("已恢复", await self.send("撤销上次姓名更正"))
+        for key in ("first", "second"):
+            self.assertEqual(self.plugin.cache.get(key).payload["text"], "他叫林海，喜欢摄影")
+            self.assertEqual(self.db.artifacts.get(key).header.revision, 3)
+        self.assertTrue(self.db.ledger.verify())
+
+        self.assertIn("已保存", await self.send("你记错了，我叫江川"))
+        self.assertIn("已恢复", await self.send("撤销上次姓名更正"))
+        self.assertEqual(self.db.artifacts.get("second").header.revision, 5)
+
+    async def test_unsupported_tail_and_nested_dependency_leave_group_unchanged(self):
+        self._add_name("first", derived=True)
+        self._add_name("nested", derived=True, parent="first")
+        self.assertIn("未能确认", await self.send("你记错了，我叫林溪"))
+        self.assertEqual(self.db.artifacts.get("first").header.revision, 1)
+
+    async def test_disagreeing_tail_evidence_does_not_allow_partial_revision(self):
+        self._add_name("first", derived=True)
+        self._add_name("second", derived=True, hobby="书法")
+        self.assertIn("未能确认", await self.send("你记错了，我叫林溪"))
+        self.assertEqual(self.db.artifacts.get("first").header.revision, 1)
+
+    async def test_late_dependency_blocks_group_commit(self):
+        self._add_name("first", derived=True)
+        commit = self.db.artifacts.commit_profile_group
+
+        def concurrent_write(*args, **kwargs):
+            self._add_name("late", derived=True)
+            commit(*args, **kwargs)
+
+        with patch.object(self.db.artifacts, "commit_profile_group", side_effect=concurrent_write):
+            self.assertIn("未能确认", await self.send("你记错了，我叫林溪"))
+        for key in ("profile", "first", "late"):
+            self.assertEqual(self.db.artifacts.get(key).header.revision, 1)
+
+    async def test_dropped_dependency_cannot_be_undone_as_a_single_fact(self):
         self._add_name("dependent", derived=True)
+        self.assertIn("已保存", await self.send("你记错了，我叫林溪"))
+        child = self.db.artifacts.get("dependent")
+        archived = replace(child, header=replace(child.header, state="forgotten", revision=3))
+        self.db.artifacts.commit(archived, expected_revision=2, op="forget",
+                                 source_ids=child.header.lineage.sources)
+        self.plugin.cache.load()
+        self.assertIn("未能确认", await self.send("撤销上次姓名更正"))
+        self.assertEqual(self.db.artifacts.get("profile").header.revision, 2)
+
+    async def test_group_failure_rolls_back_cache_versions_and_ledger(self):
+        self._add_name("dependent", derived=True)
+        before = list(self.db.ledger.entries())
+        commit = self.db.artifacts._commit_conn
+        written = []
+
+        def write(art, **kwargs):
+            written.append(art.header.id)
+            commit(art, **kwargs)
+            if len(written) == 2:
+                raise RuntimeError("storage failed")
+
+        with patch.object(self.db.artifacts, "_commit_conn", side_effect=write):
+            self.assertIn("未能确认", await self.send("你记错了，我叫林溪"))
+        self.assertEqual(written, ["profile", "dependent"])
+        for key in written:
+            self.assertEqual(self.plugin.cache.get(key).header.revision, 1)
+            self.assertEqual(self.db.artifacts.get(key).header.revision, 1)
+        self.assertEqual(list(self.db.ledger.entries()), before)
+
+    async def test_foreign_dependent_blocks_correction_without_partial_revision(self):
+        self._add_name("dependent", derived=True, other_session=True)
         before = list(self.db.ledger.entries())
         self.assertIn("未能确认", await self.send("你记错了，我叫林溪"))
         self.assertEqual(self.db.artifacts.get("profile").header.revision, 1)

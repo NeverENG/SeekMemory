@@ -13,7 +13,8 @@ import math
 import time
 from typing import Callable
 
-from app.runtime import AgentRuntime, InMemoryStateStore
+from app.runtime import AgentRuntime
+from .session_window import SessionWindow
 from adapters.host_gateway import HostGateway, HostRequest
 
 
@@ -126,7 +127,7 @@ class RuntimeIngress:
         self._inputs: OrderedDict[tuple[str, str], _InputReceipt] = OrderedDict()
         self._cursors: dict[tuple[str, int], str] = {}
         # The live memory store remains authoritative; runtime decision state is process-local.
-        self._sessions = InMemoryStateStore(capacity=_SESSION_CAPACITY)
+        self._sessions = SessionWindow(capacity=_SESSION_CAPACITY)
         self.runtime = AgentRuntime(self._sessions, clock=time.time)
 
     def diagnostics(self) -> dict:
@@ -190,7 +191,7 @@ class RuntimeIngress:
                     }
             # Single worker: no concurrent allocation between preflight and observation.
             # Do not reserve a slot on a failed Source capture.
-            if not self._sessions.can_accept(event.session_id):
+            if not self._sessions.prepare(event.session_id):
                 return 503, {"error": "session_capacity"}
             # The fixed subject can label a whole group. Only bind private owner
             # events with stable IDs, preserving legacy content-derived Source IDs.
@@ -254,10 +255,13 @@ class RuntimeIngress:
                 source = self._cursors.get((body["session_id"], read_through_seq))
                 if not source or source != body.get("user_source_id"):
                     return 409, {"error": "delivery_cursor_mismatch"}
-            if self.runtime.delivery_completed(body["session_id"], body["run_id"]):
-                return 200, {"accepted": True, "replayed": True}
+            try:
+                if self.runtime.delivery_completed(body["session_id"], body["run_id"]):
+                    return 200, {"accepted": True, "replayed": True}
+            except OSError:
+                return 503, {"error": "delivery_unavailable"}
             # A delivery without a cursor can also create a session via write-back.
-            if not self._sessions.can_accept(body["session_id"]):
+            if not self._sessions.prepare(body["session_id"]):
                 return 503, {"error": "session_capacity"}
             try:
                 self.runtime.record_delivery(

@@ -25,7 +25,7 @@ def _register(main_module: str, name: str, decorator, component: str = "hooks"):
 
 def build_astrbot_hooks(main_module: str) -> dict:
     """Return the existing ordered hook registrations for the real plugin module / 为真实插件模块返回既有顺序的钩子注册。"""
-    return {
+    hooks = {
         "inject_memory": _register(
             main_module, "inject_memory", filter.on_llm_request()
         ),
@@ -62,3 +62,7 @@ def build_astrbot_hooks(main_module: str) -> dict:
             component="attention",
         ),
     }
+    decorate = getattr(filter, "on_decorating_result", None)
+    if callable(decorate):
+        hooks["guard_reply"] = _register(main_module, "guard_reply", decorate())
+    return hooks

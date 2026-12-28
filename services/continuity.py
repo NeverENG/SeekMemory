@@ -9,6 +9,7 @@ from typing import Protocol, TYPE_CHECKING
 
 from .life_goals import GOALS, GoalStep, goal_hint, goal_step
 from .life_progress import Stage, progress_hint, progress_stage
+from .life_threads import THREADS
 from .relationship_expression import Expression, TurnExpression
 
 if TYPE_CHECKING:
@@ -38,7 +39,7 @@ _QUESTIONS = {
     "演出": "演出那边还顺利吗？",
 }
 _TOPICS = "|".join(_QUESTIONS)
-_NAMED_TOPICS = "|".join((*_QUESTIONS, *GOALS))
+_NAMED_TOPICS = "|".join(dict.fromkeys((*_QUESTIONS, *GOALS, *THREADS)))
 _RESUME = r"(?:我们|咱们|我想|我还想)?(?:(?:继续|接着)聊(?:聊)?|再?聊聊)"
 _PERIOD = (
     r"(?:我)?(?:上周|上个?星期|上个?月)"
@@ -96,6 +97,8 @@ def _named_hint(reader: ContinuityReader, *, session: str, speaker: str, source_
     found = False
     stages: list[Stage] = []
     steps: list[GoalStep] = []
+    thread = THREADS.get(target)
+    updates: list[int] = []
     for page in pages:
         for row in page:
             when = _time(row, now)
@@ -113,13 +116,13 @@ def _named_hint(reader: ContinuityReader, *, session: str, speaker: str, source_
             if row.role != "user" or row.speaker_id != speaker:
                 return ""
             line = row.text.strip()
-            if target not in line:
+            if target not in line and not (thread and thread.mentions.search(line)):
                 if (not found and (_STOP.search(line) or _RESULT.search(line))
                         and not _OTHER_CLOSED.fullmatch(line)):
                     return ""
                 continue
             # Even an older mention can make the reference ambiguous.
-            if found or when >= previous_mention or len(stages) + len(steps) + 2 > limit:
+            if found or when >= previous_mention or len(stages) + len(steps) + len(updates) + 2 > limit:
                 return ""
             previous_mention = when
             if not set(reader.evidence_entities(row.id)).issubset(disclosed):
@@ -130,6 +133,16 @@ def _named_hint(reader: ContinuityReader, *, session: str, speaker: str, source_
                     return ""
                 steps.append(step)
                 continue
+            if thread:
+                milestone = thread.step(line)
+                if milestone:
+                    updates.append(milestone)
+                    continue
+                if milestone == 0 and updates:
+                    if when >= until or now - when < timedelta(hours=8):
+                        return ""
+                    found = True
+                    continue
             if stage := progress_stage(line, target):
                 stages.append(stage)
                 continue
@@ -138,7 +151,11 @@ def _named_hint(reader: ContinuityReader, *, session: str, speaker: str, source_
                     or not _due(plan["day"], when, now)):
                 return ""
             found = True
-    if steps:
+    if thread and updates:
+        if not found or stages:
+            return ""
+        progress = thread.hint(target, period, updates)
+    elif steps:
         if previous_mention >= until or now - previous_mention < timedelta(hours=8):
             return ""
         progress = goal_hint(target, period, steps)
@@ -146,8 +163,10 @@ def _named_hint(reader: ContinuityReader, *, session: str, speaker: str, source_
         progress = progress_hint(target, period, stages) if stages else ""
     else:
         return ""
-    if (stages or steps) and not progress:
+    if (stages or steps or updates) and not progress:
         return ""
+    if target in ("和朋友", "跟朋友"):
+        target = "朋友"
     if listen and listen["share"]:
         return (f"【跨天续聊】对方想自己讲{period}的{target}。只表达你愿意听对方讲{target}的事，"
                 "让对方慢慢说。用口语陈述句，不追问、不给建议、不复述细节，不猜测结果。")
