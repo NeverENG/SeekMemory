@@ -33,7 +33,7 @@ def rss_kib() -> int | None:
 
 
 def measure(turns: int) -> dict:
-    """Report sampled resident memory, open scratch files and oldest receipt checks."""
+    """Report sampled resident memory, open scratch files and receipt replay checks."""
     if turns < 100:
         raise ValueError("at least 100 turns required")
     files = weakref.WeakSet()
@@ -69,10 +69,15 @@ def measure(turns: int) -> dict:
                                     assistant_source_id=reply.assistant_source_id)
             if i + 1 in (512, 513, 10000, turns // 2, turns) or (i + 1) % 100000 == 0:
                 sample(i + 1)
-        for i in range(100):
+        # A long run can age the earliest IDs out of the three-generation
+        # window. Replay a cold cohort as well as the hot tail, without
+        # requiring already expired IDs to remain globally unique.
+        oldest = max(0, turns - 1_000_000)
+        print(json.dumps(dict(replay_from=oldest, replay_tail=turns - 100)), flush=True)
+        for i in (*range(oldest, oldest + 100), *range(turns - 100, turns)):
             lane = f"s{i % 16}"
             if not runtime.delivery_completed(lane, f"r{i}"):
-                raise AssertionError("lost old delivery")
+                raise AssertionError("lost retained delivery")
             recorder.record_user(session_id=lane, text="synthetic", speaker_id="", event_id=f"t{i}")
             runtime.record_reply(run_id=f"r{i}", session_id=lane, text="synthetic",
                                  speaker_id="bot", turn_id=f"a{i}")
@@ -80,7 +85,8 @@ def measure(turns: int) -> dict:
     gc.collect()
     checks = dict(exact_writes=sink.writes == 2 * turns, exact_audits=sink.audits == turns,
                   cleanup=all(f.closed for f in files),
-                  scratch_bound=max(s["largest"] for s in samples) <= 96 * 1024**2)
+                  scratch_bound=all(s["largest"] <= 24 * 1024**2 and s["files"] <= 12
+                                    and s["temp_bytes"] <= 288 * 1024**2 for s in samples))
     if turns >= 20000 and samples[-1]["rss_kib"] is not None:
         mid = next(s for s in samples if s["turns"] == turns // 2)
         checks["rss_growth"] = samples[-1]["rss_kib"] - mid["rss_kib"] <= 8192
