@@ -15,6 +15,22 @@ class ProjectTest(unittest.IsolatedAsyncioTestCase):
     return_prompt = fixture.ContinuityTest.return_prompt
     accept = fixture.fixture.FollowupTest.accept
 
+    async def test_recap_keeps_pending_feedback_after_other_peoples_updates(self):
+        for line in ("我开始写短篇", "我的短篇还在等反馈", "我同事收到了修改意见", "要是没消息我就撤稿"):
+            await self.accept(line)
+            self.now += 3600
+        prompt = await self.return_prompt("上周的短篇，聊到哪了？", seconds=7 * 86400)
+        self.assertIn("还在等待反馈", prompt)
+        self.assertNotIn("同事", prompt)
+
+    async def test_mixed_stop_takes_priority_over_irrelevant_results(self):
+        for line in ("我开始写短篇", "我的短篇还在等反馈", "我朋友收到反馈了，别再问我"):
+            await self.accept(line)
+            self.now += 3600
+        prompt = await self.return_prompt("上周的短篇，还记得聊到哪了吗？", seconds=7 * 86400)
+        self.assertNotIn("【跨天续聊】", prompt)
+        self.assertIn("不要编造", prompt)
+
     async def test_missing_topic_gets_only_a_content_free_prompt(self):
         prompt = await self.return_prompt("接着聊上个月的木偶戏吧")
         self.assertIn("不要假装记得", prompt)

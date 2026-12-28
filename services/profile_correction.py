@@ -11,6 +11,7 @@ from typing import Protocol, runtime_checkable
 from .personal_statement import CATEGORIES, replacement, statement
 from .ports import ArtifactCache, ArtifactStore, SourceStore
 from .profile_assertion import asserts_current, safe_value
+from .profile_evidence import assertion_ids
 try:
     from ..core.domain.memory.artifact import Artifact, revise
     from ..core.domain.memory.source import Source
@@ -128,21 +129,28 @@ def _previous_payload(artifacts: ArtifactStore, current: Artifact) -> dict | Non
 
 def _last_correction(matches: list[tuple[Artifact, str]], sources: SourceStore,
                      session: str, speaker: str, field: str) -> list[tuple[Artifact, str]]:
-    """Multiple preferences can coexist. Only a unique latest correction can be undone."""
+    """Only a unique latest correction can disambiguate coexisting facts."""
     if len(matches) > 64:
         return []
     ids = [art.header.lineage.sources[-1] for art, _ in matches if art.header.lineage.sources]
     rows = sources.sources_by_ids(ids)
     times = {}
+    qualified = set()
     for key, row in rows.items():
         if row.role != "user" or row.speaker_id != speaker or row.session_id != session:
             continue
         parsed = parse_correction(row.text)
         if parsed and parsed.field == field:
             times[key] = _stamp(row.at)
+            if parsed.previous:
+                qualified.add(key)
     if not times:
         return []
     latest = max(times.values())
+    # A disputed profile can only have been safely disambiguated by naming
+    # its previous value. Never infer an undo target from an unqualified edit.
+    if field in _FACT and any(key not in qualified for key, at in times.items() if at == latest):
+        return []
     return [(art, old) for art, old in matches if art.header.lineage.sources
             and times.get(art.header.lineage.sources[-1]) == latest]
 
@@ -193,7 +201,8 @@ def _group_revision(artifacts: ArtifactStore, sources: SourceStore, keys: list[s
     if (not isinstance(artifacts, ProfileGroups) or len(keys) > 8 or request.field not in _FACT
             or set(root.payload) - {"level", "text", "tags"} or h.said_by != h.subject_id):
         return ()
-    if not _supported_profile(ids, evidence, request.field, old, strict=not request.undo):
+    if not _supported_profile(assertion_ids(artifacts, root, evidence), evidence,
+                              request.field, old, strict=not request.undo):
         return ()
     observed, updates = [root], [updated]
     evidence = {**evidence, row.id: row}
@@ -260,9 +269,13 @@ def apply_correction(request: Correction, *, artifacts: ArtifactStore, cache: Ar
     # Keep historical parsing available for undo, including legacy revisions
     # which the stricter write grammar would no longer authorize.
     check_field = not request.undo and request.field in _FACT
-    if check_field and not safe_value(request.field, request.value,
-                                      bare_call=_PREFIX.sub("", row.text.strip()).startswith("我叫")):
-        return ()
+    if check_field:
+        body = _PREFIX.sub("", row.text.strip()).rstrip("。！!")
+        if not safe_value(request.field, request.value, bare_call=body.startswith("我叫"),
+                          paired_call=bool(_PAIR.fullmatch(body))):
+            return ()
+        if request.field == "origin" and body.startswith("我是") and not asserts_current(body, "origin", request.value):
+            return ()
     subjects = profile_subjects(speaker, owner_id)
     matches = []
     for subject in subjects:
@@ -291,14 +304,14 @@ def apply_correction(request: Correction, *, artifacts: ArtifactStore, cache: Ar
                 return ()
             if not request.previous or old == request.previous:
                 matches.append((art, old))
-    if request.undo and request.field in CATEGORIES.values() and len(matches) > 1:
+    if request.undo and len(matches) > 1:
         matches = _last_correction(matches, sources, session, speaker, request.field)
     if len(matches) != 1:
         return ()
     art, old = matches[0]
     h = art.header
     ids = h.lineage.sources
-    if (not ids or len(ids) >= 64 or source_id in ids or request.value == old
+    if (not ids or len(ids) > (63 if request.undo else 62) or source_id in ids or request.value == old
             or artifacts.get(h.id) != art):
         return ()
     evidence = sources.sources_by_ids(list(ids))
@@ -324,8 +337,8 @@ def apply_correction(request: Correction, *, artifacts: ArtifactStore, cache: Ar
             return _group_revision(artifacts, sources, keys, art, replacement, evidence, row, request, old)
     # Legacy standalone facts may use third-person profile snapshots as evidence.
     # Derived groups above always require first-person statements.
-    if check_field and not _supported_profile(ids, evidence, request.field, old, strict=True,
-                                              first_person=False):
+    if check_field and not _supported_profile(assertion_ids(artifacts, art, evidence), evidence,
+                                              request.field, old, strict=True, first_person=False):
         return ()
     artifacts.commit(replacement, expected_revision=h.revision, op="revise",
                      reason="undo private profile correction" if request.undo else "private profile correction",

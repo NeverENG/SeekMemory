@@ -112,7 +112,9 @@ runtime_gate_enabled 默认 false。关闭时，等待和后台 deferred dispatc
 
 RuntimeWorker 的轮询/主动派发失败诊断仅记录事件码与异常类型，不传入会话 ID 或异常正文；失败仍隔离到该次任务，其他 lane 可继续执行。
 
-RunRecorder 是 Source、pending projection、checkpoint 和 episode 的唯一运行时写回协调者，以 run_id 和确定性 Source ID 防止重复回调重复写入。runtime_episodes 是追加式业务审计元数据；RunTracer/TraceStore 是受字段白名单约束的诊断时间线。二者不保存对话正文，不互相替代。
+RunRecorder 是 Source、pending projection、checkpoint 和 episode 的唯一运行时写回协调者，以 (session_id, run_id) 和确定性 Source ID 防止重复回调重复写入。runtime_episodes 是追加式业务审计元数据；RunTracer/TraceStore 是受字段白名单约束的诊断时间线。二者不保存对话正文，不互相替代。
+
+普通运行审计的唯一约束按会话和运行编号组合执行。升级保留已有记录，允许不同会话使用相同运行编号。跨会话出现重号后无法直接恢复旧的全局唯一索引。升级前备份数据库并排空待补写，旧运行时无法隔离这些编号。
 
 AstrBot 的注意力入口在首次观察时同时保存决策和该条输入的已读上限。缓冲回调即使逆序到达，也只沿用匹配该事件编号、会话、发送者和正文指纹的观察结果。旧回复的送达不能确认后来的消息或清除后来的等待。没有稳定编号时，只在原事件内部复用，不能据此识别跨事件重放。
 

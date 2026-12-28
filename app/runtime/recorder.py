@@ -92,15 +92,14 @@ class _CompletedTurn:
 
 @dataclass(frozen=True, slots=True)
 class _CompletedReply:
-    """Keep the replay fields without repeating the run ID stored in the index."""
+    """Keep only fields not already available in the session and run key."""
 
-    session_id: str
     turn_id: str
     assistant_source_id: str
     response_chars: int
 
-    def receipt(self, run_id: str) -> RecordedReply:
-        return RecordedReply(run_id, self.session_id, self.turn_id, self.assistant_source_id, self.response_chars)
+    def receipt(self, key: tuple[str, str]) -> RecordedReply:
+        return RecordedReply(key[1], key[0], self.turn_id, self.assistant_source_id, self.response_chars)
 
 
 @dataclass
@@ -141,14 +140,14 @@ class RunRecorder:
         self._turns = ReceiptWindow[str, _CompletedTurn](
             lambda t: [t.turn_id, t.topic_id, t.replayed], lambda row: _CompletedTurn(*row),
         )
-        self._replies = ReceiptWindow[str, _CompletedReply](
-            lambda r: [r.session_id, r.turn_id, r.assistant_source_id, r.response_chars],
+        self._replies = ReceiptWindow[tuple[str, str], _CompletedReply](
+            lambda r: [r.turn_id, r.assistant_source_id, r.response_chars],
             lambda row: _CompletedReply(*row),
         )
-        self._episodes = ReplaySet[str](rotate=True)
+        self._episodes = ReplaySet[tuple[str, str]](rotate=True)
         self._pending_turns: dict[str, _SourceWriteback] = {}
-        self._pending_replies: dict[str, _SourceWriteback] = {}
-        self._pending_episodes: dict[str, EpisodeRecord] = {}
+        self._pending_replies: dict[tuple[str, str], _SourceWriteback] = {}
+        self._pending_episodes: dict[tuple[str, str], EpisodeRecord] = {}
 
     def ensure_reply_capacity(self) -> None:
         """Check writeback pressure before starting an external reply / 发送前拒绝已满的待补写队列。"""
@@ -229,7 +228,8 @@ class RunRecorder:
         source_suffix: str = "assistant",
     ) -> RecordedReply:
         """Write assistant evidence, projection and explicit hits; retry missing stages only / 写入助手证据、投影及显式命中，仅重试未完成阶段。"""
-        key = str(run_id or "").strip() or self.new_run_id()
+        session = str(session_id or "")
+        key = (session, str(run_id or "").strip() or self.new_run_id())
         existing = self._replies.get(key)
         if existing is not None:
             return existing.receipt(key)
@@ -237,7 +237,6 @@ class RunRecorder:
         clean = str(text or "").strip()
         if not clean:
             raise ValueError("assistant reply text is empty")
-        session = str(session_id or "")
         speaker = str(speaker_id or "")
         moment = str(at or self.clock())
         turn = str(turn_id or "").strip()
@@ -275,26 +274,28 @@ class RunRecorder:
         )
         return self._finish_reply(key, progress)
 
-    def prepared_reply(self, run_id: str) -> RecordedReply | None:
+    def prepared_reply(self, run_id: str, *, session_id: str) -> RecordedReply | None:
         """Read prepared identity even while Source/projection writes are pending.
 
         原始消息或投影待补写时也能读取已准备编号，不表示写入已经成功。
         """
-        completed = self._replies.get(run_id)
+        key = (session_id, run_id.strip())
+        completed = self._replies.get(key)
         if completed is not None:
-            return completed.receipt(run_id)
-        progress = self._pending_replies.get(run_id)
+            return completed.receipt(key)
+        progress = self._pending_replies.get(key)
         if progress is None:
             return None
         source = progress.source
-        return RecordedReply(run_id, source.session_id, source.turn_id, source.id, len(source.text))
+        return RecordedReply(key[1], source.session_id, source.turn_id, source.id, len(source.text))
 
-    def resume_reply(self, run_id: str) -> RecordedReply | None:
+    def resume_reply(self, run_id: str, *, session_id: str) -> RecordedReply | None:
         """Complete pending stages before recording delivery audit / 记录交付审计前补完回复阶段。"""
-        progress = self._pending_replies.get(run_id)
+        key = (session_id, run_id.strip())
+        progress = self._pending_replies.get(key)
         if progress is not None:
-            return self._finish_reply(run_id, progress)
-        return self.prepared_reply(run_id)
+            return self._finish_reply(key, progress)
+        return self.prepared_reply(run_id, session_id=session_id)
 
     def record_delivery(
         self,
@@ -440,8 +441,9 @@ class RunRecorder:
         assistant_source_id: str = "",
         at: str = "",
     ) -> None:
-        key = str(run_id or "").strip()
-        if key and key in self._episodes:
+        run = str(run_id or "").strip()
+        key = (str(session_id or ""), run or self.new_run_id())
+        if run and key in self._episodes:
             return
         if self.episodes is None:
             return
@@ -458,22 +460,21 @@ class RunRecorder:
             error=str(error or ""),
             user_source_id=str(user_source_id or ""),
             assistant_source_id=str(assistant_source_id or ""),
-            run_id=key,
+            run_id=run,
         )
-        pending_key = key or self.new_run_id()
-        if pending_key not in self._pending_episodes:
+        if key not in self._pending_episodes:
             if len(self._pending_episodes) >= _MAX_PENDING:
                 raise OSError("writeback_full")
             self._episodes.ensure_capacity()
-        episode = self._pending_episodes.setdefault(pending_key, episode)
-        self._finish_episode(pending_key, episode)
+        episode = self._pending_episodes.setdefault(key, episode)
+        self._finish_episode(key, episode)
 
-    def _finish_episode(self, key: str, episode: EpisodeRecord) -> None:
+    def _finish_episode(self, key: tuple[str, str], episode: EpisodeRecord) -> None:
         if episode.run_id:
             self._episodes.ensure_capacity()
         self.episodes.record(episode)
         if episode.run_id:
-            self._episodes.add(episode.run_id)
+            self._episodes.add(key)
         self._pending_episodes.pop(key, None)
 
     def _write_source(self, progress: _SourceWriteback) -> None:
@@ -504,7 +505,7 @@ class RunRecorder:
         self._pending_turns.pop(key, None)
         return result
 
-    def _finish_reply(self, key: str, progress: _SourceWriteback) -> RecordedReply:
+    def _finish_reply(self, key: tuple[str, str], progress: _SourceWriteback) -> RecordedReply:
         """Complete reply stages, retaining successful reinforcement IDs / 完成回复阶段，保留已完成强化编号。"""
         self._replies.ensure_capacity()
         self._write_source(progress)
@@ -517,14 +518,14 @@ class RunRecorder:
                     self.checkpoint.record(art, at=progress.source.at)
                 progress.reinforced.add(art_id)
         source = progress.source
-        result = _CompletedReply(source.session_id, source.turn_id, source.id, len(source.text))
+        result = _CompletedReply(source.turn_id, source.id, len(source.text))
         self._replies[key] = result
         self._pending_replies.pop(key, None)
         return result.receipt(key)
 
-    def has_pending_episode(self, run_id: str) -> bool:
+    def has_pending_episode(self, run_id: str, *, session_id: str) -> bool:
         """Check whether this audit can be retried / 确认本次审计是否已保留待补写。"""
-        return bool(run_id and run_id in self._pending_episodes)
+        return bool(run_id and (session_id, run_id.strip()) in self._pending_episodes)
 
     def retry_pending(self) -> int:
         """Retry writes without generation or sending; return completed items.

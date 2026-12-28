@@ -34,15 +34,55 @@ def transport(event) -> str:
     return method
 
 
+class _AnswerDigest:
+    def __init__(self) -> None:
+        self.body = hashlib.sha256()
+        self.stripped = b""
+
+    def update(self, text: str) -> None:
+        # Match capture_reply's strip() across chunk boundaries without
+        # retaining content or losing significant spaces between words.
+        if not self.stripped:
+            text = text.lstrip()
+        content = text.rstrip()
+        if content:
+            self.body.update(content.encode())
+            self.stripped = self.body.digest()
+        self.body.update(text[len(content):].encode())
+
+
 @dataclass
 class StreamReceipt:
     binding: PendingReply
     complete: bool = False
     valid: bool = True
     final: bool = False
-    digest: object = field(default_factory=hashlib.sha256, repr=False)
+    offered: object = field(default_factory=hashlib.sha256, repr=False)
+    submitted: object = field(default_factory=hashlib.sha256, repr=False)
+    answer: _AnswerDigest = field(default_factory=_AnswerDigest, repr=False)
+    segment: _AnswerDigest | None = field(default=None, repr=False)
+
+    def present(self, chunk) -> None:
+        """Hash the full presentation for transport and only the answer for capture."""
+        kind = getattr(chunk, "type", None)
+        if kind == "break":
+            # The tool loop may report only the final LLM answer. The platform
+            # must still accept all segments, including pre-tool narration.
+            self.segment = _AnswerDigest()
+            return
+        for part in getattr(chunk, "chain", ()) or ():
+            text = getattr(part, "text", None)
+            if not isinstance(text, str):
+                continue
+            self.offered.update(text.encode())
+            if kind in ("reasoning", "tool_call", "tool_call_result"):
+                continue
+            self.answer.update(text)
+            if self.segment is not None:
+                self.segment.update(text)
 
     def matches(self, pending: PendingReply) -> bool:
+        expected = hashlib.sha256(pending.text.encode()).digest()
         return (self.valid and self.final and self.complete
                 and self.binding.generation is pending.generation
                 and self.binding.event_id == pending.event_id
@@ -51,7 +91,9 @@ class StreamReceipt:
                 and self.binding.turn_id == pending.turn_id
                 and self.binding.cursor == pending.cursor
                 and self.binding.run_id == pending.run_id
-                and self.digest.digest() == hashlib.sha256(pending.text.encode()).digest())
+                and self.submitted.digest() == self.offered.digest()
+                and (self.answer.stripped == expected
+                     or (self.segment is not None and self.segment.stripped == expected)))
 
 
 class _TelegramMessages:
@@ -115,12 +157,15 @@ def watch(event, owner, receipt: StreamReceipt, method: str) -> None:
             # Class method. Only final sendMessage calls carry a message ID.
             client = _TelegramMessages(args[0], str(target.get_sender_id()))
             result = await original(client, *args[1:], **kwargs)
-            receipt.digest.update(args[1].encode())
+            receipt.submitted.update(args[1].encode())
             receipt.valid &= client.valid and client.accepted
             receipt.final = True
             return result
 
         stream = kwargs.get("stream")
+        if stream is None:
+            # QQ event.send(tool_status) shares _post_send but is not a stream frame.
+            return await original(target, *args, **kwargs)
         payload = getattr(target.send_buffer, "chain", ()) or ()
         plain = "".join(str(getattr(part, "text", "")) for part in payload)
         result = await original(target, *args, **kwargs)
@@ -130,8 +175,8 @@ def watch(event, owner, receipt: StreamReceipt, method: str) -> None:
         else:
             receipt.final = stream.get("state") == 10
             # The QQ SDK inserts a newline when the closing frame has no body.
-            if not (receipt.final and plain == "\n"):
-                receipt.digest.update(plain.encode())
+            if not (receipt.final and plain == "\n" and receipt.submitted.digest() == receipt.offered.digest()):
+                receipt.submitted.update(plain.encode())
         return result
 
     event.send_streaming = send

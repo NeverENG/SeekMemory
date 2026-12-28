@@ -126,6 +126,8 @@ async def _guard(source, ref, owner, binding: PendingReply, cursor: _Cursor,
                 return
             if not current():
                 return
+            if receipt:
+                receipt.present(chunk)
             yield chunk
     finally:
         # Close only this presentation iterator. The SDK owns the agent and tool tasks.

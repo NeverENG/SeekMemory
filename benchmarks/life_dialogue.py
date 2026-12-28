@@ -12,6 +12,7 @@ from pathlib import Path
 import sys
 
 from .open_stories import PROJECTS, UNSEEN
+from .rc_holdout import PROFILE_HOLDOUT, PROJECT_HOLDOUT
 from .rc_stories import PROFILES, RC_CASES
 from . import dialogue_quality as dialogue
 from .dialogue_model import LocalChat
@@ -58,8 +59,10 @@ HOLDOUT = (
 
 def corpus(*, holdout: bool, projects: bool, rc: bool, profiles: bool) -> tuple:
     if rc or profiles:
-        if holdout or projects or (rc and profiles):
+        if projects or (rc and profiles):
             raise ValueError("choose a single RC suite")
+        if holdout:
+            return (PROFILE_HOLDOUT, ()) if profiles else (PROJECT_HOLDOUT, OTHER)
         return (PROFILES, ()) if profiles else (RC_CASES, OTHER)
     return ((UNSEEN if projects else HOLDOUT, OTHER) if holdout
             else (PROJECTS if projects else CASES, MID))
@@ -83,7 +86,7 @@ def _profile(host, fixture, fact: str) -> None:
 async def evaluate(fixture, client, index, cases, middle) -> dict:
     series, last = cases[index]
     async with AsyncExitStack() as stack:
-        profile = cases is PROFILES
+        profile = cases is PROFILES or cases is PROFILE_HOLDOUT
         host = fixture.DialogueCorrectionTest() if profile else fixture.fixture.FollowupTest()
         host.addCleanup = stack.callback
         host.addAsyncCleanup = stack.push_async_callback

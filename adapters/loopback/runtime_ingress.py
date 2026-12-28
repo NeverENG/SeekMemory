@@ -14,7 +14,7 @@ import time
 from typing import Callable
 
 from app.runtime import AgentRuntime
-from .session_window import SessionWindow
+from .session_window import DeliveryCursors, SessionWindow
 from adapters.host_gateway import HostGateway, HostRequest
 
 
@@ -36,6 +36,8 @@ def _event_at(value: float) -> str:
 
 
 _SESSION_CAPACITY = 4096
+_DELIVERY_CAPACITY = 65536
+_REPLAY_WINDOW = 4096
 
 _INPUT_FIELDS = frozenset({
     "session_id", "text", "speaker_id", "scene", "conversation_id", "thread_id",
@@ -106,7 +108,6 @@ def _delivery_fields(body: dict) -> tuple[int, tuple[str, ...], int | None] | No
 class _InputReceipt:
     fingerprint: bytes
     source_id: str
-    cursor: int | None
 
 
 class RuntimeIngress:
@@ -125,7 +126,7 @@ class RuntimeIngress:
         # The service worker serializes events. Keep no message text or transport objects.
         # 工作线程串行处理事件，近期回执不保存消息正文和宿主对象。
         self._inputs: OrderedDict[tuple[str, str], _InputReceipt] = OrderedDict()
-        self._cursors: dict[tuple[str, int], str] = {}
+        self._cursors = DeliveryCursors(capacity=_DELIVERY_CAPACITY, recent=_REPLAY_WINDOW)
         # The live memory store remains authoritative; runtime decision state is process-local.
         self._sessions = SessionWindow(capacity=_SESSION_CAPACITY)
         self.runtime = AgentRuntime(self._sessions, clock=time.time)
@@ -133,6 +134,7 @@ class RuntimeIngress:
     def diagnostics(self) -> dict:
         """Report occupancy without exposing any session identifiers."""
         return {"ignored_fields": dict(self.ignored_fields),
+                "delivery_pending": self._cursors.count, "delivery_capacity": self._cursors.capacity,
                 "session_count": self._sessions.session_count, "session_capacity": _SESSION_CAPACITY}
 
     def _accept_unknown(self, facts: dict) -> dict:
@@ -191,6 +193,8 @@ class RuntimeIngress:
                     }
             # Single worker: no concurrent allocation between preflight and observation.
             # Do not reserve a slot on a failed Source capture.
+            if self._cursors.count >= self._cursors.capacity:
+                return 503, {"error": "delivery_capacity"}
             if not self._sessions.prepare(event.session_id):
                 return 503, {"error": "session_capacity"}
             # The fixed subject can label a whole group. Only bind private owner
@@ -206,15 +210,12 @@ class RuntimeIngress:
             if status != 200:
                 return status, saved
             receipt = self.runtime.accept_user(event, event_id=event_id, now=time.time())
+            if receipt.read_through_seq is not None:
+                self._cursors.bind(event.session_id, receipt.read_through_seq, saved["source_id"])
             if event_id:
-                cursor = receipt.read_through_seq
-                self._inputs[key] = _InputReceipt(fingerprint, saved["source_id"], cursor)
-                if cursor is not None:
-                    self._cursors[(event.session_id, cursor)] = saved["source_id"]
-                if len(self._inputs) > 4096:
-                    (session, _), old = self._inputs.popitem(last=False)
-                    if old.cursor is not None:
-                        self._cursors.pop((session, old.cursor), None)
+                self._inputs[key] = _InputReceipt(fingerprint, saved["source_id"])
+                if len(self._inputs) > _REPLAY_WINDOW:
+                    self._inputs.popitem(last=False)
             return 200, {
                 "decision": {
                     "action": receipt.decision.action.value,
@@ -251,10 +252,9 @@ class RuntimeIngress:
                                     for k in ("run_id", "session_id")):
                 return 400, {"error": "invalid_runtime_reply"}
             response_chars, tool_calls, read_through_seq = reply
-            if read_through_seq is not None:
-                source = self._cursors.get((body["session_id"], read_through_seq))
-                if not source or source != body.get("user_source_id"):
-                    return 409, {"error": "delivery_cursor_mismatch"}
+            if read_through_seq is not None and not self._cursors.matches(
+                    body["session_id"], read_through_seq, body.get("user_source_id")):
+                return 409, {"error": "delivery_cursor_mismatch"}
             try:
                 if self.runtime.delivery_completed(body["session_id"], body["run_id"]):
                     return 200, {"accepted": True, "replayed": True}
@@ -274,6 +274,11 @@ class RuntimeIngress:
                     assistant_source_id=str(body.get("assistant_source_id") or ""),
                     read_through_seq=read_through_seq, now=time.time(),
                 )
+                # A failed store write leaves the runtime receipt pending for the next retry.
+                if not self.runtime.delivery_completed(body["session_id"], body["run_id"]):
+                    return 503, {"error": "delivery_unavailable"}
+                state = self._sessions.get(body["session_id"])
+                self._cursors.settle(state.session_id, state.read_through_seq)
             except OSError:
                 return 503, {"error": "delivery_unavailable"}
             return 200, {"accepted": True}

@@ -13,6 +13,8 @@ from types import SimpleNamespace
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from app.runtime import (  # noqa: E402
+    AgentRuntime,
+    InMemoryStateStore,
     RepoEpisodeStore,
     EpisodeRecorder,
     RunRecorder,
@@ -319,6 +321,27 @@ class UserEventIdentityTest(unittest.TestCase):
         self.assertEqual(len(self.buffer.items), len(messages))
         self.assertEqual({turn.source_id for turn in self.buffer.items},
                          {receipt.source_id for receipt in receipts})
+
+    def test_same_run_id_with_pending_normal_reply_keeps_session_evidence_and_audits(self):
+        self.recorder.episodes = EpisodeRecorder(RepoEpisodeStore(self.db.runtime_episodes))
+        runtime = AgentRuntime(InMemoryStateStore(), recorder=self.recorder, clock=lambda: 100)
+        args = dict(run_id="same", turn_id="same", text="same response", speaker_id="assistant")
+        with patch.object(self.buffer, "add", side_effect=OSError("busy")):
+            first = runtime.record_reply(session_id="s1", **args)
+        second = runtime.record_reply(session_id="s2", **args)
+        self.assertNotEqual(first.assistant_source_id, second.assistant_source_id)
+        for reply in (second, first):
+            runtime.record_delivery(session_id=reply.session_id, run_id="same",
+                                    assistant_source_id=reply.assistant_source_id, decision="reply",
+                                    reason="direct")
+            self.assertEqual(runtime.record_reply(session_id=reply.session_id, **args), reply)
+            self.assertEqual(self.db.sources.source_umo(reply.assistant_source_id), reply.session_id)
+            rows = self.db.runtime_episodes.list(reply.session_id)
+            self.assertEqual([row["assistant_source_id"] for row in rows], [reply.assistant_source_id])
+        self.assertEqual(runtime.retry_writebacks(), 0)
+        self.buffer.load()
+        self.assertCountEqual([turn.source_id for turn in self.buffer.items],
+                              [first.assistant_source_id, second.assistant_source_id])
 
     def test_pending_projection_is_independent_of_a_colliding_session(self):
         add = self.buffer.add

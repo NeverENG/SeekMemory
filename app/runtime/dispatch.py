@@ -140,7 +140,7 @@ class Dispatch:
             )
         except Exception as exc:
             pending = getattr(self.recorder, "has_pending_episode", None)
-            if not callable(pending) or not pending(run_id):
+            if not callable(pending) or not pending(run_id, session_id=session_id):
                 raise
             self._trace("runtime", "failure_audit_pending", {"error": type(exc).__name__})
 

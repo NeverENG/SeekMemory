@@ -112,7 +112,9 @@ runtime_gate_enabled defaults to false. While disabled, wait and background defe
 
 RuntimeWorker polling/proactive failure diagnostics record only an event code and exception type, never the session ID or exception body; failures remain isolated so other lanes can continue.
 
-RunRecorder is the single runtime write-back coordinator for Sources, pending projection, checkpoint, and episodes. run_id and deterministic Source IDs prevent repeated callbacks from duplicating writes. runtime_episodes is append-only business audit metadata; RunTracer/TraceStore is a field-whitelisted diagnostic timeline. They are separate and neither stores conversation bodies.
+RunRecorder is the single runtime write-back coordinator for Sources, pending projection, checkpoint, and episodes. The (session_id, run_id) pair and deterministic Source IDs prevent repeated callbacks from duplicating writes. runtime_episodes is append-only business audit metadata; RunTracer/TraceStore is a field-whitelisted diagnostic timeline. They are separate and neither stores conversation bodies.
+
+Ordinary audit rows are unique per session and run. Existing rows survive the upgrade. Once separate sessions reuse an ID, the old global unique index cannot be restored directly. Drain pending writes and back up the database before upgrading. Older runtimes do not isolate these IDs.
 
 The AstrBot attention gate captures a decision and its read cursor together. Even when buffer callbacks arrive in reverse order, only the matching event ID, session, sender and text fingerprint can reuse that observation. Delivery of an older reply cannot acknowledge newer messages or clear their wait. Without a stable ID the observation is local to the original event and cannot identify cross-event replays.
 

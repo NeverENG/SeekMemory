@@ -144,6 +144,29 @@ class WritebackTest(unittest.IsolatedAsyncioTestCase):
                              (session, session, length))
         self.assertEqual((self.calls, self.sends), (0, 0))
 
+    async def test_shared_run_records_both_sessions_even_when_one_write_is_pending(self):
+        for phase in ("", "source", "projection", "audit"):
+            with self.subTest(phase=phase):
+                self.setUp()
+                self.runtime.accept_user(RuntimeInput("s2", "new", event_time=105), event_id="u2")
+                self.now = 110
+                self.failure_stage = phase
+                first = await self.runtime.dispatch_deferred(self.context)
+                self.failure_stage = ""
+                second = await self.runtime.dispatch_deferred(RunContext(
+                    "s2", "new", source_id="u2", run_id=self.context.run_id))
+                self.assertTrue(first.delivered and second.delivered)
+                self.runtime.retry_writebacks()
+                replies = {s.session_id: s.id for s in self.sources if s.role == "assistant"}
+                self.assertEqual(set(replies), {"s1", "s2"})
+                self.assertNotEqual(replies["s1"], replies["s2"])
+                self.assertEqual(second.assistant_source_id, replies["s2"])
+                self.assertCountEqual([(e.session_id, e.assistant_source_id) for e in self.episodes],
+                                      list(replies.items()))
+                self.assertCountEqual([row[3] for row in self.projections if row[1] == "reply"],
+                                      list(replies.values()))
+                self.assertEqual((self.calls, self.sends), (2, 2))
+
     async def test_retry_selects_own_receipt_before_and_after_repair(self):
         self.failure_stage = "audit"
         self.record_normal("older")
@@ -195,7 +218,7 @@ class WritebackTest(unittest.IsolatedAsyncioTestCase):
                 for i in range(1300):
                     recorder.record_reply(run_id=f"other-{i}", session_id="other", text=str(i),
                                           speaker_id="bot", turn_id=turn)
-                self.assertIsNone(recorder.prepared_reply(self.context.run_id))
+                self.assertIsNone(recorder.prepared_reply(self.context.run_id, session_id="s1"))
                 self.failure_stage = "source"
                 self.runtime.retry_writebacks()
                 self.assertTrue(self.runtime.delivery_completed("s1", self.context.run_id))

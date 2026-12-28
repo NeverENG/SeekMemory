@@ -73,3 +73,47 @@ class SessionWindow(InMemoryStateStore):
         self._idle.pop(state.session_id, None)
         if _settled(state):
             self._idle[state.session_id] = None
+
+
+class DeliveryCursors:
+    """Pin unread Source bindings separately from the rolling input deduplication window.
+
+    The single ingress worker issues increasing cursors per session. Acknowledging
+    a cursor therefore frees a prefix, without scanning any unrelated sessions.
+    """
+
+    def __init__(self, *, capacity: int, recent: int) -> None:
+        self.capacity = capacity
+        self._recent_limit = recent
+        self._recent: OrderedDict[tuple[str, int], str] = OrderedDict()
+        self._pending: dict[str, OrderedDict[int, str]] = {}
+        self.count = 0
+
+    def _remember(self, session: str, seq: int, source: str) -> None:
+        self._recent[session, seq] = source
+        if len(self._recent) > self._recent_limit:
+            self._recent.popitem(last=False)
+
+    def bind(self, session: str, seq: int, source: str) -> None:
+        """Track every accepted cursor, including events without a stable host ID."""
+        self._pending.setdefault(session, OrderedDict())[seq] = source
+        self.count += 1
+        self._remember(session, seq, source)
+
+    def matches(self, session: str, seq: int, source: object) -> bool:
+        """Validate both still-unread and recently settled input receipts."""
+        known = self._pending.get(session, {}).get(seq) or self._recent.get((session, seq))
+        return bool(known and known == source)
+
+    def settle(self, session: str, through: int) -> None:
+        """Release only confirmed reads. Preserve a late confirmation for immediate replay."""
+        lane = self._pending.get(session)
+        if not lane:
+            return
+        while lane and next(iter(lane)) <= through:
+            seq, source = lane.popitem(last=False)
+            self.count -= 1
+            if seq == through and (session, seq) not in self._recent:
+                self._remember(session, seq, source)
+        if not lane:
+            del self._pending[session]

@@ -160,7 +160,7 @@ class DeliveryWritebacks:
                 if receipt.mode == "normal":
                     resume = getattr(recorder, "resume_reply", None)
                     if callable(resume):
-                        resume(receipt.run_id)
+                        resume(receipt.run_id, session_id=receipt.session_id)
                 else:
                     self._record_background(receipt, recorder, at)
                 receipt.reply_done = True
