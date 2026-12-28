@@ -387,3 +387,10 @@ python -m benchmarks.dialogue_quality --holdout --dry-run
 - 使用 AstrBot 4.30.5 运行 `python benchmarks/stream_interruptions.py`。可用 `--root /path/to/SeekMemory` 对照真实 RespondStage 与本地分块接收端，不向外部平台发送。
 - `PYTHONHASHSEED=42 python -m benchmarks.session_churn` 轮转 2 万会话 8 次，核对回流游标并测量匿名快照文件。`python -m benchmarks.receipt_rotation` 在单个索引 512 KiB 的缩小配额下尝试写入 10 万个不同身份，抽查近期回执和资源释放。两者均支持 `--repo`。回执过期后重投可能再次生效，不能把百万轮短编号下的最早记录校验外推至任意负载。
 - 宿主长稳报告中的 `scratch_bytes`、`scratch_files` 和 `largest_scratch` 统计采样时仍打开的 TemporaryFile，不含 SQLite 数据库及其日志。
+
+## RC 回归与盲测
+
+- `python -m benchmarks.life_projects --boundaries` 检查 144 组省略项目名的收尾、停止和无关消息。另有 `python -m benchmarks.correction_guards` 检查单条、直接组与多层树，`python -m benchmarks.writeback_rotation` 检查保留和轮换两种条件下的审计补写。以上可用 `--repo` 切换被测目录。
+- 在同一个本机模型上分别运行 `python -m benchmarks.life_dialogue --rc --repo /path/to/SeekMemory --base-url http://127.0.0.1:30289/v1 --model MODEL`，将两次标准输出分别重定向至 `.tmp/before.jsonl` 和 `.tmp/after.jsonl`。随后执行 `python -m benchmarks.life_blind .tmp/before.jsonl .tmp/after.jsonl .tmp/rc-judge --rc`。三次命令的 `--rc` 全部换成 `--profiles` 并使用独立文件和目录可测资料纠错。
+- 项目集有 20 个项目，每个 6 种情况，前 2 例生成整段对话，其余只生成最后一轮。资料集有 24 例，每例先在隔离数据库构造三层依赖，再生成一次真实回复。两组只盲评末轮。评审只接收 `blind.json` 中的合成事实、问题与打乱位置的回答，按事实一致性、避免无根据的确认、倾听边界和自然度独立选择 A、B 或平局。锁定结果后对照 `key.json`。相同模板和相同回答会降低样本多样性。答复偏好与实际写入、交付正确性分别报告。
+- `python benchmarks/stream_delivery.py` 使用 AstrBot 4.30.5 的 RespondStage 和本地 HTTP 响应，测试 Telegram、QQ 官 Bot 和 QQ Webhook 的流式成功、拒绝、中断、迟到和正文不符。对照时加 `--root /path/to/SeekMemory`。不手工触发送达回调，也不向线上发送。

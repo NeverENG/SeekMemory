@@ -12,6 +12,7 @@ from pathlib import Path
 import sys
 
 from .open_stories import PROJECTS, UNSEEN
+from .rc_stories import PROFILES, RC_CASES
 from . import dialogue_quality as dialogue
 from .dialogue_model import LocalChat
 from .long_dialogue import MID
@@ -55,14 +56,42 @@ HOLDOUT = (
 )
 
 
+def corpus(*, holdout: bool, projects: bool, rc: bool, profiles: bool) -> tuple:
+    if rc or profiles:
+        if holdout or projects or (rc and profiles):
+            raise ValueError("choose a single RC suite")
+        return (PROFILES, ()) if profiles else (RC_CASES, OTHER)
+    return ((UNSEEN if projects else HOLDOUT, OTHER) if holdout
+            else (PROJECTS if projects else CASES, MID))
+
+
+def _profile(host, fixture, fact: str) -> None:
+    key = "profile"
+    if fact != "我叫林海":
+        key = "root"
+        host.db.sources.append_sources([fixture.Source(
+            key, key, host.session, "speaker", "user", fact, host.original.at,
+        )])
+        root = fixture.make("memory", {"level": "fact", "text": "用户" + fact[1:]}, id=key,
+                            subject_id="speaker", said_by="speaker", scope="private",
+                            lineage=fixture.Lineage(sources=(key,)))
+        host.db.artifacts.commit(root, expected_revision=0, op="create", source_ids=(key,))
+    host._extend("photo", key)
+    host._extend("trip", "photo", "去过厦门")
+
+
 async def evaluate(fixture, client, index, cases, middle) -> dict:
     series, last = cases[index]
     async with AsyncExitStack() as stack:
-        host = fixture.fixture.FollowupTest()
+        profile = cases is PROFILES
+        host = fixture.DialogueCorrectionTest() if profile else fixture.fixture.FollowupTest()
         host.addCleanup = stack.callback
         host.addAsyncCleanup = stack.push_async_callback
         await host.asyncSetUp()
         host.plugin.cfg["proactive_enabled"] = False
+        if profile:
+            _profile(host, fixture, series[0])
+            series = ()
         start = host.now
         history = []
         for i, text in enumerate((*series, *middle, last)):
@@ -90,9 +119,10 @@ def main() -> None:
     parser.add_argument("--model", required=True)
     parser.add_argument("--holdout", action="store_true")
     parser.add_argument("--projects", action="store_true")
+    parser.add_argument("--rc", action="store_true")
+    parser.add_argument("--profiles", action="store_true")
     args = parser.parse_args()
-    cases, middle = ((UNSEEN if args.projects else HOLDOUT, OTHER) if args.holdout
-                     else (PROJECTS if args.projects else CASES, MID))
+    cases, middle = corpus(holdout=args.holdout, projects=args.projects, rc=args.rc, profiles=args.profiles)
     repo = args.repo.resolve()
     sys.path.insert(0, str(repo / "tests"))
     import test_dialogue_correction_integration as fixture
