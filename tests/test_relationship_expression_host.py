@@ -123,6 +123,17 @@ class RelationshipHostTest(unittest.IsolatedAsyncioTestCase):
         self.host.budget = Budget(system_chars=10)
         self.assertEqual(await self.ask("我的职业是什么？"), "base")
 
+    async def test_nested_private_questions_and_uncertain_facts_keep_the_speakers_distinct(self):
+        for text in ("请问你还记得我的老家在哪儿吗？", "你知道还记得我以前是做什么工作的吗？"):
+            with self.subTest(text=text):
+                self.assertIn("记不清", await self.ask(text))
+        prompt = await self.ask("咱靠什么谋生呢？")
+        self.assertIn("泛泛", prompt)
+        self.assertNotIn("【你的记忆】", prompt)
+        for text in ("请问你还记得今天星期几吗？", "你知道我的名字是小满。", "请问你还记得我吗？",
+                     "你还记得我以前是做什么工作的？帮我写份简历"):
+            self.assertEqual(await self.ask(text), "base")
+
     async def test_private_fact_hint_depends_only_on_disclosed_evidence(self):
         question = "我现在是做什么工作的？"
         empty = await self.ask(question)
@@ -140,6 +151,11 @@ class RelationshipHostTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("电工", quoted)
         self.assertIn("第二人称", quoted)
         self.assertNotIn("第二人称", self.recorded[-1].text)
+        nested = await self.ask("请问你还记得我靠什么谋生吗？")
+        self.assertIn("电工", nested)
+        self.assertIn("第二人称", nested)
+        self.assertIn("个人资料", nested)
+        self.assertNotIn("个人资料", await self.ask("你还记得上次的安排吗？"))
 
     async def test_explicit_private_request_only_changes_bounded_style(self):
         self.seed()

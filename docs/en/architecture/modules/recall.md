@@ -22,7 +22,7 @@ Occupation-only questions include colloquial first-person requests about earning
 
 Even when cross-session private quotations are enabled for the owner, the lower disclosure threshold requires both the exact owner private session and a matching speaker. Matching a user ID in a different conversation does not qualify.
 
-For direct private questions about personal facts or past conversations, AstrBot can add a short instruction within the existing prompt budget. It asks for grounded answers or an admission of uncertainty based on fully disclosed memories in the final context. Without a memory block, the instruction alone records no memory injection. It never looks up withheld facts and cannot guarantee model compliance.
+For direct private questions about personal facts or past conversations, AstrBot can add a short instruction within the existing prompt budget. Polite introductions can precede an explicit recall question. When fully disclosed memories reach the prompt, the instruction asks the model to address the user in the second person. If evidence is missing, it asks the model to acknowledge uncertainty and avoid generic advice. Without a memory block, the instruction alone records no memory injection. It never looks up withheld facts and cannot guarantee model compliance.
 
 Broad Chinese self-questions about current work can retrieve an explicitly stated ongoing project. A matching fact adds 0.65 evidence points without bypassing subject, validity, privacy or budget checks. Questions asking for an exact occupation, industry or position cannot use a project as a title. Explicit roles take precedence, even when their conflict remains unresolved.
 
