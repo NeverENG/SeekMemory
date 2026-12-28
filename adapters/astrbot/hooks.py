@@ -21,6 +21,7 @@ from ...services.continuity import continuity_hint
 from ...services.relationship_expression import TurnExpression, task_format_hint
 from .time import UTC8
 from .turns import PendingReply, PrivateTurns
+from .streaming import PrivateStreams
 from .attention import AttentionHooks
 from .runtime import AstrBotRuntimeAdapter
 from .owner_binding import setup_guide
@@ -37,6 +38,7 @@ class AstrBotHooks:
         self.host = host
         self.clock = getattr(host, "clock", None) or (lambda: 0.0)
         self.turns = PrivateTurns()
+        self.streams = PrivateStreams()
         self._action_attempts: dict = {}
         self._activity = ActivityMonitor()
         self._checks = PlatformChecks()
@@ -58,6 +60,7 @@ class AstrBotHooks:
         在宿主工作停止后清理进程内回调关联，避免重启使用上次运行的工具尝试。
         """
         self.turns = PrivateTurns()
+        self.streams = PrivateStreams()
         self._action_attempts.clear()
         self._management_receipts.clear()
         self._accepted_inputs.clear()
@@ -393,6 +396,10 @@ class AstrBotHooks:
                     if len(self._accepted_inputs) > 512:
                         self._accepted_inputs.pop(next(iter(self._accepted_inputs)))
                 self._activity.receive(event, self.clock())
+                if runtime_input.private and self._bindings._c("runtime_gate_enabled", False) is True:
+                    self.streams.observe(event, receipt)
+                    if not management:
+                        self.streams.arm(event, self)
             if management:
                 await self._manage_memory(event, runtime_input, receipt)
                 return
@@ -582,6 +589,26 @@ class AstrBotHooks:
         except Exception:
             logger.error("[seekmemory] reply callback failed, capture not confirmed")
 
+    def interrupt_stream(self, event, binding: PendingReply) -> None:
+        """Discard an unconfirmed full reply without claiming to undo any delivered prefix."""
+        host = AstrBotRuntimeAdapter
+        try:
+            run = self._bindings.run_tracer.run_id(event)
+            if (not binding.matches(event, run, self.turns.generation)
+                    or not host.accepts_reply_callback(event, run, new_response=True)):
+                return
+            host.set_extra(event, "_seekmemory_failed_run", run)
+            host.set_extra(event, "_seekmemory_pending_reply", None)
+            self._finish_send_action(event, ActionStatus.CANCELLED, "stream_interrupted")
+            self._bindings.services.runtime.record_error(
+                run_id=run, session_id=binding.session_id, decision=host.runtime_action(event),
+                reason=host.runtime_reason(event), error="stream_interrupted",
+                user_source_id=binding.user_source_id,
+            )
+            self._maybe_prune_runtime_episodes()
+        except Exception:
+            logger.warning("[seekmemory] could not record stream interruption")
+
     async def guard_reply(self, event: AstrMessageEvent) -> None:
         """Veto a superseded private result once, before host decoration finishes.
 
@@ -630,7 +657,8 @@ class AstrBotHooks:
         if not self._may_observe(event):
             return
         run_id = self._bindings.run_tracer.run_id(event)
-        if not AstrBotRuntimeAdapter.accepts_reply_callback(event, run_id):
+        if (not AstrBotRuntimeAdapter.accepts_reply_callback(event, run_id)
+                or AstrBotRuntimeAdapter.get_extra(event, "_seekmemory_open_stream") == run_id):
             return
         pending = AstrBotRuntimeAdapter.get_extra(event, "_seekmemory_pending_reply")
         if pending is not None:

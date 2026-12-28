@@ -7,12 +7,14 @@ import json
 from pathlib import Path
 import secrets
 
+from .open_stories import PROJECTS, UNSEEN
 from .life_dialogue import CASES, HOLDOUT, MID, OTHER
 
 
-def pair(before: Path, after: Path, output: Path, holdout: bool) -> None:
+def pair(before: Path, after: Path, output: Path, holdout: bool, projects: bool = False) -> None:
     """Check the complete corpus and balance positions without leaking version labels."""
-    cases, middle = (HOLDOUT, OTHER) if holdout else (CASES, MID)
+    cases, middle = ((UNSEEN if projects else HOLDOUT, OTHER) if holdout
+                     else (PROJECTS if projects else CASES, MID))
     corpus = hashlib.sha256(repr((middle, cases)).encode()).hexdigest()
     baseline, current = (list(map(json.loads, path.read_text(encoding="utf-8").splitlines()))
                          for path in (before, after))
@@ -43,5 +45,6 @@ if __name__ == "__main__":
     parser.add_argument("after", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--holdout", action="store_true")
+    parser.add_argument("--projects", action="store_true")
     args = parser.parse_args()
-    pair(args.before, args.after, args.output, args.holdout)
+    pair(args.before, args.after, args.output, args.holdout, args.projects)

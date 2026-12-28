@@ -190,7 +190,7 @@ class ArtifactRepository(TreeTransactions, SqliteRepository):
 
     def commit_profile_group(self, observed: tuple[Artifact, ...], updates: tuple[Artifact, ...],
                              evidence: dict[str, Source], *, undo: bool) -> None:
-        """Commit exactly one private root and all its direct leaves, or roll back the entire group."""
+        """Commit one complete private dependency tree, or roll back the entire group."""
         keys = [art.header.id for art in observed]
         if (not 2 <= len(keys) <= 9 or len(set(keys)) != len(keys) or len(updates) != len(keys)
                 or self.conn.in_transaction or not 1 <= len(evidence) <= 576):
@@ -198,13 +198,26 @@ class ArtifactRepository(TreeTransactions, SqliteRepository):
         root = observed[0].header
         command = updates[0].header.lineage.sources[-1]
         prior = root.lineage.sources[-1]
-        group = dump_json([prior if undo else command, keys[0], sorted(keys[1:])])
+        children: dict[str, list[str]] = {root.id: []}
+        for node in observed[1:]:
+            parents = node.header.lineage.derived_from
+            if len(parents) != 1 or parents[0] not in children:
+                raise VersionError("private correction path ambiguous")
+            children[parents[0]].append(node.header.id)
+            children[node.header.id] = []
+        # Preserve the original digest for direct groups, including undo of
+        # groups committed by earlier versions. Bind nested groups to edges.
+        identity = [prior if undo else command, root.id, sorted(keys[1:])]
+        if len(children[root.id]) != len(keys) - 1:
+            identity.append(sorted((parent, child) for parent, ids in children.items() for child in ids))
+        group = dump_json(identity)
         reason = "private profile group " + hashlib.sha256(group.encode()).hexdigest()
         with self.conn:
             self.conn.execute("BEGIN IMMEDIATE")
             self._verify_private_sources(evidence)
-            if self.active_dependents(root.id, 9) != sorted(keys[1:]):
-                raise VersionError("private correction group changed")
+            for parent, descendants in children.items():
+                if self.active_dependents(parent, len(descendants) + 1) != sorted(descendants):
+                    raise VersionError("private correction group changed")
             for old, updated in zip(observed, updates):
                 h, new = old.header, updated.header
                 ids = h.lineage.sources
@@ -213,8 +226,7 @@ class ArtifactRepository(TreeTransactions, SqliteRepository):
                 if (new != expected or self.get(h.id) != old or h.family != "memory"
                         or h.scope != "private" or h.state != "active" or h.shareable == "secret"
                         or h.subject_id != root.subject_id or h.said_by != root.said_by
-                        or h.lineage.derived_from != (() if h == root else (root.id,))
-                        or (h != root and self.active_dependents(h.id, 1))
+                        or (h == root and h.lineage.derived_from)
                         or self.tree_snapshot(h.id) or self.tree_children(h.id, 1)
                         or not 1 <= len(ids) < 64 or len(set(ids)) != len(ids) or command in ids
                         or set(self.current_evidence_ids(h.id, 65)) != set(ids)

@@ -8,6 +8,8 @@ import json
 import os
 import tempfile
 import time
+from unittest.mock import patch
+import weakref
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -35,6 +37,14 @@ async def run(folder: Path, seconds: float, interval: float, warmup: int) -> Non
     )
     from astrbot.core.platform.astrbot_message import MessageMember
 
+    files = weakref.WeakSet()
+    create = tempfile.TemporaryFile
+
+    def tracked(*args, **kwargs):
+        file = create(*args, **kwargs)
+        files.add(file)
+        return file
+
     db = open_store(str(folder / "memory.db"))
     stage = ProcessStage()
     stage.ctx = SimpleNamespace(astrbot_config={"provider_settings": {"enable": True}})
@@ -49,6 +59,8 @@ async def run(folder: Path, seconds: float, interval: float, warmup: int) -> Non
     runtime = AgentRuntime(states, recorder=recorder, clock=time.time)
     start = time.monotonic()
     i = 0
+    tracker = patch.object(tempfile, "TemporaryFile", tracked)
+    tracker.start()
     try:
         while i < warmup or time.monotonic() - start < seconds:
             pressure = i % 1024 < 64
@@ -92,7 +104,9 @@ async def run(folder: Path, seconds: float, interval: float, warmup: int) -> Non
                 raise AssertionError("projection overflow")
             if i in (1, 64, 512, 513, warmup) or i % (256 if i <= warmup else 15) == 0:
                 gc.collect()
-                print(json.dumps(dict(pid=os.getpid(), elapsed=round(time.monotonic()-start),
+                sizes = [os.fstat(f.fileno()).st_size for f in files if not f.closed]
+                print(json.dumps(dict(scratch_bytes=sum(sizes), scratch_files=len(sizes),
+                                      largest_scratch=max(sizes, default=0), pid=os.getpid(), elapsed=round(time.monotonic()-start),
                                       turns=i, models=model.calls, rss_kib=rss_kib(),
                                       buffer=len(buffer.items), queue=db.extraction.queue_counts())),
                       flush=True)
@@ -100,6 +114,7 @@ async def run(folder: Path, seconds: float, interval: float, warmup: int) -> Non
                 await asyncio.sleep(min(interval, max(0, seconds - (time.monotonic() - start))))
         print("PASS", i, flush=True)
     finally:
+        tracker.stop()
         db.close()
 
 

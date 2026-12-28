@@ -15,7 +15,7 @@ try:
 except ImportError:  # Top-level scripts/tests / 顶层脚本及测试导入
     from core.domain.memory.source import Source, make_source_id
 from .episode import EpisodeRecord, normalize_tool_calls, safe_error_code
-from .replay_index import ReplayIndex, ReplaySet
+from .replay_index import ReceiptWindow, ReplaySet
 
 if TYPE_CHECKING:
     from ..ports import ArtifactCache
@@ -138,14 +138,14 @@ class RunRecorder:
         self.episodes = episodes
         self.cache = cache
         self.clock = clock or (lambda: datetime.datetime.now().isoformat(timespec="seconds"))
-        self._turns = ReplayIndex[str, _CompletedTurn](
+        self._turns = ReceiptWindow[str, _CompletedTurn](
             lambda t: [t.turn_id, t.topic_id, t.replayed], lambda row: _CompletedTurn(*row),
         )
-        self._replies = ReplayIndex[str, _CompletedReply](
+        self._replies = ReceiptWindow[str, _CompletedReply](
             lambda r: [r.session_id, r.turn_id, r.assistant_source_id, r.response_chars],
             lambda row: _CompletedReply(*row),
         )
-        self._episodes = ReplaySet[str]()
+        self._episodes = ReplaySet[str](rotate=True)
         self._pending_turns: dict[str, _SourceWriteback] = {}
         self._pending_replies: dict[str, _SourceWriteback] = {}
         self._pending_episodes: dict[str, EpisodeRecord] = {}

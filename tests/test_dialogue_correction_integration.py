@@ -121,7 +121,90 @@ class DialogueCorrectionTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("已恢复", await self.send("撤销上次姓名更正"))
         self.assertEqual(self.db.artifacts.get("second").header.revision, 5)
 
-    async def test_unsupported_tail_and_nested_dependency_leave_group_unchanged(self):
+    def _extend(self, key, parent, detail="喜欢摄影", *, extra_parents=()):
+        previous = self.db.artifacts.get(parent)
+        ids = (*previous.header.lineage.sources, key)
+        self.db.sources.append_sources([
+            Source(key, key, self.session, "speaker", "user", "我" + detail, self.original.at)
+        ])
+        text = previous.payload["text"] + "，" + detail
+        item = make("memory", {"level": "fact", "text": text, "tags": ["林海", detail]}, id=key,
+                    subject_id="speaker", said_by="speaker", scope="private",
+                    lineage=Lineage(sources=ids, derived_from=(parent, *extra_parents)))
+        self.db.artifacts.commit(item, expected_revision=0, op="create", source_ids=ids)
+        self.plugin.cache.load()
+
+    async def test_private_branching_tree_keeps_details_and_reverts_after_restart(self):
+        self._extend("photo", "profile")
+        self._extend("move", "photo", "搬到了南京")
+        self._extend("music", "profile", "喜欢音乐")
+        self._extend("travel", "move", "去过北京")
+        self._extend("piano", "music", "学会了钢琴")
+        initial = {key: self.db.artifacts.get(key) for key in ("profile", "photo", "move", "music", "travel", "piano")}
+        self.assertIn("已保存", await self.send("你记错了，我叫林溪"))
+        for key, old in initial.items():
+            current = self.db.artifacts.get(key)
+            self.assertEqual(current, self.plugin.cache.get(key))
+            self.assertEqual(current.payload["text"], old.payload["text"].replace("他叫林海", "用户叫林溪"))
+            self.assertNotIn("林海", current.payload["tags"])
+            self.assertEqual(current.header.lineage.derived_from, old.header.lineage.derived_from)
+        await self.plugin.stop()
+        await self.plugin.start()
+        self.db = self.plugin.store
+        self.assertIn("已恢复", await self.send("撤销上次姓名更正"))
+        for key, old in initial.items():
+            restored = self.db.artifacts.get(key)
+            self.assertEqual(restored.header.revision, 3)
+            self.assertEqual(restored.payload, old.payload)
+            self.assertEqual(restored.header.lineage.sources[:-2], old.header.lineage.sources)
+            self.assertEqual(restored, self.plugin.cache.get(key))
+        self.assertTrue(self.db.ledger.verify())
+
+    async def test_reachable_cycle_cannot_partially_revise(self):
+        self._extend("first", "profile", extra_parents=("second",))
+        self._extend("second", "first", "去过北京")
+        before = list(self.db.ledger.entries())
+        self.assertIn("未能确认", await self.send("你记错了，我叫林溪"))
+        self.assertEqual(list(self.db.ledger.entries()), before)
+
+    async def test_new_grandchild_between_plan_and_commit_prevents_undo(self):
+        self._extend("first", "profile")
+        self._extend("second", "first", "去过北京")
+        self.assertIn("已保存", await self.send("你记错了，我叫林溪"))
+        commit = self.db.artifacts.commit_profile_group
+
+        def add_grandchild(*args, **kwargs):
+            self._extend("late", "second", "喜欢唱歌")
+            commit(*args, **kwargs)
+
+        with patch.object(self.db.artifacts, "commit_profile_group", side_effect=add_grandchild):
+            self.assertIn("未能确认", await self.send("撤销上次姓名更正"))
+        for key in ("profile", "first", "second"):
+            self.assertEqual(self.db.artifacts.get(key).header.revision, 2)
+            self.assertEqual(self.db.artifacts.get(key), self.plugin.cache.get(key))
+
+    async def test_nested_failure_reverts_group_including_ledger_and_cache(self):
+        self._extend("first", "profile")
+        self._extend("deep", "first", "去过北京")
+        before = list(self.db.ledger.entries())
+        commit = self.db.artifacts._commit_conn
+        failed = []
+
+        def fail_last(art, **kwargs):
+            commit(art, **kwargs)
+            if art.header.id == "deep":
+                failed.append("deep")
+                raise OSError("disk unavailable")
+
+        with patch.object(self.db.artifacts, "_commit_conn", side_effect=fail_last):
+            self.assertIn("未能确认", await self.send("你记错了，我叫林溪"))
+        self.assertEqual(failed, ["deep"])
+        self.assertEqual(list(self.db.ledger.entries()), before)
+        for key in ("profile", "first", "deep"):
+            self.assertEqual(self.plugin.cache.get(key).header.revision, 1)
+            self.assertEqual(self.db.artifacts.get(key).header.revision, 1)
+
+    async def test_nested_dependency_without_parent_evidence_leaves_group_unchanged(self):
         self._add_name("first", derived=True)
         self._add_name("nested", derived=True, parent="first")
         self.assertIn("未能确认", await self.send("你记错了，我叫林溪"))

@@ -95,6 +95,96 @@ class AstrBotDeliveryTest(unittest.IsolatedAsyncioTestCase):
         await self.hooks.buffer_message(newer)
         return event
 
+    async def stream_event(self, key="one", *, enabled=True):
+        class StreamingEvent(Event):
+            unified_msg_origin = "bot:FriendMessage:speaker"
+
+            def set_result(self, result):
+                self.result = result
+
+            def get_result(self):
+                return self.result
+
+        event = StreamingEvent(key)
+        event.run = key
+        event.stop_event = Mock()
+        self.hooks.host._c = lambda name, default: enabled if name == "runtime_gate_enabled" else default
+        await self.hooks.buffer_message(event)
+        return event
+
+    @staticmethod
+    def start_stream(event, source):
+        result = SimpleNamespace(result_content_type=SimpleNamespace(name="STREAMING_RESULT"),
+                                 async_stream=source)
+        result.set_async_stream = lambda value: setattr(result, "async_stream", value)
+        event.set_result(result)
+        return event.get_result().async_stream
+
+    async def test_stream_interrupted_between_pulls_closes_without_sending_or_acking_tail(self):
+        event = await self.stream_event()
+        closed = []
+
+        async def source():
+            try:
+                yield "first"
+                self.fail("obsolete stream must not pull again")
+            finally:
+                closed.append(True)
+
+        stream = self.start_stream(event, source())
+        await self.hooks.capture_reply(event, SimpleNamespace(completion_text="first and last"))
+        self.assertEqual(await anext(stream), "first")
+        await self.hooks.record_delivery(event)  # Premature notification.
+        await self.stream_event("two")
+        self.assertEqual([part async for part in stream], [])
+        self.assertEqual(closed, [True])
+        await self.hooks.record_delivery(event)
+        self.assertFalse(event.get_extra("_seekmemory_assistant_source_id"))
+        self.assertEqual(self.state.get(event.unified_msg_origin).read_through_seq, 0)
+
+    async def test_failed_stream_never_acknowledges_whole_response(self):
+        event = await self.stream_event()
+
+        async def source():
+            yield "first"
+            raise OSError("upstream failure")
+
+        stream = self.start_stream(event, source())
+        self.assertEqual(await anext(stream), "first")
+        with self.assertRaises(OSError):
+            await anext(stream)
+        await self.hooks.capture_reply(event, SimpleNamespace(completion_text="first and last"))
+        await self.hooks.record_delivery(event)
+        self.assertFalse(event.get_extra("_seekmemory_assistant_source_id"))
+
+    async def test_disabled_stream_gate_and_other_response_types_are_untouched(self):
+        async def source():
+            yield "first"
+            yield "second"
+
+        for enabled in (False, True):
+            event = await self.stream_event(f"start-{enabled}", enabled=enabled)
+            if enabled:
+                event.set_extra("action_type", "live")
+            stream = self.start_stream(event, source())
+            await self.stream_event(f"later-{enabled}", enabled=enabled)
+            self.assertEqual([part async for part in stream], ["first", "second"])
+
+    async def test_stream_does_not_follow_reused_event_or_reset(self):
+        for mode in ("reset", "reused"):
+            event = await self.stream_event(mode)
+
+            async def source():
+                yield "one"
+                if mode == "reset":
+                    self.hooks.reset()
+                else:
+                    event.message_id = "changed"
+                yield "two"
+
+            stream = self.start_stream(event, source())
+            self.assertEqual([part async for part in stream], ["one"])
+
     async def test_disabled_guard_preserves_legacy_capture(self):
         event = await self.guarded_reply(enabled=False)
         self.assertTrue(event.get_extra("_seekmemory_assistant_source_id"))
