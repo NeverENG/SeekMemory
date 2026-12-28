@@ -16,12 +16,12 @@ from zipfile import BadZipFile, ZipFile
 import zlib
 
 if __package__:
-    from .check_upgrade import Blocked, Package, assess, installed_release, verified_package
+    from .check_upgrade import Blocked, Package, assess, installed_release, migration_review, verified_package
     from .release_layout import ASSET_EXTENSIONS, COMMON_FILES, GATEWAY_FILES, RUNTIME_FILES, RUNTIME_PACKAGES
 else:
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from check_upgrade import Blocked, Package, assess, installed_release, verified_package
+    from check_upgrade import Blocked, Package, assess, installed_release, migration_review, verified_package
     from release_layout import ASSET_EXTENSIONS, COMMON_FILES, GATEWAY_FILES, RUNTIME_FILES, RUNTIME_PACKAGES
 
 
@@ -160,7 +160,7 @@ def _records(history: Path) -> list[Path]:
     return sorted(path for path in history.iterdir() if re.fullmatch(r"[0-9]{8}", path.name))
 
 
-def _rollback(target: Path, history: Path, confirmed: bool) -> None:
+def _rollback(target: Path, history: Path, confirmed: bool, migration: bool) -> int:
     for record in reversed(_records(history)):
         _plain(record)
         previous = record / "previous"
@@ -178,7 +178,10 @@ def _rollback(target: Path, history: Path, confirmed: bool) -> None:
         raise Blocked("程序备份与记录不符，未回退。")
     if target.exists() and _tree(target) != expected.get("after"):
         raise Blocked("当前程序已变化，不能覆盖，请先核对目录和备份。")
-    print(f"备份 {record.name} · 将恢复 SeekMemory {installed_release(previous).version}。")
+    old = installed_release(previous)
+    print(f"备份 {record.name} · 将恢复 SeekMemory {old.version}。程序回退不会恢复数据库。")
+    if target.exists() and migration_review(installed_release(target), old, migration):
+        return 3
     if confirmed:
         if target.exists():
             _switch(target, previous, record / "reverted")
@@ -187,15 +190,17 @@ def _rollback(target: Path, history: Path, confirmed: bool) -> None:
         print("已恢复原程序。请先核对数据兼容性，再手动启动。")
     else:
         print("程序备份可恢复。请确认旧程序仍兼容当前数据。")
+    return 0
 
 
-def _upgrade(target: Path, history: Path, archive: Path, host: str | None, confirmed: bool) -> int:
+def _upgrade(target: Path, history: Path, archive: Path, host: str | None, confirmed: bool,
+             migration: bool) -> int:
     before = _tree(target, include_cache=True)
     package = verified_package(archive)
     if not package.prefix and host is None:
         raise Blocked("插件升级需要 --astrbot-version 并填写实际宿主版本。")
     after = stage_package(package)
-    code = assess(package, target, host)
+    code = assess(package, target, host, confirm_migration=migration)
     if code:
         return code
     if _tree(target) == after:
@@ -234,6 +239,7 @@ def main() -> int:
     parser.add_argument("--astrbot-version", help="插件升级时提供实际宿主版本")
     parser.add_argument("--rollback", action="store_true", help="恢复最近一次保留的旧程序")
     parser.add_argument("--confirm-stopped", action="store_true", help="确认已停机、备份数据、核对兼容性并执行程序切换")
+    parser.add_argument("--confirm-migration", action="store_true", help="确认已检查迁移脚本差异和恢复方案")
     args = parser.parse_args()
     if args.rollback == bool(args.archive) or (args.rollback and args.astrbot_version):
         parser.error("指定一个 ZIP 或单独使用 --rollback。")
@@ -253,9 +259,9 @@ def main() -> int:
             if not history.is_dir():
                 raise Blocked("未找到可恢复的程序备份。")
             with _exclusive(history) if args.confirm_stopped else nullcontext():
-                _rollback(target, history, args.confirm_stopped)
-            return 0
-        return _upgrade(target, history, args.archive, args.astrbot_version, args.confirm_stopped)
+                return _rollback(target, history, args.confirm_stopped, args.confirm_migration)
+        return _upgrade(target, history, args.archive, args.astrbot_version, args.confirm_stopped,
+                        args.confirm_migration)
     except KeyboardInterrupt:
         print("已中断。请检查程序目录，目录缺失时保持停机并使用 --rollback。")
     except Blocked as exc:

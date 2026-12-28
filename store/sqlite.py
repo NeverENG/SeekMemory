@@ -19,6 +19,12 @@ except ImportError:  # Existing standalone mode / 保留已有的独立导入方
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 
 
+def verify_snapshot(conn: sqlite3.Connection) -> None:
+    """Validate a staged backup without opening a Store or running migrations."""
+    if conn.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+        raise sqlite3.DatabaseError("snapshot integrity check failed")
+
+
 def now_iso() -> str:
     """Read the existing local ISO timestamp / 读取既有的本地 ISO 时间戳。"""
     return datetime.datetime.now().isoformat(timespec="seconds")
