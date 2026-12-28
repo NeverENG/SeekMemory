@@ -53,6 +53,34 @@ class SendClaimTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.store.get("a").unread_count, 2)
         self.assertEqual(self.store.get("a").next_retry_at, 0)
 
+    async def test_private_cancel_precedes_unavailable_or_disabled_send_gate(self):
+        async def complete(*_):
+            self.runtime.accept_user(RuntimeInput("a", "取消回复", private=True),
+                                     event_id="cancel", now=106)
+            self.runtime.accept_user(RuntimeInput("a", "new"), event_id="new", now=107)
+            return "obsolete"
+
+        def unavailable():
+            raise OSError("offline")
+
+        for gate in (unavailable, lambda: False):
+            with self.subTest(gate=gate.__name__):
+                self.store = InMemoryStateStore()
+                self.runtime = self.make_runtime(False)
+                self.wait()
+                self.runtime.model_gateway.complete = complete
+                result = await self.runtime.dispatch_deferred(self.context, send_enabled=gate)
+                self.assertEqual(result.error, "superseded")
+                state = self.store.get("a")
+                self.assertEqual((state.wait_until, state.next_retry_at, state.unread_count), (112, 0, 3))
+                self.assertEqual((self.sent, self.episodes), ([], []))
+                self.runtime.model_gateway.complete = self.complete
+                resumed = await self.runtime.dispatch_deferred(RunContext("a", "new", source_id="new"), now=112)
+                self.assertTrue(resumed.delivered)
+                self.assertEqual(self.sent, [("a", "reply")])
+                self.sent.clear()
+                self.episodes.clear()
+
     async def test_unfinished_turn_during_generation_prevents_old_reply(self):
         self.wait()
 

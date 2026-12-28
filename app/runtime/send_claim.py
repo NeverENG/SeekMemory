@@ -40,6 +40,10 @@ class SendClaim:
         """Check before opening an audit attempt and again inside the action boundary."""
         if self.handle is not None:
             self.handle.raise_if_invalid()
+        # A cancelled batch is final even if a later gate fails. Recheck after callbacks below.
+        # 已撤销的批次优先于开关故障，回调期间发生的中断仍在下方复核。
+        if self.interrupted is not None and self.interrupted.is_set():
+            raise SendBlocked(self, "superseded")
         try:
             enabled = self.enabled is None or self.enabled()
         except Exception as exc:
