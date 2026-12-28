@@ -7,6 +7,19 @@ from app.runtime.replay_index import ReceiptWindow
 
 
 class ReceiptWindowTest(unittest.TestCase):
+    def test_filter_collision_still_checks_full_key(self):
+        class Lane(str):
+            def __hash__(self):
+                return -17
+
+        window = ReceiptWindow(str, str, capacity=1, max_bytes=84)
+        self.addCleanup(window.close)
+        for key in "abcd":
+            window[Lane(key)] = key
+        self.assertIsNone(window.get(Lane("x")))
+        for key in "abcd":
+            self.assertEqual(window.get(Lane(key)), key)
+
     def test_rotation_is_atomic_and_lookup_prefers_latest(self):
         # 21 bytes per record. Each generation holds exactly one entry.
         window = ReceiptWindow(str, str, capacity=1, max_bytes=84)

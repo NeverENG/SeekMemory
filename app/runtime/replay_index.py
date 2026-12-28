@@ -181,6 +181,30 @@ class ReplayIndex(Generic[K, V]):
         return None
 
 
+class _ReceiptSegment(ReplayIndex[K, V]):
+    """An in-memory negative filter saves disk probes across generations.
+
+    The low hash bits select a disk bucket. Three independent higher bits
+    select a bit within its byte. A hit always goes through full verification.
+    """
+
+    def __init__(self, encode: Callable, decode: Callable, *, max_bytes: int) -> None:
+        super().__init__(encode, decode, max_bytes=max_bytes)
+        self._present = bytearray(_BUCKETS)
+
+    def _append(self, key: K, value: V) -> None:
+        # Mark before writing. Failure may cause an extra probe, never a false miss.
+        code = hash(key)
+        self._present[code % _BUCKETS] |= 1 << ((code // _BUCKETS) & 7)
+        super()._append(key, value)
+
+    def _lookup(self, key: K) -> V | None:
+        code = hash(key)
+        if self._present[code % _BUCKETS] & (1 << ((code // _BUCKETS) & 7)):
+            return super()._lookup(key)
+        return None
+
+
 class ReceiptWindow(ReplayIndex[K, V]):
     """Only for completed effects. Never use this for cursors or pending writes.
 
@@ -200,7 +224,7 @@ class ReceiptWindow(ReplayIndex[K, V]):
                 return
             except ReplayCapacityError:
                 pass
-        candidate = ReplayIndex(self._encode, self._decode, max_bytes=self._max_bytes // 4)
+        candidate = _ReceiptSegment(self._encode, self._decode, max_bytes=self._max_bytes // 4)
         try:
             candidate._append(key, value)
         except BaseException:
