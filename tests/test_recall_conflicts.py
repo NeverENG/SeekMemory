@@ -38,6 +38,15 @@ class CurrentProfileTest(unittest.TestCase):
         return query_block(self.cache, self.graph, self.db.artifacts, self.db.sources,
                            "here", prompt, True, settings.get, "here", "a")
 
+    def test_current_role_survives_prior_clause_in_same_fact(self) -> None:
+        current = self.save("我以前是医生，现在是电工", 8)
+        self.assertEqual(self.ask("我当前的工作岗位是什么？")[1]["final_ids"], (current,))
+
+    def test_former_role_does_not_override_unrelated_current_fact(self) -> None:
+        current = self.save("我以前在杭州上学，现在是电工", 8)
+        self.assertEqual(self.ask("我现在的职业是什么？")[1]["final_ids"], (current,))
+        self.assertFalse(self.ask("我之前的职业是什么？")[0])
+
     def test_source_order_over_insertion_order_and_no_hidden_writes(self) -> None:
         current = self.save("我叫林溪", 5, evidence="更正：我叫林溪")
         self.save("我叫林海", 40)

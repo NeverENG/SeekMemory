@@ -12,8 +12,17 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class RecallQualityTest(unittest.TestCase):
+    def test_occupation_evidence_matrix(self) -> None:
+        raw = subprocess.check_output([sys.executable, "-m", "benchmarks.occupation_matrix"],
+                                      cwd=ROOT, timeout=60)
+        report = json.loads(raw)
+        self.assertEqual(report["questions"], 20)
+        self.assertEqual(report["summary"]["total"], 240)
+        self.assertEqual(report["summary"]["answerable"], 120)
+        self.assertEqual(report["failures"], [])
+
     def test_required_evidence_and_exclusions(self) -> None:
-        for suite, count in (("quality", 60), ("holdout", 40), ("work", 24)):
+        for suite, count in (("quality", 60), ("holdout", 40), ("work", 24), ("occupation", 18)):
             with self.subTest(suite=suite):
                 result = subprocess.run(
                     [sys.executable, "-m", f"benchmarks.recall_{suite}"], cwd=ROOT,

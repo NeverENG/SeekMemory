@@ -129,6 +129,59 @@ class LiveRuntimeIngressTest(unittest.TestCase):
         self.assertEqual(self.live.runtime_ingress.ignored_fields, {"host_object": 1})
         self.assertEqual(len(self.live.buffer.items), 1)
 
+    def test_replay_does_not_repeat_reply_or_advance_another_turn(self) -> None:
+        first = self._user()
+        _, accepted = self.live.runtime_event(first)
+        first["input"]["received_at"] = 8.0
+        code, repeated = self.live.runtime_event(first)
+        self.assertEqual(code, 200)
+        self.assertEqual(repeated["source_id"], accepted["source_id"])
+        self.assertEqual(repeated["decision"]["action"], "ignore")
+        self.assertFalse(repeated["decision"]["must_reply"])
+        self.assertIsNone(repeated["read_through_seq"])
+        other = self._user()
+        other["input"]["session_id"] = "another"
+        self.assertEqual(self.live.runtime_event(other)[1]["read_through_seq"], 1)
+        newer = self._user()
+        newer.update(event_id="u2")
+        newer["input"].update(event_id="u2", text="second")
+        self.assertEqual(self.live.runtime_event(newer)[1]["read_through_seq"], 2)
+        self.assertEqual(self.live.runtime_event(first)[1]["decision"]["action"], "ignore")
+
+    def test_delivery_needs_stable_identity_and_a_matching_cursor(self) -> None:
+        _, first = self.live.runtime_event(self._user())
+        newer = self._user()
+        newer.update(event_id="u2")
+        newer["input"].update(event_id="u2", text="second")
+        _, second = self.live.runtime_event(newer)
+        confirm = dict(kind="record_delivery", session_id="conv", run_id="r1",
+                       read_through_seq=1, user_source_id=first["source_id"])
+        runtime = self.live.runtime_ingress.runtime
+        for field in ("session_id", "run_id"):
+            for value in (None, " ", 42, False):
+                self.assertEqual(self.live.runtime_event({**confirm, field: value})[0], 400)
+        for change in (dict(read_through_seq=2), dict(user_source_id=""), dict(session_id="wrong")):
+            self.assertEqual(self.live.runtime_event({**confirm, **change})[0], 409)
+        self.assertEqual(runtime.store.get("conv").unread_count, 2)
+        self.assertEqual(self.live.runtime_event(confirm)[0], 200)
+        self.assertEqual(self.live.runtime_event(confirm)[0], 200)
+        self.assertEqual(runtime.store.get("conv").unread_count, 1)
+        self.live.runtime_event({**confirm, "read_through_seq": 2, "user_source_id": second["source_id"]})
+        self.assertEqual(runtime.store.get("conv").unread_count, 1)
+
+    def test_unrecorded_errors_are_never_acknowledged(self) -> None:
+        self.assertEqual(self.live.runtime_event(dict(kind="record_error", session_id="conv",
+                                                       run_id="r", error="private")),
+                         (501, {"error": "not_implemented"}))
+
+    def test_unknown_field_diagnostics_are_bounded(self) -> None:
+        event = self._user()
+        event["input"].update({f"extra_{n}": 0 for n in range(200)})
+        self.assertEqual(self.live.runtime_event(event)[0], 200)
+        counts = self.live.runtime_ingress.ignored_fields
+        self.assertLessEqual(len(counts), 65)
+        self.assertEqual(sum(counts.values()), 200)
+
     def test_malformed_delivery_fields_are_client_errors(self) -> None:
         for extra in ({"response_chars": "abc"}, {"response_chars": -1},
                       {"response_chars": True}, {"tool_calls": "abc"},

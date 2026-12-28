@@ -86,8 +86,12 @@ test('invalid receipts are attempted writes and must not cause legacy capture', 
 test('delivery cursor and content-free action result are mapped without inferring success', async () => {
   const host = kernel();
   const bridge = new RuntimeBridge(host);
-  await bridge.event('record_delivery', 'owner', { session_id: input.session_id, read_through_seq: 7, text: 'must not travel' });
-  assert.deepEqual(host.calls[0], { kind: 'record_delivery', subject_key: 'owner', session_id: input.session_id, read_through_seq: 7 });
+  await bridge.event('record_delivery', 'owner', { session_id: input.session_id, run_id: 'r', user_source_id: 'u', read_through_seq: 7, text: 'must not travel' });
+  assert.deepEqual(host.calls[0], { kind: 'record_delivery', subject_key: 'owner', session_id: input.session_id, run_id: 'r', user_source_id: 'u', read_through_seq: 7 });
+  for (const data of [{}, { run_id: ' ' }, { run_id: 'r', read_through_seq: 7 }]) {
+    const rejected = await bridge.event('record_delivery', 'owner', { session_id: input.session_id, ...data });
+    assert.equal(rejected.reason, 'invalid_runtime_event');
+  }
   const bad = await bridge.event('record_delivery', 'owner', { session_id: input.session_id, read_through_seq: true });
   assert.equal(bad.reason, 'invalid_runtime_event');
   await bridge.event('action_result', 'owner', { action_id: 'action-1', session_id: input.session_id,

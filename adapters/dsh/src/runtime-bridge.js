@@ -90,8 +90,11 @@ function eventPayload(kind, data) {
   }
   if (payload.response_chars !== undefined && !cursor(payload.response_chars)) return null;
   if (payload.error !== undefined && !/^[A-Za-z_][A-Za-z0-9_.:-]{0,63}$/.test(payload.error)) payload.error = 'host_error';
-  if (kind === 'record_delivery' && payload.read_through_seq !== undefined
-    && payload.read_through_seq !== null && !cursor(payload.read_through_seq)) return null;
+  if (kind === 'record_delivery') {
+    if (!payload.run_id?.trim() || !payload.session_id?.trim()) return null;
+    if (payload.read_through_seq != null
+      && (!cursor(payload.read_through_seq) || !payload.user_source_id?.trim())) return null;
+  }
   if (kind === 'action_result') {
     if (typeof data.action_id !== 'string' || !data.action_id || typeof data.result?.ok !== 'boolean'
       || typeof data.result?.reason !== 'string' || !/^[a-z_]{0,64}$/.test(data.result.reason)) return null;

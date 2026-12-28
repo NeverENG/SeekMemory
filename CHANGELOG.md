@@ -2,6 +2,160 @@
 
 ## Unreleased
 
+## 0.7.0-rc.4 — 2026-12-28
+
+### 中文
+- AstrBot 重复回调同一条已绑定消息时，旧回复不再误将后来的消息标为已读，也不会重复执行资料纠错和主动关心排期。
+- AstrBot 接入向导会提示主人在哪个平台回复回执，并在 15 秒重试间隔结束后显示重新验收的方法。
+- 修复 AstrBot 记录失败结果时遇到临时写入故障，导致迟到确认误标已读或阻塞下一次回复的问题。
+- QQ 官方机器人、Telegram、微信私聊可用“陪伴状态”“我的记忆”或 `/sm` 等短命令。加强私聊身份核对并沿用原事件回复。微信公众号跳过不支持的主动关心。无需迁移会话或数据。
+- AstrBot 重新包装已接纳的消息时，插件可识别近期重放，避免重复增加未读数、重排提醒或误确认新消息。
+- 修复 AstrBot 重复响应重开发送、无关报错关闭当前发送的问题。失败后的迟到确认不再把消息标为已读，新一轮可重试。
+- 私聊发送“取消回复”可停止待发回复及失败重试，重启后仍生效，已预约的提醒继续保留。
+- 主动关心生成或暂停期间若记忆权限已撤回、话题已过期或无法核实，发送前会停下，避免发出失效的问候。
+- 跨周、跨月私聊能接续“最近一直在练琴”“先放下了”“又捡起来了”等本人明确说过的进展。不会从计划、转述或没有暂停记录的片段推断重启。
+- 跨天问候会提示模型先打招呼，再点明原来的计划，轻声问一句近况。私聊提醒支持“两个小时后”等中文时间。明确改期、拒绝追问或要求保密时，取消对应的提醒。复诊仍使用含蓄措辞。
+- 本人私聊里提到一时的感受后，次日打招呼时可以自然接着聊。带着紧张或期待说起计划时，回访会给你选择聊不聊的空间。关系语气提示在道别、致谢和到家时更注重收尾，不追问。没有新增情绪档案，也不会主动发送。
+- 私聊回访会点明曾提到的计划，给你选择是否展开的空间。“刚到家”“终于下班了”等消息会提示用简短关照收尾。带有问候的问题明确要求只回答数字时，记忆提示会提醒模型优先照办。
+- 在本人私聊的跨天问候中，先回应招呼再简短询问进展。明确要求继续话题时直接续聊。新增 18 个独立模型评测场景，不改变原有计分、配置或数据格式。
+- 问“我是干什么的”时可以回忆本人明确提过的在做项目。具体职业优先，单凭项目不会推断职位。无需迁移数据或修改配置。
+- 管理页可以选择要保留的记忆并复制私聊预览指令。选择和复制不会修改记忆。独立控制台的连接界面改为按需加载，AstrBot 不再下载这部分代码。
+- 修复生成延迟回复时关闭后台发言耗尽最后一次尝试的问题。原任务未被替换且没有旧调用并发时，重新开启或重启后仍可回复。
+- 私聊取消回复后，即使发送开关随后关闭或不可用，旧回复也会标记为已中断，后续消息仍按自己的等待时间发送。
+- 平台重复确认普通回复送达时，即使时钟暂时不可用，也能按首次确认时间补写记录，后来的消息仍保持未读。
+- 私聊点名上周或上个月的计划时可以越过 48 条历史记录，分批核实同一会话中的进展。支持接着聊练琴、读书等长期目标。说“先听我说”可让助手只听不追问。记录不完整或超限时放弃提示，不改配置或数据库。
+- Gateway 安装包新增 Windows 双击入口，默认打开管理页并保留 DSH 配置。网关自检支持严格验收和 JSON 报告。新增双包验收工具和独立跨平台测试工作流，不改数据格式或宿主配置。
+- DSH 首次接入向导分别显示消息捕获和召回请求，按缺失步骤给出排查建议。只捕获模式无需一直等待召回，完整验证仍需本人确认收到回复。
+- 管理页新增首次接入向导。AstrBot 依次检查运行环境、模型配置、主人绑定和私聊回执。独立网关按本轮 DSH 捕获与召回请求和用户确认验证接入，无需新增配置或迁移。
+- 自定义前台让位策略报错时，提交失败的任务不再阻塞后续对话，恢复失败的任务仍可重试。
+- 修复可选前台调度中重复等待的旧请求可能抢走任务恢复机会的问题。
+- 前台任务撤销时只撤回自身的让位请求，避免后台回复因旧排队项再次暂停。其他仍有效的请求会保留。
+- Gateway 拒绝空的 --data-dir，避免误用当前目录。用户主目录无法解析时，自检返回可操作的提示，保留 JSON 格式且不回显路径。
+- 网关启动与自检现在会提示数据目录误填、数据库或锁文件类型错误。发现这些问题时，启动器会在接入 DSH 前停止。
+- Gateway 自检会区分 DSH 只捕获、只召回和两者都有的情况，提示下一步操作。最近请求成功时仍会提醒此前的 HTTP 失败，退出码规则保持不变。
+- 网关启动器新增只读 `--doctor` 和菜单选项 8。无需 Node.js 即可检查安装、鉴权和本次启动后的平台活动。空抽取任务按 HTTP 204 返回无正文响应。无需修改数据或配置。
+- Gateway 状态查询和持续监看在 Node.js 过旧或不可用时改用 Python 只读检查。接入 DSH 前先检查版本，可用的适配器报告的故障仍会显示。
+- Gateway 自检能发现管理页发现文件损坏或指向失效端口。重开管理页时会先检查已有实例，失败时给出恢复步骤，不会尝试接入 DSH 或清空记忆库。
+- Gateway 忽略近期已接收事件的重投，拒绝冲突内容。送达确认需要会话和运行编号，确认已读还需携带匹配的用户消息编号。未支持的错误审计返回 501。
+- 没有安装 Node.js 时，Gateway 的 `--status` 和 `--watch` 可通过 Python 查看连接、鉴权和请求队列。网关尚未启动时，持续查看会等待并自动刷新。
+- 私聊点名上周或上月的长期目标时，能区分本人明确说过的暂停和重新开始。暂停时不催促恢复，要求倾听时不复述进度。
+- 私聊回顾上周或上个月的目标时，能接住“我终于开始练琴了”等明确的起步经历，不把预告、转述当成实际进展。
+- 跨周、跨月续聊能识别带简短感受的目标起步记录，只承接进展。本轮说想分享或有点紧张时，优先倾听。
+- 私聊回顾暂停的目标时，能区分此前在坚持还是重新开始过。只听时不复述进展，也不会追问暂停原因。
+- 私聊接着聊计划和长期目标时，提示助手提起上次等消息或坚持的状态，避免编造练习内容、成果和时长。
+- AstrBot 交错处理连续消息时，较早回复的送达不再误标后续消息已读，也不会清除后来的“等我发完”。
+- 用户要求先等一等或清空等待后，旧回复的生成超时或取消不再留下误导性的失败记录。已开始的发送仍按实际结果记录。
+- 私聊点名续聊上周或上月的计划时，可接着本人后来提过的准备、进行或等待消息阶段聊，不预设结果。无需更改配置或迁移数据。
+- Gateway 和本机管理页启动时直接使用回环地址，避免等待主机名解析。
+- 私聊时可以点名接着聊上周的计划，中间的寒暄不再打断话题。遇到多个计划时不会随意挑一个。普通问候会结合已核验的关系和先前的回应，避免重复追问或重提已收尾的事。
+- 记忆变迁会提示说法反复、回到旧偏好或近期多日一致。同日说法相左时提醒本人核对，多个喜好并存时不会猜测替代关系。保留原始记录，不会自动修改记忆。
+- 管理页记忆库和主人私聊新增只读记忆变迁。发送“记忆变迁”或 `/sm_timeline` 核对偏好变化、跨日差异和近似表述。过期项只展示日期，不会自动遗忘或修改记忆。
+- 管理页记忆库与主人私聊新增只读记忆体检。发送“记忆体检”或 `/sm_quality` 排查疑似重复、资料冲突和证据缺口，核实后再决定是否更正或遗忘。无需修改配置或迁移数据。
+- QQ 官方机器人、Telegram 和微信的私聊验收口令独占最后一行，便于复制。误贴整段新旧回执或带引号的口令不会写入记忆，也不会确认送达。
+- 手机输入的数字回执即使含全角字符、冒号或分隔空格，也不会误存为聊天记忆。送达确认仍须按原格式回复。
+- 私聊可点名接着聊上个月的计划。主题多次出现、历史窗口已满、用户要求保密或已收尾时不追加续聊提示。记忆变迁能识别兴趣减弱和重新喜欢，保留原始记忆供本人核对。
+- 新增离线安装包预检，可校验 Gateway 和 AstrBot 插件的 ZIP、Dashboard 资源、宿主版本及原程序定义变化，识别降级并提示人工核对。网关自检显示运行版本、门控状态和 DSH 活动排查建议。检查不安装或升级程序，无需迁移数据。
+- Gateway 与 AstrBot 插件可在停机后预览并确认离线升级。工具保留原程序，切换失败时尝试恢复，也支持从最近的程序备份回退。用户配置、数据与服务保持原状，升级前仍需单独备份数据并核对兼容性。
+- 首次使用可从 QQ 官方机器人、Telegram 或微信私聊领取 5 分钟绑定码，在 AstrBot 管理页确认。保存成功后沿用现有 `owner_umo` 并立即生效，已有主人保持不变。重启后未确认的码失效。无需迁移数据。
+- 主人可在私聊预览同组重复或冲突事实，指定保留项，逐条核实后一次确认其余项停止召回。发送“治理记录”回看并逐条恢复。原文与旧版本保留，无需迁移。旧版不能识别批量确认，若需恢复请在回退前完成。
+- QQ 官 Bot、Telegram 和微信重复投递同一条主人绑定申请时，稳定消息编号可防止已收到的绑定码被意外替换。
+- 跨周或跨月接着聊准备中的计划时，会按话题选择问法，保留上一次的准备进度，减少重复追问。
+- 私聊中询问个人资料或过去的约定时，AstrBot 会提示模型根据已知事实回答。没有可靠依据时，鼓励坦言记不清，减少猜测。
+- 绑定后可在 QQ 官方机器人、Telegram、微信私聊发送“收发验收”或 `/sm_check`。5 分钟内回复回执里的 6 位数字与确认短语，管理页即可区分发送尝试、SDK 正常返回和本人确认。验收消息不进入记忆。
+- QQ 官 Bot、Telegram 和微信私聊的「记忆帮助」在首次使用时说明主人绑定、管理员确认和收发验收步骤，旧宿主显示手动配置方式。
+- 主动关心按实际送达或失败时间计算冷却和重试，避免模型超时或平台发送缓慢后马上再次打扰。
+- 主动关心生成期间若话题被撤回、替换或无法核实，旧请求超时或取消不会再消耗新话题的重试机会，也不会推迟新话题。
+- 主动关心排队期间若话题被替换或移除，旧任务会在模型生成前退出。新话题可在下一次扫描时接续。
+- 私聊中，连用礼貌开场和回忆提问时，AstrBot 也会提示模型分清说话人。缺乏依据时提示模型直接承认记不清，减少泛泛回答。
+- 询问职业时区分前职和现职，口语问法也会核对事实主体。跨会话引用私密记忆时，只有匹配主人私聊和发言人身份才可使用主人专属的披露阈值。
+- 版本发布工作流现在同时验证并提供 AstrBot 插件和独立 Gateway 安装包，每个 ZIP 都附带对应的 SHA-256 校验文件。
+- 长时间运行时，较早的回执元数据转入自动清理的临时文件，减少内存增长。迟到的重复回调仍可核对。临时目录不可写时保留内存副本并发出告警。
+- 修复待补写的审计错误掩盖延迟回复和主动关心失败原因的问题。发送中途收到新消息时，旧发送的失败时间按结束时间记录。
+- 修复后台回复让位后可能卡住的问题。关闭发言或进入安静期后，待发送的主动问候会停下。旧任务失败不会改动新任务的重试时间。
+- 用户说“等我发完”后紧接着补充消息，旧的延迟回复不会重新发出。私聊取消普通等待或清空等待后再发起新话题，也不会恢复旧回复。
+- 修复同一会话中延迟回复和主动关心可能误用其他运行的送达回执，或误报自身仍待补写的问题。
+- 降低长时间运行时已完成回执的内存占用，保留同一实例内对迟到重复回调的识别能力。
+- 用户在延迟回复发出前说“等我发完”时，停止发送旧回复。若还有失败重试，重启后也会等到两个期限都到再处理。
+- 延迟回复在发送前遇到临时状态读取失败或旧交付待补写时，若能确认任务未变并保存状态，则保留本次机会，避免恢复后因尝试次数耗尽而漏回。
+- 跨周、跨月续聊支持“上个月跟你说的搬家那件事，咱们接着聊聊吧”等口语表达。上次提到的准备进展按过去的情况回顾，避免猜测结果。
+- AstrBot 重发已拦截的取消、静默或等待指令时，不再误停新回复或清空新提醒。需要平台提供稳定消息编号。
+
+### English
+- Repeated callbacks for the same bound AstrBot input no longer mark newer messages as read or repeat profile corrections and follow-up scheduling.
+- The AstrBot setup guide now identifies the owner's chat platform and shows how to request another receipt after the 15-second retry interval.
+- Fixed late AstrBot confirmations marking input read or blocking a retry when recording a failed response temporarily failed.
+- QQ Official Bot, Telegram and WeChat private chats accept shortcuts such as `/sm`, `/sm_status` and `/sm_list`. The plugin verifies private routes and replies on the original event. WeChat Official Accounts skip unsupported proactive follow-ups. No session or data migration is needed.
+- Recognize recent AstrBot messages replayed as new events so they cannot inflate unread counts, reschedule reminders or acknowledge newer messages.
+- Prevent duplicate AstrBot responses from reopening sends and unrelated errors from closing them. Late confirmations after failure leave input unread for a new run to retry.
+- Send 取消回复 in private chat to stop a pending reply and its retries across restarts while keeping scheduled reminders.
+- Pending check-ins stop before delivery if memory permission is revoked or the topic expires or cannot be verified during generation or a pause.
+- Private follow-ups now recognize informal first-person updates about regular practice, temporary pauses and picking a goal back up. Plans, reported speech and missing pauses do not establish a restart.
+- Cross-day greetings now invite a brief question naming the earlier plan without assuming the outcome. Private reminders accept Chinese durations such as “两个小时后”. Postponing a plan, declining questions or requesting confidentiality cancels the corresponding check-in. Medical follow-ups still use discreet wording.
+- A short feeling shared in private can guide a gentle welcome on a later day. For plans shared with nerves or anticipation, the reply leaves room to choose whether to talk. Relationship cues help close farewells, thanks and arrivals home without further questions. These changes create no emotion profile or proactive messages.
+- Private returns can name a previous plan and leave it up to you whether to talk. Arriving home or finishing work cues a brief acknowledgment. For questions with greetings and explicit numeric output instructions, the memory prompt reminds the model to prioritize the requested format.
+- Cross-day private chat cues now acknowledge a greeting before asking about a plan. Explicit requests to resume still go straight to the topic. Added 18 separate model evaluation cases without changing existing scoring, settings or stored data.
+- Broad questions about your work can now recall an ongoing project you explicitly mentioned. Explicit occupations take priority. A project alone cannot establish a job title. No migration or configuration change is needed.
+- Select a memory to keep and copy a private review command from the dashboard. Neither action changes records. The standalone connection screen now loads on demand so AstrBot skips its download.
+- Turning off background replies during generation no longer consumes the final attempt for unchanged, uncontested work. It can resume after re-enabling replies or restarting.
+- A private cancellation now marks the old reply as superseded even if the send gate subsequently closes or becomes unavailable. The next message keeps its own deadline.
+- Repeated delivery confirmations can now finish pending writes during a clock outage, preserving the original confirmation time and leaving newer messages unread.
+- Named weekly and monthly returns in private chats can now reach beyond 48 messages. The assistant checks the same conversation in batches, follows personal goals such as practicing an instrument or reading, and respects requests just to listen. Incomplete or oversized history suppresses the cue. No configuration or database changes are required.
+- Gateway now includes a Windows launcher that opens the Dashboard without changing DSH settings. Diagnostics support strict checks and JSON reports. A new verifier exercises both archives alongside a separate cross-platform test workflow. Data formats and host settings are unchanged.
+- The DSH setup wizard now tracks capture and recall separately and suggests how to check a missing step. Capture-only users can stop after capture. Full verification still requires confirming receipt of the reply.
+- The dashboard now guides first-time AstrBot users through runtime checks, model setup, owner binding and private receipt confirmation. The standalone gateway uses current DSH capture and recall activity plus user confirmation. No new settings or migration are required.
+- When a custom foreground yield policy fails, unsuccessful submissions no longer block later conversations and suspended tasks can retry resuming.
+- Fixed a stale waiter taking over a resumed task when multiple callers waited for the same foreground work.
+- Cancelling a queued task now withdraws only its own yield request. Older queued work no longer interrupts a background reply on cancellation, and other active requests remain valid.
+- Gateway rejects a blank --data-dir to avoid using the working directory. Home expansion failures now produce actionable diagnostics without exposing paths or breaking JSON output.
+- Gateway startup and diagnostics now explain incorrect data directory paths and unexpected database or lock file types. Startup stops before connecting DSH when these checks fail.
+- Gateway diagnostics now suggest next steps for capture-only, recall-only and mixed DSH activity. Earlier HTTP failures remain visible after a successful request, with exit codes unchanged.
+- The Gateway launcher adds read-only `--doctor` and menu option 8 to check installation, authentication and platform activity without requiring Node.js. Empty extraction plans now return a bodyless HTTP 204. No data or configuration changes are required.
+- Gateway status and watch use read-only Python checks when Node.js is outdated or unavailable. DSH setup checks the runtime version first, and failures reported by a supported adapter remain visible.
+- Gateway diagnostics detect damaged Dashboard discovery files and unavailable ports. Reopening the Dashboard checks the running instance before DSH setup and explains how to recover without clearing memory.
+- Gateway suppresses recent event retries and rejects conflicting content. Delivery callbacks require session and run IDs, and read acknowledgements also need the matching user Source ID. Unsupported error recording returns 501.
+- Gateway `--status` and `--watch` now use Python to report connectivity, authentication and queue activity when Node.js is missing. Live checks continue while the Gateway starts.
+- Private follow-ups about a named goal from last week or month can distinguish an explicit pause from a restart. Pauses do not prompt pressure to resume, and listening requests skip the recap.
+- Private follow-ups about last week or last month now recognize explicit first steps while excluding future plans and reported speech as evidence of progress.
+- Weekly and monthly follow-ups recognize a goal start alongside a brief feeling without repeating the past emotion. Current requests to share or expressions of nervousness favor listening.
+- Private follow-ups on paused goals now distinguish prior effort from a restart. Listening requests omit progress details, and the cue avoids asking why the user paused.
+- Private follow-ups now prompt the assistant to recall the last reported wait or ongoing effort without inventing practice details, achievements or duration.
+- When AstrBot interleaves messages, delivering an earlier reply no longer marks later input as read or clears a newer request to wait.
+- Avoid reporting a late generation timeout or cancellation as a failure after a user asks to wait or the pending reply is cleared. Sends already in progress retain their actual outcomes.
+- When resuming a named plan from last week or month in private chat, the assistant can acknowledge the last reported stage of preparation, activity or waiting for news without assuming the outcome. No configuration changes or data migration are needed.
+- Gateway and the local Dashboard bind directly to loopback without waiting for hostname resolution.
+- In private chat, name a plan from last week to resume it after intervening greetings. The assistant avoids guessing between plans and uses verified relationship context and previous replies to avoid repeated questions or reopening closed topics.
+- The read-only timeline highlights repeated changes, a return to an earlier preference, or recent agreement across days. It flags conflicting statements on one day for review and avoids guessing which of several interests was replaced. All original records remain intact.
+- The memory catalog and owner's private chat now offer a read-only timeline. Send `/sm_timeline` to review preference changes, differences across days and similar statements. Expired entries show dates only. No facts are automatically changed or forgotten.
+- The memory catalog and owner's private chat now offer read-only quality checks. Send `/sm_quality` to review possible duplicates, conflicting statements and evidence gaps before deciding whether to correct or forget a fact. No configuration changes or migration are needed.
+- QQ Official Bot, Telegram and WeChat now put the private confirmation command on its own line. Pasting a whole receipt or a quoted command neither records a memory nor confirms delivery.
+- Mobile receipt replies containing wide digits, colons or extra spacing between digits stay out of memory. Delivery confirmation still requires the original format.
+- Resume a named plan from the previous calendar month in private chat. Repeated mentions, a full history window, confidentiality requests and closure suppress the cue. The read-only timeline recognizes waning and renewed interest without changing stored facts.
+- Offline preflight checks Gateway and AstrBot plugin archives, Dashboard assets, host requirements and changes to installed program definitions. It detects downgrades and flags changes for review. Gateway diagnostics report the running version, runtime gate and DSH recovery guidance. Checks install nothing and require no migration.
+- Preview and confirm offline Gateway and AstrBot plugin upgrades after shutdown. The tool keeps the previous program, attempts recovery on failure and supports rollback from the latest program backup. It leaves user settings, data and services alone. Back up your data separately and verify compatibility first.
+- First-time owners can request a five-minute code in a private QQ Official Bot, Telegram or WeChat chat and confirm it in the AstrBot dashboard. A successful save activates the existing `owner_umo` setting immediately. Existing owners are preserved and pending codes expire on restart. No migration is required.
+- Owners can preview one duplicate or conflict group, choose a fact to keep, verify each item and confirm the remaining retirements together. Send “治理记录” to review and restore individual items. Original sources and versions remain intact without migration. Restore desired items before downgrading, as older versions cannot recognize batch confirmations.
+- Repeated delivery of a private owner binding request with a stable message ID no longer replaces the code already received on QQ Official Bot, Telegram or WeChat.
+- Vary follow-up questions by topic when resuming a plan from last week or last month, keeping preparation anchored to the earlier conversation.
+- For private questions about personal facts or past plans, AstrBot now prompts the model to rely on known facts and acknowledge uncertainty when evidence is missing.
+- After binding, send `/sm_check` in a QQ Official Bot, Telegram or WeChat private chat. Reply with the confirmation phrase and six-digit code within five minutes. The dashboard distinguishes send attempts, normal SDK returns and user confirmations. Check messages bypass memory storage.
+- Private help on QQ Official Bot, Telegram and WeChat now explains first-time owner binding, admin confirmation and delivery checks. Older hosts show manual setup instructions.
+- Start proactive cooldown and retry delays at delivery or failure so a slow send or model timeout cannot use up the waiting period.
+- A timeout or cancellation during proactive generation no longer delays a replacement topic or consumes its retry budget when the original topic was withdrawn, replaced or cannot be verified.
+- Queued check-ins now stop before generation if their topic was removed or replaced. A new topic can be picked up on the next scan.
+- AstrBot now keeps speaker roles clear in private recall questions with layered introductions. When evidence is missing, the prompt asks the model to acknowledge uncertainty and avoid generic answers.
+- Occupation questions now distinguish past and current roles and check whose job a colloquial question refers to. The owner-only threshold for cross-session private quotations requires both the owner’s private conversation and a matching speaker.
+- The release workflow now verifies and publishes the AstrBot plugin and standalone Gateway together, with a SHA-256 checksum file for each ZIP.
+- Older receipt metadata moves to automatically cleaned temporary files to limit memory growth and recognize late duplicate callbacks. If temporary storage is unavailable, the runtime warns and keeps the entries in memory.
+- Preserved the original deferred or proactive reply error while audit writes await retry. Superseded sends now record failure at completion.
+- Fixed a stall after background work yielded. Pending check-ins stop when speaking is disabled or quiet time begins. Late failures leave newer retry schedules intact.
+- Later message segments no longer revive a deferred reply interrupted by a request to wait, a private opt-out clearing an ordinary wait, or an explicit wait reset.
+- Fixed deferred and proactive replies reporting another run’s delivery or write-back status in the same session.
+- Reduced memory retained by completed receipts while preserving recognition of late duplicate callbacks within the same runtime instance.
+- Deferred replies now stop before sending when the latest message asks for more time. Both wait and retry deadlines must pass, including after restart.
+- Preserved the remaining deferred reply attempt when a transient state check or pending delivery blocks sending, provided the unchanged claim can be verified and saved.
+- Recognize more conversational Chinese requests to resume a plan from last week or last month. Refer to preparation as a past update and leave the outcome open.
+- Replayed AstrBot cancellation, silence and wait requests with stable message IDs no longer interrupt newer replies or clear newer reminders.
+
 ## 0.7.0-rc.3 — 2026-12-27
 
 ### 中文

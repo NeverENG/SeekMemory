@@ -1,4 +1,4 @@
-name: Build plugin distribution
+name: Build plugin and Gateway distributions
 
 on:
   pull_request:
@@ -16,6 +16,8 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      artifact_id: ${{ steps.distribution.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -55,18 +57,24 @@ jobs:
       - name: Package runtime files
         env:
           RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
-        run: python scripts/package_plugin.py --tag "$RELEASE_TAG"
+        run: |
+          python scripts/package_plugin.py --tag "$RELEASE_TAG"
+          python scripts/package_gateway.py --tag "$RELEASE_TAG"
+          python scripts/verify_distribution.py --dist dist --json
       - uses: actions/upload-artifact@v4
+        id: distribution
         with:
           name: seekmemory-distribution
           path: |
             dist/astrbot_plugin_seekmemory.zip
             dist/SHA256SUMS
+            dist/seekmemory-gateway.zip
+            dist/seekmemory-gateway.zip.sha256
           if-no-files-found: error
           retention-days: 7
 
   publish:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && github.event.created && startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -74,7 +82,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: seekmemory-distribution
+          artifact-ids: ${{ needs.build.outputs.artifact_id }}
+          merge-multiple: true
           path: dist
       - name: Publish installable release assets
         env:
@@ -84,10 +93,17 @@ jobs:
         shell: bash
         run: |
           cd dist
-          sha256sum --check SHA256SUMS
+          sha256sum astrbot_plugin_seekmemory.zip | cmp - SHA256SUMS
+          sha256sum seekmemory-gateway.zip | cmp - seekmemory-gateway.zip.sha256
+          tag_sha=$(gh api "repos/$GH_REPO/commits/$RELEASE_TAG" --jq .sha)
+          if [[ "$tag_sha" != "$GITHUB_SHA" ]]; then
+            echo "::error::Release tag no longer points to the verified commit"
+            exit 1
+          fi
           cat > release-notes.md <<'EOF'
           Install **astrbot_plugin_seekmemory.zip** from the assets below using AstrBot's ZIP installation.
           This package includes the Python runtime and the prebuilt plugin view; Node.js is not needed for installation.
+          For standalone Gateway installations, verify **seekmemory-gateway.zip** with **seekmemory-gateway.zip.sha256** before extracting it.
           GitHub's **Source code (zip/tar.gz)** downloads are development sources, not installation packages.
           The view includes memory editing, scope and revision inspection, recall diagnostics, maintenance tasks, and lifecycle logs.
           Use a recent AstrBot version supporting plugin views and the plugin web API (validated with 4.28.1).
@@ -96,6 +112,6 @@ jobs:
           prerelease=()
           if [[ "$RELEASE_TAG" == *-* ]]; then prerelease=(--prerelease); fi
           gh release create "$RELEASE_TAG" \
-            astrbot_plugin_seekmemory.zip SHA256SUMS \
+            astrbot_plugin_seekmemory.zip SHA256SUMS seekmemory-gateway.zip seekmemory-gateway.zip.sha256 \
             --verify-tag --title "SeekMemory $RELEASE_TAG" \
             --generate-notes --notes-file release-notes.md "${prerelease[@]}"

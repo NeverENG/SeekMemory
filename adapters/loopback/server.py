@@ -173,6 +173,8 @@ def make_handler(worker: ServiceWorker, token: str, *, health: dict[str, Any],
                 return self._send(503, {"error": "job_timeout"},
                                   headers={"Retry-After": "1"})
             code, payload = item.result or (500, {"error": "internal_error"})
+            if route == "runtime_event" and payload.get("replayed") is True:
+                self._event_kind = "replay"
             self._send(code, payload)
 
         # ---------- probes ----------

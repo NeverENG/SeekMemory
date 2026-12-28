@@ -23,6 +23,34 @@ from services.management_service import ManagementService
 
 
 class PipelineDisclosureTest(unittest.TestCase):
+    def test_owner_quote_requires_matching_private_session_and_speaker(self):
+        db = open_store(":memory:")
+        self.addCleanup(db.close)
+        cache, graph = Cache(db.artifacts), Graph(db.artifacts)
+        owner = "qq:FriendMessage:u1"
+        phrase = "唯一的量化交易私密短语"
+        source = Source("s1", "turn1", "prior", "u1", "user", phrase, "t")
+        db.sources.append_sources([source])
+        art = make("memory", {"text": phrase, "level": "scene"}, scope="private",
+                   subject_id="u1", lineage=Lineage(sources=(source.id,)))
+        db.artifacts.commit(art, expected_revision=0, op="create", source_ids=(source.id,))
+        cache.put(art)
+        for session, speaker, enabled, allowed in (
+            (owner, "u1", True, True),
+            (owner, "u1", False, False),
+            ("tg:FriendMessage:u1", "u1", True, False),
+            ("tg:FriendMessage:u1", "u1", False, False),
+            (owner, "u2", True, False),
+        ):
+            with self.subTest(session=session, speaker=speaker, enabled=enabled):
+                config = {"owner_private_full_enabled": enabled}
+                block, info = build_block(
+                    cache, graph, db.artifacts, db.sources, session, f"还记得{phrase}吗", True,
+                    config.get, owner, speaker,
+                )
+                self.assertEqual(phrase in block, allowed)
+                self.assertEqual(info["disclosure"][art.header.id] == "full", allowed)
+
     def test_cross_session_shared_memory_is_paraphrased(self):
         db = open_store(os.path.join(tempfile.mkdtemp(), "t.db"))
         cache = Cache(db.artifacts)

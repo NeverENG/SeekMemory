@@ -12,6 +12,7 @@ from typing import Literal
 from . import transitions
 from .contracts import RunResult, SessionState, SessionStateStore
 from .recorder import RunRecorder
+from .replay_index import ReplayIndex
 
 
 @dataclass
@@ -46,6 +47,14 @@ class DeliveryReceipt:
                          error="writeback_pending" if pending else "")
 
 
+@dataclass(frozen=True, slots=True)
+class _CompletedDelivery:
+    """Keep only variable result fields, with session and run already in the key."""
+
+    assistant_source_id: str
+    response_chars: int
+
+
 class DeliveryWritebacks:
     """Own receipts until state and recording finish; do not schedule a second loop.
 
@@ -54,7 +63,9 @@ class DeliveryWritebacks:
 
     def __init__(self) -> None:
         self._pending: dict[tuple[str, str], DeliveryReceipt] = {}
-        self._completed: dict[tuple[str, str], RunResult] = {}
+        self._completed = ReplayIndex[tuple[str, str], _CompletedDelivery](
+            lambda r: [r.assistant_source_id, r.response_chars], lambda row: _CompletedDelivery(*row),
+        )
 
     def remember(self, receipt: DeliveryReceipt) -> DeliveryReceipt:
         """Store the first confirmed delivery before fallible writes / 在可能失败的写入前保留首次交付。"""
@@ -63,7 +74,11 @@ class DeliveryWritebacks:
 
     def completed(self, session_id: str, run_id: str) -> RunResult | None:
         """Read a completed run without retaining its body / 读取已完成结果，不保留正文。"""
-        return self._completed.get((session_id, run_id)) if run_id else None
+        saved = self._completed.get((session_id, run_id)) if run_id else None
+        if saved is None:
+            return None
+        return RunResult(run_id, session_id, True, assistant_source_id=saved.assistant_source_id,
+                         response_chars=saved.response_chars)
 
     def pending(self, session_id: str, run_id: str) -> DeliveryReceipt | None:
         """Match only the confirmed run / 仅匹配指定运行的送达凭据。"""
@@ -88,7 +103,8 @@ class DeliveryWritebacks:
                 self._finish(receipt, store, recorder)
             except Exception:
                 continue
-            self._completed[key] = receipt.result(False)
+            if receipt.run_id:
+                self._completed[key] = _CompletedDelivery(receipt.assistant_source_id, receipt.response_chars)
             self._pending.pop(key, None)
             receipt.text = ""
             completed += 1

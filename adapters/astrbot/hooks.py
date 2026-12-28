@@ -14,6 +14,7 @@ from ...app.runtime.contracts import ActionKind, ActionRequest, ActionStatus, Ru
 from ...app.runtime.tools import tool_result_failed
 from ...app.runtime.policy.followup import closed_topics, followup_delay, requested_followup
 from ...perceive.calls import log_call
+from ...recall.profile import asks_personal_fact, is_specific_profile
 from ...services.private_commands import command_name
 from ...services.self_management import recognizes as manages_memory
 from ...services.continuity import continuity_hint
@@ -251,6 +252,24 @@ class AstrBotHooks:
                     if (len(base) + len(note) <= budget.system_chars
                             and len(block) + len(note) <= budget.injection_chars):
                         req.system_prompt = base + note
+            elif (not cue and runtime_input.private and asks_personal_fact(text)
+                  and not self._bindings.services.capacity_service.degrade_recall):
+                # Only consult the disclosed result, never search for withheld facts.
+                # 只使用已经披露的结果，不查询被隐藏的事实。
+                full = any(info.get("disclosure", {}).get(key) == "full"
+                           and (art := self._bindings.cache.get(key)) is not None
+                           and art.header.family == "memory"
+                           for key in info.get("final_ids", ()))
+                if not full:
+                    note = "\n对方想核对个人事实，不是在征求建议。没有明确依据就简短说“这点我记不清了”，不要猜测或泛泛而谈。"
+                elif is_specific_profile(text):
+                    note = "\n以上个人资料属于正在提问的用户。请用第二人称，以“你”开头直接说出有依据的答案。缺乏依据时才说记不清。"
+                else:
+                    note = "\n用第二人称回答对方的问题。只用明确事实，把对方称为“你”。没有确切答案就说记不清，不要猜。"
+                base = req.system_prompt or ""
+                budget = self._bindings.budget
+                if len(base) + len(note) <= budget.system_chars and used + len(note) <= budget.injection_chars:
+                    req.system_prompt = base + note
             trace_info, trace_status = info, "ok"
         except Exception as e:  # noqa: BLE001
             trace_status = "error"

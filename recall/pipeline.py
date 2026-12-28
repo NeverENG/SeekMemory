@@ -98,7 +98,8 @@ def query_block(
     present = tuple(x for x in {speaker_id, str(owner_umo or ""), owner_id} if x)
     # Opt-in: only a trusted owner 1:1 chat may quote the owner's own private memories
     # verbatim across sessions (see OWNER_PRIVATE_FULL_MIN).
-    owner_private = (bool(private) and bool(owner_umo)
+    owner_private = (bool(private) and bool(owner_id) and umo == owner_umo
+                     and speaker_id in (owner_id, owner_umo)
                      and _conf_bool(conf, "owner_private_full_enabled", False))
     scene = RecallScene(umo, speaker_id, str(owner_umo or ""), present,
                         owner_private=owner_private)
