@@ -73,6 +73,9 @@ class AttentionHooks:
         receipt = self._bindings.services.runtime.observe_with_cursor(mapped, now=now)
         if turns is not None:
             turns.accept(event, mapped, receipt.decision, now)
+            streams = getattr(self.host.hooks, "streams", None)
+            if streams is not None and mapped.private:
+                streams.observe(event, receipt)
         AstrBotRuntimeAdapter.bind_attention(event, mapped, receipt)
         return receipt.decision
 
