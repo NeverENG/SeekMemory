@@ -93,6 +93,30 @@ class WritebackTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((result.assistant_source_id, result.response_chars), ("", 0))
         self.assertEqual((self.calls, self.sends), (0, 0))
 
+    async def test_late_confirmation_retains_original_result_and_leaves_new_wait_due(self):
+        first = await self.runtime.dispatch_deferred(self.context)
+        self.assertTrue(first.delivered)
+        for index in range(1024):
+            self.record_normal(f"intervening-{index}")
+        self.runtime.accept_user(RuntimeInput("s1", "later"), event_id="u2", now=110)
+        self.now = 120
+        revision = self.store.get("s1").revision
+        self.record_normal(self.context.run_id)
+        self.assertEqual(await self.runtime.dispatch_deferred(self.context), first)
+        state = self.store.get("s1")
+        self.assertEqual((state.revision, state.wait_until, state.unread_count), (revision, 115, 1))
+        self.assertEqual((self.calls, self.sends, len(self.episodes)), (1, 1, 1025))
+
+    async def test_same_run_id_across_sessions_keeps_separate_delivery_results(self):
+        for session, length in (("s1", 11), ("s2", 23)):
+            self.runtime.record_delivery(run_id="shared", session_id=session, decision="reply",
+                                         reason="direct", assistant_source_id=session, response_chars=length)
+        for session, length in (("s1", 11), ("s2", 23)):
+            result = await self.runtime.dispatch_deferred(RunContext(session, "late", run_id="shared"))
+            self.assertEqual((result.session_id, result.assistant_source_id, result.response_chars),
+                             (session, session, length))
+        self.assertEqual((self.calls, self.sends), (0, 0))
+
     async def test_retry_selects_own_receipt_before_and_after_repair(self):
         self.failure_stage = "audit"
         self.record_normal("older")

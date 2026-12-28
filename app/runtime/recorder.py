@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 import datetime
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Iterable, Protocol
 from uuid import uuid4
 
@@ -72,6 +72,33 @@ class RecordedReply:
     response_chars: int
 
 
+@dataclass(slots=True)
+class _CompletedTurn:
+    """Source ID is the lookup key. Background completion is not host acceptance."""
+
+    turn_id: str
+    topic_id: str
+    replayed: bool = False
+
+    def accept(self, source_id: str) -> RecordedTurn:
+        result = RecordedTurn(source_id, self.turn_id, self.topic_id, self.replayed)
+        self.replayed = True
+        return result
+
+
+@dataclass(frozen=True, slots=True)
+class _CompletedReply:
+    """Keep the replay fields without repeating the run ID stored in the index."""
+
+    session_id: str
+    turn_id: str
+    assistant_source_id: str
+    response_chars: int
+
+    def receipt(self, run_id: str) -> RecordedReply:
+        return RecordedReply(run_id, self.session_id, self.turn_id, self.assistant_source_id, self.response_chars)
+
+
 @dataclass
 class _SourceWriteback:
     """Completed stages for one immutable Source / 一条不可变原始消息的已完成写回阶段。"""
@@ -107,8 +134,8 @@ class RunRecorder:
         self.episodes = episodes
         self.cache = cache
         self.clock = clock or (lambda: datetime.datetime.now().isoformat(timespec="seconds"))
-        self._turns: dict[str, RecordedTurn] = {}
-        self._replies: dict[str, RecordedReply] = {}
+        self._turns: dict[str, _CompletedTurn] = {}
+        self._replies: dict[str, _CompletedReply] = {}
         self._episodes: set[str] = set()
         self._pending_turns: dict[str, _SourceWriteback] = {}
         self._pending_replies: dict[str, _SourceWriteback] = {}
@@ -148,9 +175,7 @@ class RunRecorder:
         key = source_id
         existing = self._turns.get(key)
         if existing is not None:
-            if not existing.replayed:
-                self._turns[key] = replace(existing, replayed=True)
-            return existing
+            return existing.accept(key)
 
         source = Source(
             source_id,
@@ -165,8 +190,7 @@ class RunRecorder:
         result = self._finish_user(key, progress)
         # Mark only explicit receipt delivery, not background write-back completion.
         # 仅标记显式回执交付，后台补写完成不等于输入已被接收。
-        self._turns[key] = replace(result, replayed=True)
-        return result
+        return result.accept(key)
 
     def record_reply(
         self,
@@ -185,7 +209,7 @@ class RunRecorder:
         key = str(run_id or "").strip() or self.new_run_id()
         existing = self._replies.get(key)
         if existing is not None:
-            return existing
+            return existing.receipt(key)
 
         clean = str(text or "").strip()
         if not clean:
@@ -230,7 +254,7 @@ class RunRecorder:
         原始消息或投影待补写时也能读取已准备编号，不表示写入已经成功。
         """
         if run_id in self._replies:
-            return self._replies[run_id]
+            return self._replies[run_id].receipt(run_id)
         progress = self._pending_replies.get(run_id)
         if progress is None:
             return None
@@ -242,7 +266,7 @@ class RunRecorder:
         progress = self._pending_replies.get(run_id)
         if progress is not None:
             return self._finish_reply(run_id, progress)
-        return self._replies.get(run_id)
+        return self.prepared_reply(run_id)
 
     def record_delivery(
         self,
@@ -424,10 +448,10 @@ class RunRecorder:
                 progress.topic_id = str(getattr(turn, "topic_id", "") or "")
             progress.projection_done = True
 
-    def _finish_user(self, key: str, progress: _SourceWriteback) -> RecordedTurn:
+    def _finish_user(self, key: str, progress: _SourceWriteback) -> _CompletedTurn:
         """Complete and release a user write-back / 完成并释放用户消息写回。"""
         self._write_source(progress)
-        result = RecordedTurn(progress.source.id, progress.source.turn_id, progress.topic_id)
+        result = _CompletedTurn(progress.source.turn_id, progress.topic_id)
         self._turns[key] = result
         self._pending_turns.pop(key, None)
         return result
@@ -444,10 +468,10 @@ class RunRecorder:
                     self.checkpoint.record(art, at=progress.source.at)
                 progress.reinforced.add(art_id)
         source = progress.source
-        result = RecordedReply(key, source.session_id, source.turn_id, source.id, len(source.text))
+        result = _CompletedReply(source.session_id, source.turn_id, source.id, len(source.text))
         self._replies[key] = result
         self._pending_replies.pop(key, None)
-        return result
+        return result.receipt(key)
 
     def has_pending_episode(self, run_id: str) -> bool:
         """Check whether this audit can be retried / 确认本次审计是否已保留待补写。"""
