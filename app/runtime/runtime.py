@@ -303,9 +303,14 @@ class AgentRuntime:
         now: float | None = None,
     ) -> None:
         """Retain confirmed delivery before state/audit writes; failures remain retryable / 状态及审计写入前保留已确认交付，失败可补写。"""
-        moment = self.clock() if now is None else float(now)
         if self._writebacks.completed(session_id, run_id) is not None:
             return
+        if self._writebacks.pending(session_id, run_id) is not None:
+            # Replay repairs the original receipt even if the clock is now unavailable.
+            # 重复确认只补写原凭据，不依赖当前时钟和回调内容。
+            self._writebacks.retry(self.store, self.recorder, session_id)
+            return
+        moment = self.clock() if now is None else float(now)
         self._writebacks.remember(DeliveryReceipt(
             run_id=run_id, session_id=session_id, moment=moment, mode="normal",
             decision=decision, reason=reason, response_chars=response_chars,

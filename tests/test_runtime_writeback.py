@@ -202,6 +202,34 @@ class WritebackTest(unittest.IsolatedAsyncioTestCase):
         self.assertGreater(self.store.get("s1").next_retry_at, self.now)
         self.assertEqual(len([s for s in self.sources if s.role == "assistant"]), 0)
 
+    def test_duplicate_confirmation_repairs_first_cursor_without_a_working_clock(self):
+        with patch.object(self.store, "put", side_effect=OSError("busy")):
+            self.runtime.record_delivery(
+                run_id="normal", session_id="s1", decision="reply", reason="direct",
+                read_through_seq=self.receipt.read_through_seq, now=106,
+            )
+        self.assertEqual(self.episodes, [])
+        self.now = 110
+        newer = self.runtime.accept_user(RuntimeInput("s1", "new", event_time=110), event_id="u2")
+        with patch.object(self.runtime, "clock", side_effect=OSError("clock offline")):
+            self.runtime.record_delivery(
+                run_id="normal", session_id="s1", decision="reply", reason="replayed",
+                read_through_seq=newer.read_through_seq,
+            )
+        state = self.store.get("s1")
+        self.assertEqual((state.last_spoke_at, state.read_through_seq, state.unread_count), (106, 1, 1))
+        self.assertEqual(state.wait_until, 115)
+        self.assertEqual([e.at for e in self.episodes], ["1970-01-01T00:01:46+00:00"])
+        self.assertEqual((self.calls, self.sends), (0, 0))
+
+    def test_completed_confirmation_replay_ignores_clock_outage(self):
+        self.record_normal("normal")
+        revision = self.store.get("s1").revision
+        with patch.object(self.runtime, "clock", side_effect=OSError("clock offline")):
+            self.record_normal("normal")
+        self.assertEqual(self.store.get("s1").revision, revision)
+        self.assertEqual(len(self.episodes), 1)
+
     async def test_normal_delivery_audit_failure_still_acknowledges_and_retries(self):
         self.failure_stage = "audit"
         self.runtime.record_delivery(
