@@ -354,6 +354,22 @@ class RunRecorder:
             at=at,
         )
 
+    def record_deferred_source(
+        self, *, run_id: str, session_id: str, text: str, speaker_id: str,
+        user_source_id: str, at: str = "",
+    ) -> RecordedReply:
+        """Finish evidence and projection before attempting the separate delivery audit."""
+        return self.record_reply(
+            run_id=run_id,
+            session_id=session_id,
+            text=text,
+            speaker_id=speaker_id,
+            turn_id=user_source_id,
+            reply_to=user_source_id,
+            at=at,
+            source_suffix="deferred",
+        )
+
     def record_deferred_reply(
         self,
         *,
@@ -367,15 +383,9 @@ class RunRecorder:
         at: str = "",
     ) -> RecordedReply:
         """Complete deferred Source/projection and delivered audit using retained stage progress / 利用保留进度完成延迟原始消息、投影及交付审计。"""
-        reply = self.record_reply(
-            run_id=run_id,
-            session_id=session_id,
-            text=text,
-            speaker_id=speaker_id,
-            turn_id=user_source_id,
-            reply_to=user_source_id,
-            at=at,
-            source_suffix="deferred",
+        reply = self.record_deferred_source(
+            run_id=run_id, session_id=session_id, text=text, speaker_id=speaker_id,
+            user_source_id=user_source_id, at=at,
         )
         self.record_delivery(
             run_id=run_id,

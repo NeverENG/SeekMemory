@@ -40,6 +40,28 @@ _QUESTIONS = {
 }
 
 
+# For an unnamed later update we can only withhold a stale cue. Never
+# assign the result to a specific project or mutate any stored evidence.
+_WITHDRAWAL = re.compile(
+    r"当.{0,4}没说|忘了(?:它|这件事|那件事|刚才|刚刚|前面|上面)|"
+    r"(?:请|麻烦|你就|刚才|刚刚|刚说|前面|上面|这件事|那件事|这段|那段|把).{0,18}忘了(?:吧|啦|啊|好吗)?[。！？!?～~]*$"
+)
+_CLOSED = re.compile(
+    r"终止|中止|撤稿|停办|停工|结项|叫停|完结|收尾|被砍|散伙|不继续|"
+    r"(?:项目|这事|这件事|那件事).{0,8}退出|退出.{0,4}项目"
+)
+_RESPONSE = re.compile(
+    r"(?:收到|拿到|得到|等到|给出|发来|给了|发了).{0,16}(?:反馈|意见|回复|答复|评价|修改建议)|"
+    r"(?:反馈|意见|答复|回复|评语).{0,8}(?:到了|来了|出来了|到手|发过来|收到了|等到)|"
+    r"(?:编辑|老师|评审|评委|对方|那边).{0,8}(?:回信|回了|回复了|给.{0,4}反馈)"
+)
+
+
+def supersedes_project(line: str) -> bool:
+    """An explicit withdrawal, closure or result can invalidate a previous milestone."""
+    return any(rule.search(line) for rule in (_WITHDRAWAL, _CLOSED, _RESPONSE))
+
+
 @dataclass(frozen=True)
 class Project:
     topic: str

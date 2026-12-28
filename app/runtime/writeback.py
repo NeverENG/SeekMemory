@@ -38,6 +38,7 @@ class DeliveryReceipt:
     read_through_seq: int | None = None
     state_done: bool = False
     recorder_done: bool = False
+    reply_done: bool = False
 
     def result(self, pending: bool) -> RunResult:
         """Keep delivery true even if writes are pending / 待补写时交付状态仍为真。"""
@@ -155,10 +156,15 @@ class DeliveryWritebacks:
             at = datetime.datetime.fromtimestamp(
                 receipt.moment, datetime.timezone.utc,
             ).isoformat(timespec="seconds")
-            if receipt.mode == "normal":
-                resume = getattr(recorder, "resume_reply", None)
-                if callable(resume):
-                    resume(receipt.run_id)
+            if not receipt.reply_done:
+                if receipt.mode == "normal":
+                    resume = getattr(recorder, "resume_reply", None)
+                    if callable(resume):
+                        resume(receipt.run_id)
+                else:
+                    self._record_background(receipt, recorder, at)
+                receipt.reply_done = True
+            if not receipt.recorder_done:
                 recorder.record_delivery(
                     run_id=receipt.run_id, session_id=receipt.session_id,
                     decision=receipt.decision, reason=receipt.reason,
@@ -166,13 +172,21 @@ class DeliveryWritebacks:
                     tool_calls=receipt.tool_calls, user_source_id=receipt.user_source_id,
                     assistant_source_id=receipt.assistant_source_id, at=at,
                 )
-            else:
-                reply = recorder.record_deferred_reply(
-                    run_id=receipt.run_id, session_id=receipt.session_id,
-                    text=receipt.text, speaker_id=receipt.speaker_id,
-                    user_source_id=receipt.user_source_id,
-                    decision=receipt.decision, reason=receipt.reason, at=at,
-                )
-                receipt.assistant_source_id = reply.assistant_source_id
-                receipt.response_chars = reply.response_chars
-            receipt.recorder_done = True
+                receipt.recorder_done = True
+
+    @staticmethod
+    def _record_background(receipt: DeliveryReceipt, recorder: RunRecorder, at: str) -> None:
+        """Pin success on the unfinished delivery, independent of rotating reply receipts."""
+        prepare = getattr(recorder, "record_deferred_source", None)
+        fields = dict(run_id=receipt.run_id, session_id=receipt.session_id,
+                      text=receipt.text, speaker_id=receipt.speaker_id,
+                      user_source_id=receipt.user_source_id, at=at)
+        if callable(prepare):
+            reply = prepare(**fields)
+        else:
+            # A legacy recorder owns both stages through its combined operation.
+            reply = recorder.record_deferred_reply(**fields, decision=receipt.decision, reason=receipt.reason)
+        receipt.assistant_source_id = reply.assistant_source_id
+        receipt.response_chars = reply.response_chars
+        receipt.text = ""
+        receipt.recorder_done = not callable(prepare)

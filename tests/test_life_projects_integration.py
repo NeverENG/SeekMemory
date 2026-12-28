@@ -76,6 +76,28 @@ class ProjectTest(unittest.IsolatedAsyncioTestCase):
         prompt = await self.return_prompt("接着聊上周的绘本吧", seconds=7 * 86400)
         self.assertNotIn("【跨天续聊】", prompt)
 
+    async def test_withdrawal_without_name_blocks_private_history_after_restart(self):
+        await self.accept("我开始制作绘本")
+        self.now += 3600
+        await self.accept("我的绘本还在等反馈")
+        self.now += 3600
+        await self.accept("请把刚才的事忘了")
+        await self.plugin.stop()
+        await self.plugin.start()
+        prompt = await self.return_prompt("继续聊上周的绘本吧，先听我说", seconds=7 * 86400)
+        self.assertNotIn("【跨天续聊】", prompt)
+        self.assertNotIn("反馈", prompt)
+        self.assertIn("不追问", prompt)
+
+    async def test_prior_closure_does_not_silence_later_project(self):
+        await self.accept("这个项目已经终止了")
+        self.now += 3600
+        await self.accept("我开始制作绘本")
+        self.now += 3600
+        await self.accept("我的绘本还在等反馈")
+        prompt = await self.return_prompt("接着聊上周的绘本吧", seconds=7 * 86400)
+        self.assertIn("反馈", prompt)
+
     async def test_generic_reference_is_not_a_project_name(self):
         await self.accept("我最近在做项目")
         self.now += 3600

@@ -177,6 +177,34 @@ class WritebackTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.runtime.retry_writebacks(), 0)
         self.assertEqual((self.calls, self.sends), (1, 1))
 
+    async def test_pending_audit_never_reopens_completed_reply_after_rotation(self):
+        for mode in ("deferred", "proactive"):
+            with self.subTest(mode=mode):
+                self.setUp()
+                self.failure_stage = "audit"
+                if mode == "deferred":
+                    result = await self.runtime.dispatch_deferred(self.context)
+                else:
+                    self.runtime.schedule_proactive("s1", 0, now=self.now)
+                    result = await self.runtime.dispatch_proactive(self.context, ProactiveDecision(True, "due"))
+                self.assertEqual(result.error, "writeback_pending")
+                saved_id = self.sources[-1].id
+                # Exercise the production quota. A long synthetic ID speeds up rotation.
+                recorder = self.runtime.recorder
+                turn = "x" * 100000
+                for i in range(1300):
+                    recorder.record_reply(run_id=f"other-{i}", session_id="other", text=str(i),
+                                          speaker_id="bot", turn_id=turn)
+                self.assertIsNone(recorder.prepared_reply(self.context.run_id))
+                self.failure_stage = "source"
+                self.runtime.retry_writebacks()
+                self.assertTrue(self.runtime.delivery_completed("s1", self.context.run_id))
+                self.assertEqual(self.runtime.retry_writebacks(), 0)
+                self.assertEqual([e.assistant_source_id for e in self.episodes], [saved_id])
+                self.assertEqual((self.calls, self.sends), (1, 1))
+                self.assertEqual(sum(s.id == saved_id for s in self.sources), 1)
+                self.assertEqual(sum(row[3] == saved_id for row in self.projections), 1)
+
     async def test_each_write_stage_can_fail_without_resending(self):
         for phase in ("source", "projection", "audit"):
             with self.subTest(phase=phase):
