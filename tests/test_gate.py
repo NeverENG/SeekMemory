@@ -1,6 +1,6 @@
 """test_gate：证据闸门、时钟类问题与旧行为兼容。
 
-覆盖：只有相关性证据（字面 / 标签 / 激活 / 情绪）才能过门，weight 先验不能；
+覆盖：只有相关性证据（字面 / 标签 / 激活）才能过门，weight 先验不能；
 证据的绝对与相对阈值；k 未满返回少量；探索只在过门候选里；时钟类问题不检索
 （含反例）；gate=False 保持旧 top-k 行为；空候选与空组装。
 """
@@ -61,6 +61,22 @@ class EvidenceGateTest(unittest.TestCase):
         """候选全是低分低证据时返回空列表，不硬凑 k 条。"""
         pool = [_low("他今天弄了数据库"), _low("他下午在改脚本"), _low("他明天要交报表")]
         self.assertEqual(select(pool, "量子力学", 0.0, k=3, explore=0.0), [])
+
+    def test_emotional_turn_does_not_pull_in_unrelated_facts(self) -> None:
+        facts = [_memory("用户喜欢喝燕麦拿铁", arousal=0.3), _memory("周六去西湖骑车", arousal=1.0)]
+        for text in ("我今天有点累", "有点烦，先别给建议", "太开心了"):
+            with self.subTest(text=text):
+                diagnostics = {}
+                self.assertEqual(select(facts, text, 0, explore=1, diagnostics=diagnostics), [])
+                self.assertEqual(diagnostics["rejected"], 2)
+                self.assertEqual(len(select(facts, text, 0, gate=False)), 2)
+
+    def test_emotion_ranks_related_memories_without_promoting_unrelated_ones(self) -> None:
+        calm = _memory("期末复习", arousal=0.1)
+        strong = _memory("期末复习", arousal=0.9)
+        unrelated = _memory("西湖骑车", weight=10, arousal=1)
+        picked = select([calm, strong, unrelated], "期末复习有点累", 0, explore=0)
+        self.assertEqual(picked, [strong, calm])
 
     def test_weight_prior_alone_cannot_pass(self) -> None:
         """权重 3.0 的高分候选与问句零证据时也不注入（旧行为会进 top-k）。"""

@@ -10,6 +10,7 @@ import random
 from collections import OrderedDict
 from datetime import date
 
+from .intent import NEGATIVE
 from .profile import asks_current_work, current_project
 
 try:  # Plugin namespace / 插件命名空间。
@@ -24,7 +25,6 @@ except ImportError:  # Top-level package / 顶层包。
     from recall.seed import bigrams, dice, signals_of
 
 POSITIVE = ("开心", "高兴", "喜欢", "哈哈", "笑", "好玩", "可爱", "棒")
-NEGATIVE = ("累", "烦", "难过", "委屈", "生气", "难受", "哭", "焦虑", "压力", "孤单", "怕")
 ABS_DAYS = 10_000
 ORDINAL_DAYS = 500_000
 EPOCH_ORDINAL = date(1970, 1, 1).toordinal()
@@ -253,7 +253,6 @@ def select(
             bonus = 0.2 if funny > 0.5 and smile else 0.0
             emotion = 1.5 * min(1.0, align * (0.4 + 0.6 * arousal) + bonus)
         value += emotion
-        evidence += emotion
         value += weight
         age = fresh.get(created)
         if age is None:
@@ -263,6 +262,10 @@ def select(
         activation = 1.5 * max(0.0, float(act))
         value += activation
         evidence += activation
+        # Default neutral affect alone scores 0.522 on a mood turn, above the 0.5 floor.
+        # 情绪可以加强已有的关联，但不能单独证明话题相关。
+        if evidence > 0:
+            evidence += emotion
         value -= 2.0 * recent
         append((-value, art.header.id, order, art, evidence))
     scored.sort()

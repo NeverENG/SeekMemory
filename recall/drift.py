@@ -8,6 +8,8 @@ from __future__ import annotations
 import math
 import random
 
+from .intent import MOOD, NEGATIVE
+
 try:  # Plugin namespace / 插件命名空间。
     from ..app.ports import ArtifactCache
     from ..core.domain.memory.artifact import Artifact
@@ -115,7 +117,8 @@ def should_drift(text: str, seed: int | str | None = None) -> bool:
     """Apply the existing short-chat probability with a seeded random source / 以有种子随机源应用既有短聊天浮现概率。"""
     line = str(text or "").strip()
     rng = random.Random(seed)
-    if len(line) > 24:
+    # Do not fill an empty retrieval result with a random topic during distress.
+    if len(line) > 24 or MOOD.search(line) or any(word in line for word in NEGATIVE):
         return False
     chance = MAX_CHANCE if len(line) <= 8 else MIN_CHANCE
     return rng.random() < chance
