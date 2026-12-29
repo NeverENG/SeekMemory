@@ -76,6 +76,20 @@ class ConversationBenchmarkTest(unittest.TestCase):
             sizes = dict(rows)
             self.assertLess(sizes["identity"], min(sizes["original"], sizes["rhythm"]))
 
+    def test_ask_calibration_pairs_labels_without_exposing_transcripts(self):
+        lines = subprocess.check_output(
+            [sys.executable, "-B", "-m", "benchmarks.persona_initial", "--calibrate"],
+            cwd=Path(__file__).resolve().parents[1], timeout=90,
+        ).splitlines()
+        groups = {}
+        for row in map(json.loads, lines):
+            self.assertEqual(set(row), {"case", "history", "expected"})
+            groups.setdefault(row["case"], []).append((row["history"], row["expected"]))
+        self.assertEqual(len(groups), 16)
+        for cases in groups.values():
+            self.assertCountEqual(cases, [(history, expected) for history in ("question", "statement")
+                                          for expected in (True, False)])
+
     def test_dialogue(self):
         self.check_report(self.run_suite("correction_dialogue"), 24)
         report = self.run_suite("conversation")

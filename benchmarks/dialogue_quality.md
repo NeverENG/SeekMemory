@@ -151,6 +151,14 @@ python -m benchmarks.persona_initial
 python -m benchmarks.persona_initial --base-url http://127.0.0.1:8080/v1 --model local-model
 ```
 
-固定记忆说明，临时加载大肥鱼原版、仅保留身份和语气、另写闲聊习惯三种设定。沿用两段历史和 12 条输入，加两条明确要求澄清的输入，共 84 条。第一条命令只检查组装。第二条每题生成一次，再由同一模型单独读取对话评估，不提供组名或人格提示。question 只检查问号，asks、advice、stock、invented 分别标记索取回答、主动建议、陪伴套话和虚构经历。评估为同模型初筛，可能误判。请分开检查用户要求安静和明确希望被提问的情况。
+固定记忆说明，临时加载大肥鱼原版、仅保留身份和语气、另写闲聊习惯三种设定。沿用两段历史和 12 条输入，加两条明确要求澄清的输入，共 84 条。第一条命令只检查组装。第二条每题生成一次，再由同一模型分两次读取对话评估，不提供组名或人格提示。question 只检查问号，asks、advice、stock、invented 分别标记索取回答、主动建议、陪伴套话和虚构经历。评估为同模型初筛，可能误判。请分开检查用户要求安静和明确希望被提问的情况。
 
-With the memory frame fixed, compare the shipped big_fish text, its identity and tone alone, and a different conversational habit. Two clarification controls extend the rhythm suite to 84 rows. The first command checks assembly. The second generates each answer and asks the same model in a separate request to label the transcript without the profile or prompt. Compare punctuation (question) with requests for an answer (asks), unsolicited advice, stock reassurance and invented experiences. These fallible self-ratings are exploratory. Check explicit requests for quiet and for questions separately.
+With the memory frame fixed, compare the shipped big_fish text, its identity and tone alone, and a different conversational habit. Two clarification controls extend the rhythm suite to 84 rows. The first command checks assembly. The second generates each answer and asks the same model in two separate requests to label the transcript without the profile or prompt. Compare punctuation (question) with requests for an answer (asks), unsolicited advice, stock reassurance and invented experiences. These fallible self-ratings are exploratory. Check explicit requests for quiet and for questions separately.
+
+```sh
+python -m benchmarks.persona_initial --calibrate --base-url http://127.0.0.1:8080/v1 --model local-model
+```
+
+用 16 组成对的合成回复检查评估器。每组各有一条要求回应、一条无需回应，分别搭配两段历史，共 64 条。对照 expected 统计 question、legacy_asks（原四项联合判定的第一项）、asks（单独标明角色后判断）的误报和漏报。模型看不到预设标签。这里仅判断有没有索取回答，用户希望澄清时提问是合理的。分数只反映这批开发样例的分类效果。
+
+Calibration uses 16 synthetic pairs with two histories each. One reply per pair requests an answer. Compare question marks, legacy_asks (first flag of the joint review) and asks (a separate role-labeled review) against expected, which is withheld from the model. Count false positives and misses separately. These 64 development checks measure classification only. A question can be appropriate when the user asks for clarification.
