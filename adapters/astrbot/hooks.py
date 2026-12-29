@@ -409,6 +409,8 @@ class AstrBotHooks:
             AstrBotRuntimeAdapter.bind_user(event, receipt)
             AstrBotRuntimeAdapter.apply_decision(event, receipt.decision)
             if receipt.source_id and receipt.decision.reason not in ("stale_event", "replayed_event"):
+                if runtime_input.private and receipt.decision.reason == "unfinished_turn":
+                    self.turns.capture_wait(umo, receipt.read_through_seq, receipt.source_id)
                 if AstrBotRuntimeAdapter.event_id(event):
                     self._accepted_inputs[receipt.source_id] = None
                     if len(self._accepted_inputs) > 512:

@@ -580,10 +580,24 @@ class AstrBotPlugin(star.Star):
         if self.buffer is not None:
             self.buffer.reload()
 
+    def _background_source(self, session_id: str) -> dict:
+        if self.store is None:
+            return {}
+        if ":FriendMessage:" in session_id and self.services is not None:
+            state = self.services.runtime.store.get(session_id)
+            key = self.hooks.turns.wait_source(session_id, state.last_unread_seq)
+            if state.wait_until > 0 and (state.last_reason == "unfinished_turn" or key):
+                # The gate can advance the cursor without a buffer callback. Never
+                # substitute a previous message, even if the timestamps match.
+                source = self.store.sources.sources_by_ids([key]).get(key) if key else None
+                if not source or source.id != key or source.session_id != session_id or source.role != "user":
+                    return {}
+                return {"id": key, "at": source.at, "text": source.text}
+        return self.store.sources.latest_user_source(session_id) or {}
+
     def _make_run_context(self, session_id: str, now: float) -> RunContext:
-        """Read latest session source and current bot identity for a background run / 读取最新会话原始消息及当前机器人身份以执行后台运行。"""
-        source = self.store.sources.latest_user_source(session_id) if self.store is not None else None
-        source = source or {}
+        """Resolve user evidence and bot identity for a background run / 核对后台任务的用户证据和机器人身份。"""
+        source = self._background_source(session_id)
         return RunContext(
             session_id=session_id,
             text=str(source.get("text") or "").strip(),

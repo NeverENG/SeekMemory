@@ -230,8 +230,8 @@ class FollowupTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.sent), 2)
         self.assertIn("考试", self.sent[1][1])
 
-    async def gated_turn(self, text: str, *, buffer: bool) -> bool:
-        self.now += 1
+    async def gated_turn(self, text: str, *, buffer: bool, gap: float = 1) -> bool:
+        self.now += gap
         event = Event(str(self.now))
         event.created_at = self.now
         event.unified_msg_origin = self.session
@@ -242,6 +242,79 @@ class FollowupTest(unittest.IsolatedAsyncioTestCase):
         if buffer:
             await self.plugin.hooks.buffer_message(event)
         return bool(stopped)
+
+    async def test_missing_fragment_cannot_dispatch_or_acknowledge_previous_source(self):
+        await self.accept("昨天去了海边")
+        worker = self.plugin.services.runtime_worker
+        self.assertTrue(await self.gated_turn("我还没说完", buffer=False))
+        before = worker.runtime.store.get(self.session)
+        self.assertGreater(before.wait_until, self.now)
+        await self.tick(60)
+        after = worker.runtime.store.get(self.session)
+        self.assertEqual(self.sent, [])
+        self.assertEqual(after.read_through_seq, before.read_through_seq)
+        self.assertEqual(after.unread_count, before.unread_count)
+        self.assertEqual(after.wait_until, 0)
+
+    async def test_only_captured_fragment_can_supply_a_same_second_wait(self):
+        worker = self.plugin.services.runtime_worker
+        self.assertTrue(await self.gated_turn("我再补一段", buffer=True))
+        self.assertTrue(await self.gated_turn("等我发完", buffer=False, gap=0.25))
+        await self.tick(60)
+        self.assertEqual(self.sent, [])
+        self.assertTrue(await self.gated_turn("我还没说完", buffer=True))
+        answer = AsyncMock(return_value="嗯。")
+        with patch.object(worker.runtime, "model_gateway", SimpleNamespace(complete=answer)):
+            await self.tick(60)
+        self.assertEqual(len(self.sent), 1)
+        self.assertEqual(answer.await_args.args[1], "我还没说完")
+
+    async def test_wait_reads_exact_fragment_when_source_times_tie(self):
+        await self.accept("昨天去了海边")
+        worker = self.plugin.services.runtime_worker
+        for line in ("等我发完", "我再补一段", "先别分析", "请等我说完"):
+            self.assertTrue(await self.gated_turn(line, buffer=True, gap=0.1))
+            self.assertEqual(worker.run_context(self.session, self.now).text, line)
+
+    async def test_private_retry_keeps_the_confirmed_fragment_when_times_tie(self):
+        await self.accept("昨天去了海边")
+        self.assertTrue(await self.gated_turn("等我发完", buffer=True, gap=0.1))
+        worker = self.plugin.services.runtime_worker
+        answer = AsyncMock(side_effect=[RuntimeError("offline"), "嗯。"])
+        with patch.object(worker.runtime, "model_gateway", SimpleNamespace(complete=answer)):
+            await self.tick(60)
+            self.assertEqual(self.sent, [])
+            await self.tick(60)
+        self.assertEqual([call.args[1] for call in answer.await_args_list], ["等我发完", "等我发完"])
+        self.assertEqual(len(self.sent), 1)
+
+    async def test_unconfirmed_wait_after_restart_does_not_consume_reminder(self):
+        await self.accept("一小时后提醒我喝水")
+        self.assertTrue(await self.gated_turn("等我发完", buffer=True))
+        await self.plugin.stop()
+        await self.plugin.start()
+        self.plugin.actions.message_factory = str
+        await self.tick(60)
+        self.assertEqual(self.sent, [])
+        state = self.plugin.services.runtime.store.get(self.session)
+        self.assertEqual(state.read_through_seq, 0)
+        self.assertEqual(len(state.followup_due), 1)
+        await self.tick(3600)
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn("喝水", self.sent[0][1])
+
+    async def test_late_fragment_capture_does_not_confirm_newer_wait(self):
+        earlier = Event(str(self.now))
+        earlier.created_at = self.now
+        earlier.unified_msg_origin = self.session
+        earlier.message_str = "先别分析"
+        earlier.stop_event = lambda: None
+        await self.plugin.attention.attention_gate(earlier)
+        self.assertTrue(await self.gated_turn("等我发完", buffer=False))
+        await self.plugin.hooks.buffer_message(earlier)
+        await self.tick(60)
+        self.assertEqual(self.sent, [])
+        self.assertEqual(self.plugin.services.runtime.store.get(self.session).read_through_seq, 0)
 
     async def test_private_wait_disarms_idle_even_when_buffer_hook_is_skipped(self):
         runtime = self.plugin.services.runtime
