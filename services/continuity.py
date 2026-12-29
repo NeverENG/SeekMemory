@@ -82,17 +82,34 @@ _STOP = re.compile(
     r"翻篇|到此为止|到这里|到这儿|先聊到这|就到这|就这样吧|换个话题|聊点别的|告一段落|尘埃落定|到此结束|打住|不谈|不方便说|"
     r"不提|别提|隐私|不再|不聊|不问|不说|结束|完了|已完成|搞定|通过了|没过|记错|更正|纠正"
 )
+# Only a single narrative clause can disambiguate a place from a sign-off.
+_ARRIVAL = re.compile(
+    r"[\u4e00-\u9fff0-9]{0,20}(?:走|跑|骑|赶|抵|搬|开|送)(?P<place>到这[里儿])"
+    r"(?:才|的时候|时|已经|以后|(?<=开到这[里儿])就停了|要[半一二三四五六七八九十0-9])"
+    r"[\u4e00-\u9fff0-9]{0,30}[。！!]?"
+)
 # A standalone pause is a boundary for greetings, not a permanent refusal.
 _PAUSE = re.compile(
     r"(?:那[，, ]*)?(?:我们|咱们)?(?:今天|今晚|这次)?(?:就)?"
     r"(?:先(?:到这|这样|不(?:往下|继续)聊)|"
     r"(?:这(?:件?事|个话题)[，, ]*)?(?:先(?:放一?放|搁一?搁)|(?:以后|回头|晚点|改天)再说))"
-    r"(?:了|啦)?(?:吧|啊|呀)?[。！!～~]*"
+    r"(?:了|啦)?(?:吧|啊|呀)?[。！!～~]*\Z"
 )
 _RESULT = re.compile(r"(?:结果|成绩|分数)(?:已经|都)?(?:出来|公布|出了)|出分了|收到(?:了)?(?:录取|拒绝)通知|被录取了|落选了")
 _OTHER_CLOSED = re.compile(rf"(?:{_TOPICS})(?:的事)?(?:已经|已)?(?:结束|完成|搞定|翻篇)了?[。！!]*")
 _ASKED = re.compile(r"[?？]|怎么|如何|想聊|想说|想分享|愿意听|我在听")
 _OFFSETS = {"今天": 0, "明天": 1, "后天": 2}
+
+
+def _stops_return(line: str) -> bool:
+    stop = _STOP.search(line)
+    if not stop:
+        return False
+    arrival = _ARRIVAL.fullmatch(line)
+    # Ignore only the location itself. A separate veto anywhere still wins.
+    if not arrival or stop.span() != arrival.span("place"):
+        return True
+    return bool(_STOP.search(line, stop.end()) or _PAUSE.search(line, stop.end()))
 
 
 def _time(source: Source, now: datetime) -> datetime:
@@ -304,7 +321,7 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
         if not plan and not feeling:
             if not explicit and _PAUSE.fullmatch(line):
                 return ""
-            if _STOP.search(line) or _RESULT.search(line) or re.search(_TOPICS, line) or is_continuity_return(line):
+            if _stops_return(line) or _RESULT.search(line) or re.search(_TOPICS, line) or is_continuity_return(line):
                 return ""
             latest = False
             continue

@@ -269,6 +269,28 @@ class ContinuityTest(unittest.IsolatedAsyncioTestCase):
                 await fixture.FollowupTest.accept(self, text)
                 self.assertIn("搬家", await self.return_prompt("早安"))
 
+    async def test_arrival_in_a_narrative_is_not_an_instruction_to_stop(self):
+        for line in ("昨天的会一直开到这里才散", "我走到这里才看到路标。", "骑到这儿的时候下雨了",
+                     "快递送到这里已经很晚了", "从家跑到这儿要半小时", "我们搬到这里以后经常散步"):
+            with self.subTest(line=line):
+                self.now += 4 * 86400
+                await fixture.FollowupTest.accept(self, "我明天要面试")
+                self.now += 300
+                await fixture.FollowupTest.accept(self, line)
+                self.assertIn("面试", await self.return_prompt("早安"))
+
+    async def test_arrival_does_not_override_closure_or_privacy(self):
+        for line in ("聊到这里吧", "我们就走到这儿了", "先说到这里才合适",
+                     "走到这里才发现不想聊了", "请保密我赶到这里时车刚走",
+                     "走到这里才想起，今天先到这吧", "我跑到这儿才发现要删掉上次的记录",
+                     "我们就走到这里就停了", "我走到这里才想起今天先到这吧"):
+            with self.subTest(line=line):
+                self.now += 4 * 86400
+                await fixture.FollowupTest.accept(self, "我明天要面试")
+                self.now += 300
+                await fixture.FollowupTest.accept(self, line)
+                self.assertNotIn("【跨天续聊】", await self.return_prompt("早安"))
+
     async def test_named_previous_month_crosses_year_and_never_replays_feeling(self):
         from datetime import datetime, timezone
         self.now = datetime(2025, 12, 1, 4, tzinfo=timezone.utc).timestamp()
