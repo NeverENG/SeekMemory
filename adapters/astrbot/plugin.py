@@ -586,18 +586,23 @@ class AstrBotPlugin(star.Star):
         if ":FriendMessage:" in session_id and self.services is not None:
             state = self.services.runtime.store.get(session_id)
             key = self.hooks.turns.wait_source(session_id, state.last_unread_seq)
-            retry = (not key and state.last_reason == "dispatch_retry"
-                     and state.next_retry_at > 0 and state.dispatch_attempts > 0)
+            silent = state.last_reason == "no_reply_requested" and state.next_retry_at > 0
+            retry = silent or (not key and state.last_reason == "dispatch_retry" and state.next_retry_at > 0)
             if retry:
+                if state.dispatch_attempts <= 0:
+                    return {}
                 key = state.last_dispatched_source_id
-            if state.wait_until > 0 and (state.last_reason == "unfinished_turn" or retry or key):
+            if retry or (state.wait_until > 0 and (state.last_reason == "unfinished_turn" or key)):
                 # The gate can advance the cursor without a buffer callback. Never
                 # substitute a previous message, even if the timestamps match.
                 source = self.store.sources.sources_by_ids([key]).get(key) if key else None
                 if not source or source.id != key or source.session_id != session_id or source.role != "user":
                     return {}
                 evidence = {"id": key, "at": source.at, "text": source.text}
-                if retry and state.last_event_at > 0:
+                if silent:
+                    # The last event time belongs to the opt-out, not the failed input.
+                    evidence["retry_cursor"] = self.hooks.turns.wait_cursor(session_id, key)
+                elif retry and state.last_event_at > 0:
                     # Source timestamps have second precision / 原消息时间只精确到秒。
                     if AstrBotRuntimeAdapter.source_event_time(evidence) != int(state.last_event_at):
                         return {}
@@ -613,5 +618,6 @@ class AstrBotPlugin(star.Star):
             source_id=str(source.get("id") or ""),
             bot_id=str(getattr(self, "_self_id", "") or "bot"),
             event_time=AstrBotRuntimeAdapter.source_event_time(source),
+            retry_cursor=source.get("retry_cursor"),
             received_at=now,
         )

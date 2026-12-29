@@ -38,6 +38,11 @@ class PrivateTurns:
         """Arrival timestamps alone cannot distinguish two inputs in the same second."""
         return self._captured_waits.get((session, cursor), "")
 
+    def wait_cursor(self, session: str, source_id: str) -> int:
+        """Bound retry acknowledgments to a confirmed fragment, or zero after eviction."""
+        return min((cursor for (owner, cursor), key in self._captured_waits.items()
+                    if owner == session and key == source_id), default=0)
+
     def prepare(self, turn: RuntimeInput, now: float) -> RuntimeInput:
         """Classify without consuming a pause for stale input / 分类时不让迟到输入消耗暂停。"""
         for key, (at, _) in tuple(self.pending.items()):

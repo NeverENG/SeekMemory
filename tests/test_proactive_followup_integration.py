@@ -306,6 +306,61 @@ class FollowupTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([call.args[1] for call in answer.await_args_list], ["等我发完", "等我发完"])
         self.assertEqual(len(self.sent), 1)
 
+    async def test_private_retry_excludes_silent_inputs_across_another_failure(self):
+        self.assertTrue(await self.gated_turn("我还没讲完", buffer=True))
+        runtime = self.plugin.services.runtime
+        answer = AsyncMock(side_effect=[RuntimeError("offline"), RuntimeError("offline"), "嗯。"])
+        with patch.object(runtime, "model_gateway", SimpleNamespace(complete=answer)):
+            await self.tick(60)
+            self.assertTrue(await self.gated_turn("这条不用回", buffer=False))
+            self.assertTrue(await self.gated_turn("不用回复", buffer=True))
+            await self.tick(60)
+            await self.tick(60)
+            await self.tick(60)
+        self.assertEqual([call.args[1] for call in answer.await_args_list], ["我还没讲完"] * 3)
+        self.assertEqual(len(self.sent), 1)
+        state = runtime.store.get(self.session)
+        self.assertEqual((state.read_through_seq, state.unread_count), (1, 2))
+        self.assertEqual((state.wait_until, state.next_retry_at), (0, 0))
+
+    async def test_private_retry_after_restart_does_not_guess_silent_input_cursor(self):
+        self.assertTrue(await self.gated_turn("我还没说完", buffer=True))
+        answer = AsyncMock(side_effect=[RuntimeError("offline"), "嗯。"])
+        gateway = SimpleNamespace(complete=answer)
+        with patch.object(self.plugin.services.runtime, "model_gateway", gateway):
+            await self.tick(60)
+            self.assertTrue(await self.gated_turn("这条不用回", buffer=True))
+        await self.plugin.stop()
+        await self.plugin.start()
+        self.plugin.actions.message_factory = str
+        runtime = self.plugin.services.runtime
+        with patch.object(runtime, "model_gateway", gateway):
+            await self.tick(60)
+            await self.tick(60)
+        self.assertEqual([call.args[1] for call in answer.await_args_list], ["我还没说完"] * 2)
+        self.assertEqual(len(self.sent), 1)
+        state = runtime.store.get(self.session)
+        self.assertEqual((state.read_through_seq, state.unread_count), (0, 2))
+        self.assertEqual((state.wait_until, state.next_retry_at), (0, 0))
+
+    async def test_silent_input_during_retry_cannot_repeat_delivery(self):
+        self.assertTrue(await self.gated_turn("我还没讲完", buffer=True))
+        runtime = self.plugin.services.runtime
+
+        async def complete(*args):
+            await self.gated_turn("不用回复", buffer=False)
+            return "嗯。"
+
+        with patch.object(runtime, "model_gateway", SimpleNamespace(complete=AsyncMock(side_effect=RuntimeError))):
+            await self.tick(60)
+        with patch.object(runtime, "model_gateway", SimpleNamespace(complete=complete)):
+            await self.tick(60)
+            await self.tick(60)
+        self.assertEqual(len(self.sent), 1)
+        state = runtime.store.get(self.session)
+        self.assertEqual((state.read_through_seq, state.unread_count), (1, 1))
+        self.assertEqual((state.wait_until, state.next_retry_at), (0, 0))
+
     async def test_restarted_retry_uses_claimed_fragment_even_when_latest_selects_previous(self):
         await self.accept("昨天去了海边")
         previous = self.plugin.store.sources.latest_user_source(self.session)

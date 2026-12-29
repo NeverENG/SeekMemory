@@ -70,6 +70,7 @@ class RunContext:
     event_time: float = 0.0
     received_at: float = 0.0
     run_id: str = ""
+    retry_cursor: int | None = None  # Upper bound for retries after a silent input.
 
 
 @dataclass(frozen=True)
