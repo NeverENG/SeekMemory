@@ -119,8 +119,6 @@ class RelationshipExpressionService:
         scene = ""
         if re.search(r"晚安|明天见|再见|拜拜|回头聊", turn):
             scene = "简短道别，不追问或另起话题。"
-            if "晚安" not in turn:
-                scene += "例如“好，回见！”"
         elif turn.startswith(("谢谢", "辛苦")):
             scene = "简短回应对方的谢意，不追问。"
         elif re.search(r"到家|下班", turn):
