@@ -276,6 +276,24 @@ class FollowupTest(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(await self.gated_turn(line, buffer=True, gap=0.1))
             self.assertEqual(worker.run_context(self.session, self.now).text, line)
 
+    async def test_colloquial_stop_cancels_failed_reply_without_reading_or_losing_reminder(self):
+        await self.accept("一小时后提醒我喝水")
+        self.assertTrue(await self.gated_turn("我再补一段", buffer=True))
+        answer = AsyncMock(side_effect=[RuntimeError("offline"), "嗯。"])
+        runtime = self.plugin.services.runtime
+        with patch.object(runtime, "model_gateway", SimpleNamespace(complete=answer)):
+            await self.tick(60)
+            self.assertGreater(runtime.store.get(self.session).next_retry_at, self.now)
+            self.assertTrue(await self.gated_turn("别回了", buffer=False))
+            await self.tick(60)
+        self.assertEqual(self.sent, [])
+        answer.assert_awaited_once()
+        state = runtime.store.get(self.session)
+        self.assertEqual((state.next_retry_at, state.read_through_seq), (0, 0))
+        await self.tick(3600)
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn("喝水", self.sent[0][1])
+
     async def test_private_retry_keeps_the_confirmed_fragment_when_times_tie(self):
         await self.accept("昨天去了海边")
         self.assertTrue(await self.gated_turn("等我发完", buffer=True, gap=0.1))

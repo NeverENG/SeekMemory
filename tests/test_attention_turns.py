@@ -54,7 +54,8 @@ class AttentionTurnsTest(unittest.TestCase):
         self.assertEqual(self.turn("小陈，你看下这个问题。", addressed=True), WakeAction.REPLY)
 
     def test_only_unambiguous_private_cancellation_stops_the_retry(self) -> None:
-        for text in ("取消回复", "请停止回答。", "不用再回复了，谢谢！", "别再回我了"):
+        for text in ("取消回复", "请停止回答。", "不用再回复了，谢谢！", "别再回我了",
+                     "别回了", "请不要回复我了，谢谢！", "你别回答了", "你别再回复了", "别回复啦"):
             with self.subTest(text=text):
                 self.runtime.schedule_retry("s", 100, attempts=1)
                 self.assertEqual(self.turn(text, 101, private=True, role="owner"), WakeAction.IGNORE)
@@ -63,7 +64,8 @@ class AttentionTurnsTest(unittest.TestCase):
 
     def test_cancel_lookalikes_and_group_messages_preserve_retry(self) -> None:
         self.runtime.schedule_retry("s", 100, attempts=1)
-        for text in ("取消回复吗？", "“取消回复”", "不要取消回复", "怎么取消回复", "这条不用再回复了"):
+        for text in ("取消回复吗？", "“取消回复”", "不要取消回复", "怎么取消回复", "这条不用再回复了",
+                     "别回了吗？", "他说别回了", "你别回家了", "这条别回了", "不用回复了", "不要回这条了"):
             with self.subTest(text=text):
                 self.turn(text, 101, private=True)
                 self.assertEqual(self.store.get("s").next_retry_at, 102)
