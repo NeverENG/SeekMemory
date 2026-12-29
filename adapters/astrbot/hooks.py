@@ -18,7 +18,7 @@ from ...recall.profile import asks_personal_fact, is_specific_profile
 from ...services.private_commands import command_name
 from ...services.self_management import recognizes as manages_memory
 from ...services.continuity import continuity_hint
-from ...services.relationship_expression import TurnExpression, task_format_hint
+from ...services.relationship_expression import TurnExpression, persona_chat_frame, task_format_hint
 from .time import UTC8
 from .turns import PendingReply, PrivateTurns
 from .streaming import PrivateStreams
@@ -142,6 +142,21 @@ class AstrBotHooks:
             return expression
         except Exception:  # A missing host capability never interrupts ordinary recall.
             return TurnExpression()
+
+    def _persona_prompt(self, ids: tuple[str, ...], block: str, base: str) -> str:
+        """Keep the original frame if an optional chat cue cannot be verified or fitted."""
+        host = self._bindings
+        try:
+            if (len(ids) != 1 or host.services.capacity_service.degrade_recall
+                    or str(host._c("relationship_mode", "observe")).strip().lower() not in ("observe", "enforce")):
+                return ""
+            frame = persona_chat_frame(host.cache.get(ids[0]), block)
+            if (frame and len(frame) <= host.budget.injection_chars
+                    and len(base) + len(frame) <= host.budget.system_chars):
+                return base + frame
+        except Exception:
+            return ""
+        return ""
 
     def _continuity(self, event: AstrMessageEvent, turn: RuntimeInput, info: dict,
                     prompt: str, used: int, expression: TurnExpression) -> str:
@@ -295,6 +310,12 @@ class AstrBotHooks:
                 budget = self._bindings.budget
                 if len(base) + len(note) <= budget.system_chars and used + len(note) <= budget.injection_chars:
                     req.system_prompt = base + note
+            elif block and runtime_input.private and not status and not cue and not expression.text:
+                # Preserve higher-priority instructions and the original disclosed block.
+                # 保留高优先级指令和已披露的原文。
+                prompt = self._persona_prompt(info.get("final_ids", ()), block, base)
+                if prompt:
+                    req.system_prompt = prompt
             trace_info, trace_status = info, "ok"
         except Exception as e:  # noqa: BLE001
             trace_status = "error"
