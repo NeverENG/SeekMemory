@@ -57,6 +57,25 @@ class ConversationBenchmarkTest(unittest.TestCase):
             self.assertEqual(modes, ("original", "brief", "off", "bare"))
             self.assertTrue(all(a > b for a, b in zip(sizes, sizes[1:])))
 
+    def test_initial_persona_profiles_include_clarification_controls(self):
+        lines = subprocess.check_output(
+            [sys.executable, "-B", "-m", "benchmarks.persona_initial"],
+            cwd=Path(__file__).resolve().parents[1], timeout=90,
+        ).splitlines()
+        groups = {}
+        for row in map(json.loads, lines):
+            self.assertEqual(set(row), {"category", "index", "history", "profile", "prompt_chars"})
+            key = row["category"], row["index"], row["history"]
+            groups.setdefault(key, []).append((row["profile"], row["prompt_chars"]))
+        self.assertEqual(len(groups), 28)
+        for history in ("statement", "question"):
+            for index in range(2):
+                self.assertIn(("clarify", index, history), groups)
+        for rows in groups.values():
+            self.assertEqual([name for name, _ in rows], ["original", "identity", "rhythm"])
+            sizes = dict(rows)
+            self.assertLess(sizes["identity"], min(sizes["original"], sizes["rhythm"]))
+
     def test_dialogue(self):
         self.check_report(self.run_suite("correction_dialogue"), 24)
         report = self.run_suite("conversation")

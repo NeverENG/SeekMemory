@@ -143,3 +143,14 @@ python -m benchmarks.persona_rhythm --base-url http://127.0.0.1:8080/v1 --model 
 第一条只检查组装，第二条调用本机模型。两套内置人格各配两段固定历史和 12 条合成输入，共 48 组。每组依次保留原说明、缩短说明、去掉说明、再去掉记忆标题。可用 `--variant bare` 单跑最后一项。每题通过临时宿主加载人格，发现其他记忆或提示时停止，避免误删约束。仅输出指标。分开看明确拒绝追问、倾听、收尾、闲聊和邀请提问。两段历史末句的语义也不同，不能把差异归因于标点。问号、客服词和动作短语只能用于筛查。
 
 Run the assembly check first, then optionally use a loopback model. Two shipped personas, two fixed histories and twelve synthetic inputs give 48 matched groups. Compare the original preamble, a shorter one, no preamble and finally no heading either (`--variant bare`). Each temporary host must inject only the persona and expected frame. Output contains metrics only. Separate stop, listen, close, chat and invite cases. The histories differ in meaning as well as punctuation. Question marks, service phrases and action phrases are screening signals only.
+
+## 初始人格对照 / Initial persona comparison
+
+```sh
+python -m benchmarks.persona_initial
+python -m benchmarks.persona_initial --base-url http://127.0.0.1:8080/v1 --model local-model
+```
+
+固定记忆说明，临时加载大肥鱼原版、仅保留身份和语气、另写闲聊习惯三种设定。沿用两段历史和 12 条输入，加两条明确要求澄清的输入，共 84 条。第一条命令只检查组装。第二条每题生成一次，再由同一模型单独读取对话评估，不提供组名或人格提示。question 只检查问号，asks、advice、stock、invented 分别标记索取回答、主动建议、陪伴套话和虚构经历。评估为同模型初筛，可能误判。请分开检查用户要求安静和明确希望被提问的情况。
+
+With the memory frame fixed, compare the shipped big_fish text, its identity and tone alone, and a different conversational habit. Two clarification controls extend the rhythm suite to 84 rows. The first command checks assembly. The second generates each answer and asks the same model in a separate request to label the transcript without the profile or prompt. Compare punctuation (question) with requests for an answer (asks), unsolicited advice, stock reassurance and invented experiences. These fallible self-ratings are exploratory. Check explicit requests for quiet and for questions separately.
