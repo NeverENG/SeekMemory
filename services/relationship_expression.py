@@ -124,7 +124,7 @@ class RelationshipExpressionService:
         elif turn.startswith(("谢谢", "辛苦")):
             scene = "简短回应对方的谢意，不追问。"
         elif re.search(r"到家|下班", turn):
-            scene = "用一句陈述句收尾，不追问。例如“辛苦啦，先歇歇吧。”"
+            scene = "用一句陈述句收尾，不追问。"
         elif re.fullmatch(rf"{_GREETING}[啊呀哇]?[。！!？?～~]*", turn) or turn.startswith(("我回来", "我又回来", "我又来了")):
             scene = ("简短回应招呼，不主动重提过去的话题。" if tone == Expression.RESERVED
                      else "自然接一句招呼，省去自我介绍和客服套话。")

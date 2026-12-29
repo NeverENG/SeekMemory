@@ -234,7 +234,7 @@ class RelationshipHostTest(unittest.IsolatedAsyncioTestCase):
     async def test_signoff_thanks_and_rest_do_not_restart_the_conversation(self):
         self.seed()
         for text, cue in (("晚安", "道别"), ("明天见", "道别"), ("谢谢你听我说", "谢意"),
-                          ("我下班啦", "歇歇"), ("我到家了", "歇歇")):
+                          ("我下班啦", "陈述句"), ("我到家了", "陈述句")):
             with self.subTest(text=text):
                 prompt = await self.ask(text)
                 self.assertIn(cue, prompt)
@@ -288,6 +288,10 @@ class RelationshipHostTest(unittest.IsolatedAsyncioTestCase):
     async def test_simple_homecoming_never_invites_more_questions(self):
         self.seed()
         for text in ("到家啦！", "我刚下班", "终于到家了", "我又下班了"):
-            self.assertIn("不追问", await self.ask(text))
+            with self.subTest(text=text):
+                prompt = await self.ask(text)
+                self.assertIn("不追问", prompt)
+                self.assertIn("陈述句", prompt)
+                self.assertNotIn("先歇歇吧", prompt)
         for text in ("我刚到家，请查下明天天气", "妈妈终于下班了", "我刚下班，真的很难过"):
             self.assertNotIn("【本轮语气】", await self.ask(text))
