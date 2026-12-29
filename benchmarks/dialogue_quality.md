@@ -162,3 +162,19 @@ python -m benchmarks.persona_initial --calibrate --base-url http://127.0.0.1:808
 用 16 组成对的合成回复检查评估器。每组各有一条要求回应、一条无需回应，分别搭配两段历史，共 64 条。对照 expected 统计 question、legacy_asks（原四项联合判定的第一项）、asks（单独标明角色后判断）的误报和漏报。模型看不到预设标签。这里仅判断有没有索取回答，用户希望澄清时提问是合理的。分数只反映这批开发样例的分类效果。
 
 Calibration uses 16 synthetic pairs with two histories each. One reply per pair requests an answer. Compare question marks, legacy_asks (first flag of the joint review) and asks (a separate role-labeled review) against expected, which is withheld from the model. Count false positives and misses separately. These 64 development checks measure classification only. A question can be appropriate when the user asks for clarification.
+
+## 社交收尾复核 / Social reply review
+
+```sh
+python -m benchmarks.social_review
+python -m benchmarks.social_review --base-url http://127.0.0.1:8080/v1 --model local-model
+python -m benchmarks.social_review --base-url http://127.0.0.1:8080/v1 --model local-model --replay
+```
+
+第一条只跑原评分。第二条用致谢、到家或下班、道别和晚安各 6 对合成回复，对照原评分 legacy 与语义判断 semantic。每对含一条合适回复和一条反例，专门检查同义表达漏判和含关键词的错误回复。分别统计误报与漏报。样本刻意覆盖难点，结果不能推算线上准确率。
+
+第三条通过宿主重跑两个开发集的上述类别，在同一条末轮回复上并列报告两项判断。评审仅收到最后一轮对话，看不到预设标签、原评分或人格提示。它无法核对早先的对话事实。默认使用同一模型，可同时指定 `--judge-base-url` 和 `--judge-model` 使用另一台本机服务。复核结果不影响原评分、隐私检查或发布要求。
+
+The first command checks legacy scoring offline. The second compares it with semantic judgments on six pairs each for thanks, arriving home or leaving work, farewells and bedtime. Each pair contains one fitting response and one counterexample. Count misses and false positives separately. This diagnostic set targets difficult paraphrases and misleading keyword matches. It cannot estimate production accuracy.
+
+Replay scores the same final response from each eligible development case through both methods. The reviewer sees only the last exchange, without labels, scores or persona, so it cannot verify earlier facts. By default the generator also reviews. Supply both `--judge-base-url` and `--judge-model` for another loopback reviewer. This supplemental signal leaves frozen scores, privacy checks and release criteria unchanged.
