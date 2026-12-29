@@ -159,7 +159,10 @@ def schedule_retry(state: SessionState, now: float, attempts: int,
                     max(0.1, float(base_seconds)) * (2 ** (tries - 1)))
         state.wait_until = float(now) + delay
         state.next_retry_at = state.wait_until
-        state.last_reason = "dispatch_retry"
+        # A newer input keeps its reason. Only unchanged retries can reuse the claimed Source.
+        # 新输入保留自己的原因，只有游标未变化的重试可复用原消息。
+        if claimed is None or state.last_unread_seq == claimed.last_unread_seq:
+            state.last_reason = "dispatch_retry"
     state.last_action = "wait"
     return state
 

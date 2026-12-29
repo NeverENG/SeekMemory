@@ -55,6 +55,8 @@ With both attention and runtime gating enabled, send “暂停回复” or “�
 
 For an unfinished private turn, the attention gate may advance the unread cursor before buffering. A deferred reply uses only the user Source bound to the session and cursor by a confirmed buffer callback, even when timestamps tie. At most 512 bindings are kept in process without message text. If a skipped or late callback, eviction or restart leaves the wait unverified, the wait expires without a send or read acknowledgment. Queued reminders and check-ins remain separate.
 
+If generation or delivery fails for a confirmed private input, a retry after restart uses the Source ID recorded for that attempt. It checks the session, user role and known event time. A mismatch leaves the input unread. New input arriving during the attempt keeps its decision reason so the retry cannot bind it to the previous attempt.
+
 Run `python benchmarks/interruptions.py` with AstrBot installed. Add `--root /path/to/SeekMemory` to compare checkouts using identical offline callbacks. No model or live platform is contacted.
 
 Hook registration must use the real plugin module path, so callbacks stay discoverable after reload. Runtime tool filtering runs before a model request; a tool observation hook after invocation is not enforcement. Host API limitations and plugin startup failures are handled at the outer boundary and must not leak AstrBot dependencies into business modules.

@@ -586,13 +586,22 @@ class AstrBotPlugin(star.Star):
         if ":FriendMessage:" in session_id and self.services is not None:
             state = self.services.runtime.store.get(session_id)
             key = self.hooks.turns.wait_source(session_id, state.last_unread_seq)
-            if state.wait_until > 0 and (state.last_reason == "unfinished_turn" or key):
+            retry = (not key and state.last_reason == "dispatch_retry"
+                     and state.next_retry_at > 0 and state.dispatch_attempts > 0)
+            if retry:
+                key = state.last_dispatched_source_id
+            if state.wait_until > 0 and (state.last_reason == "unfinished_turn" or retry or key):
                 # The gate can advance the cursor without a buffer callback. Never
                 # substitute a previous message, even if the timestamps match.
                 source = self.store.sources.sources_by_ids([key]).get(key) if key else None
                 if not source or source.id != key or source.session_id != session_id or source.role != "user":
                     return {}
-                return {"id": key, "at": source.at, "text": source.text}
+                evidence = {"id": key, "at": source.at, "text": source.text}
+                if retry and state.last_event_at > 0:
+                    # Source timestamps have second precision / 原消息时间只精确到秒。
+                    if AstrBotRuntimeAdapter.source_event_time(evidence) != int(state.last_event_at):
+                        return {}
+                return evidence
         return self.store.sources.latest_user_source(session_id) or {}
 
     def _make_run_context(self, session_id: str, now: float) -> RunContext:
