@@ -11,6 +11,7 @@ from .unread_context import UnreadSourceReader
 
 MAX_ITEMS = 10
 EXPIRY = 86400
+IDLE_HOLDS = frozenset({"reply_paused", "unfinished_turn"})
 
 
 def valid_queue(raw: object) -> bool:
@@ -47,6 +48,9 @@ def update(state: SessionState, reader: UnreadSourceReader, *, text: str, speake
     if state.followup_due and not request and not closed:
         return state
     if not state.followup_due and not request:
+        # A later buffer callback must not rearm idle chat after the attention gate.
+        if state.last_reason in IDLE_HOLDS:
+            delay = None
         return replace(state, proactive_due_at=now + delay if delay is not None and not closed else 0.0,
                        last_seen_at=now, proactive_attempts=0)
 

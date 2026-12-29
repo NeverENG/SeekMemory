@@ -66,6 +66,10 @@ def apply_attention(state: SessionState, policy_decision: AttentionDecision,
                     state.proactive_due_at = 0.0
             elif decision.reason == "no_reply_requested" and not state.next_retry_at:
                 state.wait_until = 0.0
+    # The host may stop here without ever buffering the input.
+    if (decision.attention is AttentionLevel.PRIVATE and decision.reason in followups.IDLE_HOLDS
+            and not state.followup_due):
+        state.proactive_due_at = 0.0
     if decision.reason == "reply_paused" and decision.attention is AttentionLevel.PRIVATE:
         # An explicit pause has no auto-send deadline / 主动暂停不安排自动发送。
         state.wait_until = state.next_retry_at = 0.0

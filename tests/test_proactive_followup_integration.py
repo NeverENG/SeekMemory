@@ -230,6 +230,60 @@ class FollowupTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.sent), 2)
         self.assertIn("考试", self.sent[1][1])
 
+    async def gated_turn(self, text: str, *, buffer: bool) -> bool:
+        self.now += 1
+        event = Event(str(self.now))
+        event.created_at = self.now
+        event.unified_msg_origin = self.session
+        event.message_str = text
+        stopped = []
+        event.stop_event = lambda: stopped.append(True)
+        await self.plugin.attention.attention_gate(event)
+        if buffer:
+            await self.plugin.hooks.buffer_message(event)
+        return bool(stopped)
+
+    async def test_private_wait_disarms_idle_even_when_buffer_hook_is_skipped(self):
+        runtime = self.plugin.services.runtime
+        for line in ("我还没说完", "先别分析", "暂停回复", "等我发完再回答"):
+            for buffer in (False, True):
+                with self.subTest(line=line, buffer=buffer):
+                    self.now += 3600
+                    self.assertFalse(await self.gated_turn("暂停回复吗？", buffer=True))
+                    self.assertGreater(runtime.store.get(self.session).proactive_due_at, self.now)
+                    self.assertTrue(await self.gated_turn(line, buffer=buffer))
+                    self.assertEqual(runtime.store.get(self.session).proactive_due_at, 0)
+
+    async def test_paused_segment_never_restarts_idle_chat_after_timeout(self):
+        await self.accept("最近我一直在准备考试")
+        self.assertTrue(await self.gated_turn("暂停回复", buffer=False))
+        self.assertTrue(await self.gated_turn("还有一个细节", buffer=True))
+        await self.tick(3600)
+        self.assertEqual(self.sent, [])
+        self.assertFalse(await self.gated_turn("帮我翻译暂停回复", buffer=True))
+        self.assertGreater(self.plugin.services.runtime.store.get(self.session).proactive_due_at, self.now)
+
+    async def test_earlier_ordinary_buffer_cannot_rearm_after_a_newer_pause(self):
+        earlier = Event(str(self.now))
+        earlier.created_at = self.now
+        earlier.unified_msg_origin = self.session
+        earlier.message_str = "今天有点忙"
+        await self.plugin.attention.attention_gate(earlier)
+        self.assertTrue(await self.gated_turn("暂停回复", buffer=False))
+        await self.plugin.hooks.buffer_message(earlier)
+        state = self.plugin.services.runtime.store.get(self.session)
+        self.assertEqual(state.proactive_due_at, 0)
+        await self.tick(3600)
+        self.assertEqual(self.sent, [])
+
+    async def test_paused_input_preserves_requested_reminder(self):
+        await self.accept("一小时后提醒我喝水")
+        self.assertTrue(await self.gated_turn("暂停回复", buffer=True))
+        self.assertTrue(await self.gated_turn("还有一个细节", buffer=False))
+        await self.tick(3600)
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn("喝水", self.sent[0][1])
+
     async def test_cancel_reply_cannot_rearm_idle_chat_in_buffer(self):
         runtime = self.plugin.services.runtime
         runtime.schedule_proactive(self.session, 1800, now=self.now)
