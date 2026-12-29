@@ -11,7 +11,7 @@ recall 负责从 active Artifact 候选中取出与当前输入相关、可以�
 3. 有效期和显式时间查询先过滤过期/不在日期窗内的 memory。designated 还要求私聊、触发词命中且没有给过。
 4. 有记忆意图时由 Retriever 产出候选：GraphRetriever 用字符二元组种子和图激活；HybridRetriever 在原激活分数上加本地 BM25 lexical 分数。BM25 正文与 tags 分开索引，仅用本次可见池统计，不产生模型、网络或 SQL 调用。
 5. select 先以字面、标签、情绪、激活和 lexical 计算相关性证据，通过绝对与相对 evidence gate，再用 weight、新鲜度和最近使用情况排序。先验权重不能单独让无关候选过闸。
-6. 显式 profile/topic 回忆可走近期记忆 fallback；没有候选时，有限场景可触发一次确定性主动浮现。
+6. 显式 profile/topic 回忆可走近期记忆 fallback；没有候选时，有限场景可触发一次确定性主动浮现。私聊明确询问本人姓名时，如果只选中已常驻的助手人格，仍从经过主体、字段和冲突筛选的候选中回退查找姓名。人格单独保留，姓名仍须经过披露和预算检查。
 7. 当普通选中不足 min(2, recall_k)，且查询有记忆意图时，Source fallback 查询时间/数量受限的近期 Source。它只用 Source IDs 经 artifact_evidence 找 active Artifact，并再次执行可见性、有效期与披露；Source 正文不会被组装。
 8. 统一披露后由 assemble 按 persona、impression、scene、detail、fact 和 example 等顺序组织文本，在预算内裁剪并返回 final_ids / dropped_ids。
 

@@ -44,6 +44,41 @@ class DialogueCorrectionTest(unittest.IsolatedAsyncioTestCase):
         await self.plugin.hooks.inject_memory(event, req)
         return req.system_prompt
 
+    def _add_persona(self):
+        persona = make("persona", {"origin": "seed", "seed_id": "demo", "text": "我叫晴川。"},
+                       subject_id="bot:self", scope="shared", shareable="public", said_by="seed")
+        self.db.artifacts.commit(persona, expected_revision=0, op="create", source_ids=())
+        self.plugin.cache.load()
+
+    async def test_persona_name_does_not_replace_the_speakers_name(self):
+        self._add_persona()
+        for question in ("我叫什么名字？", "我叫什么？", "我的名字是什么？"):
+            with self.subTest(question=question):
+                prompt = await self.send(question)
+                self.assertIn("晴川", prompt)
+                self.assertIn("林海", prompt)
+                self.assertIn("第二人称", prompt)
+
+        original = self.db.artifacts.get("profile")
+        forgotten = replace(original, header=replace(original.header, state="forgotten", revision=2))
+        self.db.artifacts.commit(forgotten, expected_revision=1, op="forget", source_ids=("old",))
+        self.plugin.cache.load()
+        prompt = await self.send("我叫什么名字？")
+        self.assertNotIn("林海", prompt)
+        self.assertIn("记不清", prompt)
+
+    async def test_persona_match_keeps_name_conflicts_and_other_chats_private(self):
+        self._add_persona()
+        self._add_name("other", other_session=True)
+        prompt = await self.send("我叫什么名字？")
+        self.assertIn("林海", prompt)
+        self.assertNotIn("任宇", prompt)
+        self._add_name("conflict")
+        prompt = await self.send("我叫什么名字？")
+        self.assertNotIn("任宇", prompt)
+        self.assertNotIn("林海", prompt)
+        self.assertIn("记不清", prompt)
+
     async def test_correction_replay_query_and_undo(self):
         prompt = await self.send("你记错了，我叫林溪", "correct")
         self.assertIn("已保存本次资料更正", prompt)
