@@ -12,6 +12,8 @@ AstrBotPlugin 在 start 时建立 Store、Cache、TreeService、Graph、HybridRe
 
 main.py 定义插件入口并委托 lifecycle；组合和 wiring 位于 adapters/astrbot/plugin.py。AstrBotPlugin 显式持有 hooks 与 attention 组件，不再通过多继承共享宿主状态。AstrBotHooks 在 adapters/astrbot/hooks.py 把宿主 hook 映射为服务调用：访问策略、输入接收、记忆注入、助手回复捕获、实际发送后的交付记录、运行时/工具观测。它不实现抽取、容量或维护算法。
 
+私聊中，如果本轮仅披露了一份完整的初始人格，且没有固定语气、纠错、资料核对、续聊或其他表达提示，AstrBot 会在原人格后提示模型用语气表现性格，避免虚构线下互动和习惯性反问。用户明确要求创作、扮演或办事时仍按要求处理。关系模式关闭、召回降级或预算不足时保留原提示。人格数据和披露规则不变。
+
 启动和停止共用生命周期锁。初始化中途失败也会释放已创建的资源；停止先等待后台任务与管理任务退出，再保存缓冲、flush checkpoint 和关闭存储，并清空服务、执行器、缓存及宿主引用。停止被取消时仍先完成清理，再传播取消，允许安全重启。
 
 ## 端口适配
