@@ -18,6 +18,23 @@ class ConversationBenchmarkTest(unittest.TestCase):
         self.assertEqual(len(report["rows"]), count)
         self.assertEqual([row for row in report["rows"] if not row["passed"]], [])
 
+    def test_expression_ablation_preserves_context_and_never_prints_bodies(self):
+        lines = subprocess.check_output(
+            [sys.executable, "-B", "-m", "benchmarks.expression_ablation"],
+            cwd=Path(__file__).resolve().parents[1], timeout=90,
+        ).splitlines()
+        self.assertEqual(len(lines), 48)
+        for i in range(16):
+            original, brief, off = map(json.loads, lines[i * 3:i * 3 + 3])
+            self.assertEqual([r["variant"] for r in (original, brief, off)], ["original", "brief", "off"])
+            for row in (original, brief, off):
+                self.assertEqual(set(row), {"variant", "case", "small", "topic", "frame", "injected"})
+                self.assertEqual(row["case"], i)
+                self.assertEqual(row["topic"], original["topic"])
+            if original["frame"]:
+                self.assertGreater(original["injected"], brief["injected"])
+                self.assertGreater(brief["injected"], off["injected"])
+
     def test_dialogue(self):
         self.check_report(self.run_suite("correction_dialogue"), 24)
         report = self.run_suite("conversation")
