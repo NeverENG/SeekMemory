@@ -241,6 +241,34 @@ class ContinuityTest(unittest.IsolatedAsyncioTestCase):
         await fixture.FollowupTest.accept(self, "今天先聊到这吧")
         self.assertNotIn("【跨天续聊】", await self.return_prompt())
 
+    async def test_temporary_pause_blocks_an_unsolicited_return_only(self):
+        for pause in ("今天先到这吧", "那咱们就先这样吧。", "先不往下聊了", "这个话题先放一放",
+                      "这事以后再说", "今天先这样啦", "这事先搁一搁吧", "这件事，晚点再说。"):
+            with self.subTest(pause=pause):
+                self.now += 4 * 86400
+                await fixture.FollowupTest.accept(self, "我明天要面试")
+                self.now += 300
+                await fixture.FollowupTest.accept(self, pause)
+                prompt = await self.return_prompt("早安")
+                self.assertNotIn("【跨天续聊】", prompt)
+                self.assertNotIn("面试", prompt)
+
+    async def test_temporary_pause_does_not_erase_a_plan_or_block_a_requested_return(self):
+        await fixture.FollowupTest.accept(self, "我明天要考试")
+        self.now += 300
+        await fixture.FollowupTest.accept(self, "今天先到这吧")
+        self.assertIn("考试", await self.return_prompt("继续聊昨天的事"))
+
+    async def test_quoted_pause_or_unrelated_action_keeps_the_plan(self):
+        for text in ("他说“今天先到这吧”", "我先到这一站", "咱们就先这样安排吧", "这本书先放一放",
+                     "下雨的事以后再说"):
+            with self.subTest(text=text):
+                self.now += 4 * 86400
+                await fixture.FollowupTest.accept(self, "我明天要搬家")
+                self.now += 300
+                await fixture.FollowupTest.accept(self, text)
+                self.assertIn("搬家", await self.return_prompt("早安"))
+
     async def test_named_previous_month_crosses_year_and_never_replays_feeling(self):
         from datetime import datetime, timezone
         self.now = datetime(2025, 12, 1, 4, tzinfo=timezone.utc).timestamp()

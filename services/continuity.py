@@ -82,6 +82,13 @@ _STOP = re.compile(
     r"翻篇|到此为止|到这里|到这儿|先聊到这|就到这|就这样吧|换个话题|聊点别的|告一段落|尘埃落定|到此结束|打住|不谈|不方便说|"
     r"不提|别提|隐私|不再|不聊|不问|不说|结束|完了|已完成|搞定|通过了|没过|记错|更正|纠正"
 )
+# A standalone pause is a boundary for greetings, not a permanent refusal.
+_PAUSE = re.compile(
+    r"(?:那[，, ]*)?(?:我们|咱们)?(?:今天|今晚|这次)?(?:就)?"
+    r"(?:先(?:到这|这样|不(?:往下|继续)聊)|"
+    r"(?:这(?:件?事|个话题)[，, ]*)?(?:先(?:放一?放|搁一?搁)|(?:以后|回头|晚点|改天)再说))"
+    r"(?:了|啦)?(?:吧|啊|呀)?[。！!～~]*"
+)
 _RESULT = re.compile(r"(?:结果|成绩|分数)(?:已经|都)?(?:出来|公布|出了)|出分了|收到(?:了)?(?:录取|拒绝)通知|被录取了|落选了")
 _OTHER_CLOSED = re.compile(rf"(?:{_TOPICS})(?:的事)?(?:已经|已)?(?:结束|完成|搞定|翻篇)了?[。！!]*")
 _ASKED = re.compile(r"[?？]|怎么|如何|想聊|想说|想分享|愿意听|我在听")
@@ -295,6 +302,8 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
         feeling = _FEELING.fullmatch(line)
         plan = _PLAN.fullmatch(line)
         if not plan and not feeling:
+            if not explicit and _PAUSE.fullmatch(line):
+                return ""
             if _STOP.search(line) or _RESULT.search(line) or re.search(_TOPICS, line) or is_continuity_return(line):
                 return ""
             latest = False
