@@ -74,6 +74,8 @@ Proactive cooldown begins at confirmed send completion. After a model or send ti
 
 ### Requested reminders and check-ins in private chats
 
+Standalone pauses or sign-offs such as “今天先到这吧”, “这个话题先放一放” and “晚安” disarm idle conversation. A sign-off during generation also suppresses the unsent message. Previously requested reminders and check-ins remain scheduled unless cancelled separately.
+
 AstrBot dispatches only when both `runtime_gate_enabled` and `proactive_enabled` are true. Both default to off. Complete Chinese requests include “30分钟后提醒我面试”, “明天问问我考试怎么样” and “稍后关心一下我的复诊”. Delays support minutes, hours and days up to seven days, with Arabic numerals or Chinese numbers from one to 99, including “十分钟后提醒我喝水” and “两个小时后再问问我考试”. Tomorrow and the day after tomorrow mean 24 and 48 hours respectively. The later of the requested delay and `proactive_idle_seconds` applies, with existing polling, quiet windows and cooldowns. Delivery time is approximate.
 
 After admission and before generation, the worker rechecks requested follow-ups and unfinished topics against the configured topic source. A missing topic, changed text or different source IDs stops the old task even if the deadline is unchanged. This does not count as a failed send. The next scan selects any work still due.

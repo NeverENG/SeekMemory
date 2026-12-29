@@ -5,6 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 import re
 
+try:
+    from ....core.domain.social.turn_boundary import TEMPORARY_PAUSE
+except ImportError:  # Standalone app package
+    from core.domain.social.turn_boundary import TEMPORARY_PAUSE
+
 
 @dataclass(frozen=True)
 class Followup:
@@ -25,6 +30,12 @@ _REQUEST = re.compile(
 _STOP = re.compile(
     r"取消|不用|无需|不要|不必|别再|别提醒|别问|别打扰|不想聊|算了|已完成|完成了|"
     r"已经[^。]{0,32}(?:了|完|结束)|结束了|办完了|处理好了|做完了|搞定了|考完了|面试完了|取到了"
+)
+# Only idle conversation stops here. Explicit appointments use closed_topics.
+_SIGNOFF = re.compile(
+    r"(?:晚安|(?:我)?(?:先|要|先去|去)?睡(?:觉)?了(?:[，, ]+晚安)?|再见|拜拜|明天见|回头聊|"
+    r"(?:那[，, ]*)?(?:我们|咱们)?(?:今天|今晚)?(?:就)?(?:先)?(?:不聊了|聊到这[里儿]?|到这[里儿]?|到此为止)|"
+    r"(?:回头|以后|下次|改天|晚点)再聊)(?:啊|呀|啦|吧|了)?[。！!～~]*"
 )
 _DIRECTIVE = re.compile(r"提醒|问问我|问一下我|关心一下我")
 _UNITS = {"分钟": 60, "小时": 3600, "个小时": 3600, "天": 86400}
@@ -82,6 +93,9 @@ def followup_delay(text: str, *, idle_seconds: float) -> float | None:
     request = requested_followup(text)
     if request is not None:
         return max(request.delay, idle_seconds)
+    line = text.strip()
+    if TEMPORARY_PAUSE.fullmatch(line) or _SIGNOFF.fullmatch(line):
+        return None
     if _STOP.search(text) or _DIRECTIVE.search(text):
         return None
     return idle_seconds

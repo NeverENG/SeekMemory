@@ -14,8 +14,10 @@ from .life_threads import THREADS
 from .relationship_expression import Expression, TurnExpression
 
 if "." in __package__:  # AstrBot plugin namespace
+    from ..core.domain.social.turn_boundary import TEMPORARY_PAUSE
     from ..recall.intent import is_continuity_return
 else:  # Standalone services package
+    from core.domain.social.turn_boundary import TEMPORARY_PAUSE
     from recall.intent import is_continuity_return
 
 if TYPE_CHECKING:
@@ -88,13 +90,6 @@ _ARRIVAL = re.compile(
     r"(?:才|的时候|时|已经|以后|(?<=开到这[里儿])就停了|要[半一二三四五六七八九十0-9])"
     r"[\u4e00-\u9fff0-9]{0,30}[。！!]?"
 )
-# A standalone pause is a boundary for greetings, not a permanent refusal.
-_PAUSE = re.compile(
-    r"(?:那[，, ]*)?(?:我们|咱们)?(?:今天|今晚|这次)?(?:就)?"
-    r"(?:先(?:到这|这样|不(?:往下|继续)聊)|"
-    r"(?:这(?:件?事|个话题)[，, ]*)?(?:先(?:放一?放|搁一?搁)|(?:以后|回头|晚点|改天)再说))"
-    r"(?:了|啦)?(?:吧|啊|呀)?[。！!～~]*\Z"
-)
 _RESULT = re.compile(r"(?:结果|成绩|分数)(?:已经|都)?(?:出来|公布|出了)|出分了|收到(?:了)?(?:录取|拒绝)通知|被录取了|落选了")
 _OTHER_CLOSED = re.compile(rf"(?:{_TOPICS})(?:的事)?(?:已经|已)?(?:结束|完成|搞定|翻篇)了?[。！!]*")
 _ASKED = re.compile(r"[?？]|怎么|如何|想聊|想说|想分享|愿意听|我在听")
@@ -109,7 +104,7 @@ def _stops_return(line: str) -> bool:
     # Ignore only the location itself. A separate veto anywhere still wins.
     if not arrival or stop.span() != arrival.span("place"):
         return True
-    return bool(_STOP.search(line, stop.end()) or _PAUSE.search(line, stop.end()))
+    return bool(_STOP.search(line, stop.end()) or TEMPORARY_PAUSE.search(line, stop.end()))
 
 
 def _time(source: Source, now: datetime) -> datetime:
@@ -319,7 +314,7 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
         feeling = _FEELING.fullmatch(line)
         plan = _PLAN.fullmatch(line)
         if not plan and not feeling:
-            if not explicit and _PAUSE.fullmatch(line):
+            if not explicit and TEMPORARY_PAUSE.fullmatch(line):
                 return ""
             if _stops_return(line) or _RESULT.search(line) or re.search(_TOPICS, line) or is_continuity_return(line):
                 return ""

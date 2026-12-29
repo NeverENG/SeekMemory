@@ -176,6 +176,60 @@ class FollowupTest(unittest.IsolatedAsyncioTestCase):
         await self.tick(7200)
         self.assertEqual(self.sent, [])
 
+    async def test_standalone_pause_disarms_idle_chat_before_generation(self):
+        runtime = self.plugin.services.runtime
+        for line in ("今天先到这吧", "这个话题先放一放", "我先睡了，晚安", "改天再聊吧", "回头聊",
+                     "拜拜！", "我去睡了", "今天就到这吧", "咱们今天先聊到这吧"):
+            with self.subTest(line=line):
+                self.now += 10
+                await self.accept("这本书先放一放")
+                self.assertGreater(runtime.store.get(self.session).proactive_due_at, self.now)
+                self.now += 10
+                await self.accept(line)
+                self.assertEqual(runtime.store.get(self.session).proactive_due_at, 0)
+                await self.tick(3600)
+                self.assertFalse(self.sent)
+        await self.accept("帮我翻译晚安")
+        self.assertGreater(runtime.store.get(self.session).proactive_due_at, self.now)
+
+    async def test_pause_during_idle_generation_prevents_delivery_and_rearming(self):
+        await self.accept("最近我一直在准备考试")
+        self.now += 3600
+        worker = self.plugin.services.runtime_worker
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def reply(*args, **kwargs):
+            started.set()
+            await release.wait()
+            return "最近复习还顺利吗？"
+
+        with patch.object(worker.runtime, "model_gateway", SimpleNamespace(complete=reply)):
+            job = asyncio.create_task(worker.tick(now=self.now))
+            try:
+                await asyncio.wait_for(started.wait(), 2)
+                self.now += 1
+                await self.accept("今天先到这吧")
+            finally:
+                release.set()
+                await asyncio.wait_for(job, 2)
+            self.assertEqual(worker.runtime.store.get(self.session).proactive_due_at, 0)
+            await self.tick(3600)
+            self.assertEqual(self.sent, [])
+
+    async def test_signoff_leaves_requested_reminders_and_check_ins_intact(self):
+        for line in ("一小时后提醒我喝水", "三小时后问问我考试", "今天先到这吧", "晚安"):
+            await self.accept(line)
+            self.now += 5
+        await self.plugin.stop()
+        await self.plugin.start()
+        self.plugin.actions.message_factory = str
+        await self.tick(3600)
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn("喝水", self.sent[0][1])
+        await self.tick(7200)
+        self.assertEqual(len(self.sent), 2)
+        self.assertIn("考试", self.sent[1][1])
+
     async def test_cancel_reply_cannot_rearm_idle_chat_in_buffer(self):
         runtime = self.plugin.services.runtime
         runtime.schedule_proactive(self.session, 1800, now=self.now)
