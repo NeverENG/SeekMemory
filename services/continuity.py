@@ -13,6 +13,11 @@ from .life_projects import Project, supersedes_project, unrelated_update
 from .life_threads import THREADS
 from .relationship_expression import Expression, TurnExpression
 
+if "." in __package__:  # AstrBot plugin namespace
+    from ..recall.intent import is_continuity_return
+else:  # Standalone services package
+    from recall.intent import is_continuity_return
+
 if TYPE_CHECKING:
     from ..core.domain.memory.source import Source
 
@@ -24,11 +29,6 @@ class ContinuityReader(Protocol):
     def evidence_entities(self, source_id: str) -> list[str]: ...
 
 
-_RETURN = re.compile(
-    r"(?:我回来[了啦]|我又来了|早[上]?好|早安|晚上好|你好|好久不见|"
-    r"(?:我们|咱们)?(?:继续|接着)聊(?:聊)?(?:昨天|上次|之前|上周)?(?:的事|的话题)?)"
-    r"(?:呀|啊|吧|啦)?[。！!～~]*"
-)
 _GREETINGS = {"早安": "早安", "早": "早上好", "晚上": "晚上好", "你好": "你好", "好久": "好久不见"}
 _QUESTIONS = {
     "面试": "面试那边还顺利吗？",
@@ -228,13 +228,13 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
         return ""
     listen = _LISTEN.search(text)
     phrase = text[:listen.start()] if listen else text
-    named = None if _RETURN.fullmatch(phrase) else _NAMED.fullmatch(phrase)
+    named = None if is_continuity_return(phrase) else _NAMED.fullmatch(phrase)
     target = (named["after"] or named["before"]) if named else ""
     recap = _RECAP.fullmatch(phrase) if not target else None
     if recap and recap["topic"] not in _KNOWN:
         target = recap["topic"]
     explicit = "聊" in text
-    if not target and not _RETURN.fullmatch(text):
+    if not target and not is_continuity_return(text):
         return ""
     if not explicit and expression.tone == Expression.RESERVED:
         return ""
@@ -295,7 +295,7 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
         feeling = _FEELING.fullmatch(line)
         plan = _PLAN.fullmatch(line)
         if not plan and not feeling:
-            if _STOP.search(line) or _RESULT.search(line) or re.search(_TOPICS, line) or _RETURN.fullmatch(line):
+            if _STOP.search(line) or _RESULT.search(line) or re.search(_TOPICS, line) or is_continuity_return(line):
                 return ""
             latest = False
             continue

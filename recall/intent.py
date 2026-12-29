@@ -7,6 +7,11 @@ from __future__ import annotations
 
 import re
 
+_RETURN = re.compile(
+    r"(?:我回来[了啦]|我又来了|早[上]?好|早安|晚上好|你好|好久不见|"
+    r"(?:我们|咱们)?(?:继续|接着)聊(?:聊)?(?:昨天|上次|之前|上周)?(?:的事|的话题)?)"
+    r"(?:呀|啊|吧|啦)?[。！!～~]*"
+)
 CLOCK = re.compile(
     r"^(今天|现在|此刻)?(几号|多少号|星期几|周几|几点|什么时候了|什么日子)", re.I
 )
@@ -60,6 +65,11 @@ def is_topic_recall(text: str) -> bool:
 def is_profile_recall(text: str) -> bool:
     """Recognize an explicit personal-profile question / 识别明确的个人基础信息问题。"""
     return bool(PROFILE_RECALL.search(str(text or "")))
+
+
+def is_continuity_return(text: str) -> bool:
+    """Recognize an unnamed return handled by evidence-based continuity."""
+    return bool(_RETURN.fullmatch(text))
 
 
 def intent_of(text: str) -> str:

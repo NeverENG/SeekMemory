@@ -36,6 +36,26 @@ class ContinuityTest(unittest.IsolatedAsyncioTestCase):
         self.provider.assert_not_awaited()
         return request.system_prompt
 
+    async def test_return_uses_a_due_plan_instead_of_an_unrelated_fact(self):
+        from datetime import datetime, timezone
+        at = datetime.fromtimestamp(self.now, timezone.utc).isoformat()
+        db = self.plugin.store
+        db.sources.append_sources([Source("coffee", "coffee", self.session, "speaker",
+                                          "user", "我喜欢喝燕麦拿铁", at)])
+        fact = artifact.make("memory", {"level": "fact", "text": "用户喜欢喝燕麦拿铁"},
+                             subject_id="speaker", said_by="speaker", scope="private",
+                             lineage=artifact.Lineage(sources=("coffee",)))
+        db.artifacts.commit(fact, expected_revision=0, op="create", source_ids=("coffee",))
+        self.plugin.cache.load()
+        await fixture.FollowupTest.accept(self, "我明天要面试")
+        prompt = await self.return_prompt("我回来了")
+        self.assertIn("面试", prompt)
+        self.assertNotIn("拿铁", prompt)
+        again = await self.return_prompt("我回来了！", seconds=60)
+        self.assertNotIn("【跨天续聊】", again)
+        self.assertNotIn("拿铁", again)
+        self.assertIn("拿铁", await self.return_prompt("我喜欢喝什么？", seconds=60))
+
     async def test_first_return_only_and_no_verbatim_input(self):
         await fixture.FollowupTest.accept(self, "我明天上午准备参加面试")
         prompt = await self.return_prompt()

@@ -24,7 +24,7 @@ try:  # Plugin namespace / 插件命名空间。
     from ..recall.drift import should_drift
     from ..recall.gate import rank_pins
     from ..recall.history import trajectory
-    from ..recall.intent import asks_self_impression, intent_of, is_topic_recall
+    from ..recall.intent import asks_self_impression, intent_of, is_continuity_return, is_topic_recall
     from ..recall.retriever import GraphRetriever, HybridRetriever
     from ..recall.scope import visible
     from ..recall.temporal import filter_valid, in_window, query_window
@@ -47,7 +47,7 @@ except ImportError:  # Top-level package / 顶层包。
     from recall.drift import should_drift
     from recall.gate import rank_pins
     from recall.history import trajectory
-    from recall.intent import asks_self_impression, intent_of, is_topic_recall
+    from recall.intent import asks_self_impression, intent_of, is_continuity_return, is_topic_recall
     from recall.retriever import GraphRetriever, HybridRetriever
     from recall.scope import visible
     from recall.temporal import filter_valid, in_window, query_window
@@ -211,7 +211,9 @@ def query_block(
             picked = recent_context(pool, fallback_subject)
             fallback = "recent_topic" if picked else ""
 
-    if not picked and should_drift(text, seed=text):
+    # Let continuity decide whether a private return has a pending topic.
+    # 私聊回访由续聊逻辑核对计划，避免另起一个随机话题。
+    if not picked and not (private and is_continuity_return(text.strip())) and should_drift(text, seed=text):
         one = drift_best(pool, seed=text)
         if one is not None:
             picked = [one]
