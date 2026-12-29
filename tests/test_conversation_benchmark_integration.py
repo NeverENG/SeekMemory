@@ -35,6 +35,28 @@ class ConversationBenchmarkTest(unittest.TestCase):
                 self.assertGreater(original["injected"], brief["injected"])
                 self.assertGreater(brief["injected"], off["injected"])
 
+    def test_persona_rhythm_pairs_all_frames_without_dialogue_bodies(self):
+        lines = subprocess.check_output(
+            [sys.executable, "-B", "-m", "benchmarks.persona_rhythm"],
+            cwd=Path(__file__).resolve().parents[1], timeout=90,
+        ).splitlines()
+        groups = {}
+        for row in map(json.loads, lines):
+            self.assertEqual(set(row), {"pack", "category", "index", "history", "variant", "prompt_chars"})
+            key = row["pack"], row["history"], row["category"], row["index"]
+            groups.setdefault(key, []).append((row["variant"], row["prompt_chars"]))
+        counts = {"stop": 3, "listen": 1, "close": 2, "chat": 4, "invite": 2}
+        self.assertEqual(set(groups), {
+            (pack, history, category, index)
+            for pack in ("big_fish", "tsundere_ojou")
+            for history in ("question", "statement")
+            for category, count in counts.items() for index in range(count)
+        })
+        for frames in groups.values():
+            modes, sizes = zip(*frames)
+            self.assertEqual(modes, ("original", "brief", "off", "bare"))
+            self.assertTrue(all(a > b for a, b in zip(sizes, sizes[1:])))
+
     def test_dialogue(self):
         self.check_report(self.run_suite("correction_dialogue"), 24)
         report = self.run_suite("conversation")

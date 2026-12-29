@@ -132,3 +132,14 @@ python -m benchmarks.expression_ablation --base-url http://127.0.0.1:8080/v1 --m
 第一条只检查提示组装。第二条使用本地模型和相同的两轮合成历史。每题重新创建临时库，保留实际召回结果，替换评测助手的单句要求，分别测试原说明、精简说明和移除说明。人格、记忆正文、标题和个人资料核对提示保持一致。每行输出一组指标，不输出对话正文。前 12 题为闲聊，后 4 题依次询问饮品、目的地、未知职业和姓名。topic 与 mentioned 分别检测注入内容和回复中的饮品或出行关键词。问号和关键词只是观察指标，不能替代自然度盲评。
 
 The first command checks assembly only. The second uses a loopback model with two fixed synthetic exchanges. Each case gets a fresh temporary database. Replace the benchmark's one-sentence instruction with a shared base and vary only the memory preamble. Each JSON line contains metrics without dialogue bodies. Cases 0–11 cover small talk, followed by drink, destination, unknown job and name probes. Topic keywords in the prompt and answer, and question marks in replies, are descriptive indicators only.
+
+## 内置人格与追问节奏 / Persona and follow-up rhythm
+
+```sh
+python -m benchmarks.persona_rhythm
+python -m benchmarks.persona_rhythm --base-url http://127.0.0.1:8080/v1 --model local-model
+```
+
+第一条只检查组装，第二条调用本机模型。两套内置人格各配两段固定历史和 12 条合成输入，共 48 组。每组依次保留原说明、缩短说明、去掉说明、再去掉记忆标题。可用 `--variant bare` 单跑最后一项。每题通过临时宿主加载人格，发现其他记忆或提示时停止，避免误删约束。仅输出指标。分开看明确拒绝追问、倾听、收尾、闲聊和邀请提问。两段历史末句的语义也不同，不能把差异归因于标点。问号、客服词和动作短语只能用于筛查。
+
+Run the assembly check first, then optionally use a loopback model. Two shipped personas, two fixed histories and twelve synthetic inputs give 48 matched groups. Compare the original preamble, a shorter one, no preamble and finally no heading either (`--variant bare`). Each temporary host must inject only the persona and expected frame. Output contains metrics only. Separate stop, listen, close, chat and invite cases. The histories differ in meaning as well as punctuation. Question marks, service phrases and action phrases are screening signals only.
