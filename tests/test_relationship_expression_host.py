@@ -221,6 +221,16 @@ class RelationshipHostTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("【本轮语气】", await self.ask("早安"))
         self.assertNotIn("【本轮语气】", await self.ask())
 
+    async def test_thanks_for_company_does_not_script_a_service_reply(self):
+        self.seed()
+        for text in ("谢谢你听我说", "谢谢你一直陪着我", "谢谢你陪我聊天", "辛苦你了"):
+            with self.subTest(text=text):
+                prompt = await self.ask(text)
+                self.assertIn("谢意", prompt)
+                self.assertIn("不追问", prompt)
+                self.assertNotIn("能帮上忙就好", prompt)
+                self.assertNotIn("RAW_PRIVATE", prompt)
+
     async def test_signoff_thanks_and_rest_do_not_restart_the_conversation(self):
         self.seed()
         for text, cue in (("晚安", "道别"), ("明天见", "道别"), ("谢谢你听我说", "谢意"),
