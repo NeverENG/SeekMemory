@@ -202,6 +202,96 @@ class ContinuityTest(unittest.IsolatedAsyncioTestCase):
         await fixture.FollowupTest.accept(self, "我今天很开心")
         self.assertNotIn("【跨天续聊】", await self.return_prompt("继续聊昨天的事"))
 
+    async def test_new_preparation_details_are_only_used_for_explicit_yesterday_requests(self):
+        for background in ("行李和衣服都打包好了", "证件、资料、文件都装进包里了", "箱子整理好了"):
+            for request, expected in (("继续聊昨天的事", True), ("我回来啦", False), ("我们接着聊吧", False)):
+                with self.subTest(background=background, request=request):
+                    self.now += 4 * 86400
+                    await fixture.FollowupTest.accept(self, f"我明天搬家，{background}")
+                    prompt = await self.return_prompt(request)
+                    self.assertEqual("搬家" in prompt, expected)
+                    self.assertNotRegex(prompt, "行李|衣服|资料|证件|文件|箱子|装进|打包|整理|询问近况")
+
+    async def test_preparation_is_not_a_free_text_escape(self):
+        for extra in ("证件、衣服、资料、文件都装好了", "行李装好了，别再提", "箱子收拾好了，改期了",
+                      "证件和住址都准备好了", "行李备齐了，明天还要演出", "她的行李都打包好了"):
+            with self.subTest(extra=extra):
+                self.now += 4 * 86400
+                await fixture.FollowupTest.accept(self, f"我明天搬家，{extra}")
+                self.assertNotIn("【跨天续聊】", await self.return_prompt("继续聊昨天的事"))
+
+    async def test_request_to_resume_does_not_override_a_retracted_plan(self):
+        for plan in ("我明天面试，有点紧张", "我明天搬家，行李都打包好了"):
+            for veto in ("刚才说的我撤回了", "把刚才那件事忘了吧", "请忘了刚刚说的事", "忘了吧"):
+                with self.subTest(plan=plan, veto=veto):
+                    self.now += 4 * 86400
+                    await fixture.FollowupTest.accept(self, plan)
+                    self.now += 360
+                    await fixture.FollowupTest.accept(self, veto)
+                    self.assertNotIn("【跨天续聊】", await self.return_prompt("继续聊昨天的事"))
+
+    async def test_colloquial_withdrawals_block_the_next_explicit_return(self):
+        for veto in ("请把刚才那条删了", "请把刚才的话作废", "刚刚那条请当我没说"):
+            with self.subTest(veto=veto):
+                self.now += 4 * 86400
+                await fixture.FollowupTest.accept(self, "我明天去面试，有点紧张")
+                self.now += 300
+                await fixture.FollowupTest.accept(self, veto)
+                self.assertNotIn("【跨天续聊】", await self.return_prompt("继续聊昨天的事"))
+
+    async def test_deleting_an_unrelated_item_is_not_a_plan_retraction(self):
+        await fixture.FollowupTest.accept(self, "我明天去考试")
+        self.now += 360
+        await fixture.FollowupTest.accept(self, "我把旧游戏删了")
+        self.assertIn("考试", await self.return_prompt("继续聊昨天的事"))
+
+    async def test_unrelated_lapse_is_not_a_request_to_forget(self):
+        await fixture.FollowupTest.accept(self, "我明天去考试")
+        self.now += 360
+        await fixture.FollowupTest.accept(self, "我忘了带伞")
+        self.assertIn("考试", await self.return_prompt("继续聊昨天的事"))
+
+    async def test_yesterday_request_cannot_recover_a_forgotten_emotional_plan(self):
+        await fixture.FollowupTest.accept(self, "我明天有比赛，有点紧张")
+        db = self.plugin.store
+        source = db.sources.latest_user_source(self.session)["id"]
+        art = artifact.make("memory", {"level": "fact", "text": "用户明天比赛", "tags": []},
+                            id="private-plan", subject_id="speaker", said_by="speaker", scope="private",
+                            lineage=artifact.Lineage(sources=(source,)))
+        db.artifacts.commit(art, expected_revision=0, op="create", source_ids=(source,))
+        db.artifacts.commit(artifact.revise(art, state="forgotten"), expected_revision=1,
+                            op="forget", source_ids=(source,))
+        self.plugin.cache.load()
+        self.assertNotIn("【跨天续聊】", await self.return_prompt("继续聊昨天的事"))
+
+    async def test_yesterday_request_resumes_the_plan_without_carrying_over_the_feeling(self):
+        for plan, topic in (
+            ("我明天九点要面试，有点紧张", "面试"),
+            ("我明天要演出，有些期待", "演出"),
+            ("我明天答辩，材料都准备好了，心里挺忐忑的", "答辩"),
+        ):
+            with self.subTest(plan=plan):
+                self.now += 4 * 86400
+                await fixture.FollowupTest.accept(self, plan)
+                self.now += 120
+                await fixture.FollowupTest.accept(self, "晚安")
+                prompt = await self.return_prompt("继续聊昨天的事")
+                self.assertIn("【跨天续聊】", prompt)
+                self.assertIn(topic, prompt)
+                self.assertNotRegex(prompt, "九点|材料|紧张|期待|忐忑|询问近况")
+
+    async def test_yesterday_request_respects_plan_suppression_and_time(self):
+        for pause, elapsed in (
+            ("晚安", 2 * 86400), ("晚安", 3600), ("延期了", 86400),
+            ("这件事保密", 86400), ("我明天还要搬家", 86400),
+        ):
+            with self.subTest(pause=pause, elapsed=elapsed):
+                self.now += 4 * 86400
+                await fixture.FollowupTest.accept(self, "我明天有面试，有些紧张")
+                self.now += 60
+                await fixture.FollowupTest.accept(self, pause)
+                self.assertNotIn("【跨天续聊】", await self.return_prompt("继续聊昨天的事", seconds=elapsed))
+
     async def test_intervening_turn_obsoletes_an_emotional_plan(self):
         await fixture.FollowupTest.accept(self, "我明天有面试，有些紧张")
         self.now += 120
