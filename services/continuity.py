@@ -410,7 +410,10 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
                      else f"想聊{topic}的话，我在听。")
             return (f"【跨天续聊】问候后只用一句陈述句提到“{topic}”，让对方决定是否聊。"
                     f"不追问、不猜心情或结果。例如“{greeting}！{offer}”")
-        if explicit and (plan["clock"] or plan["start"] or plan["ready"] or plan["feeling"] or plan["item_ready"]):
+        if explicit and (
+            ("昨天" in text and plan["day"] == "明天")
+            or plan["clock"] or plan["start"] or plan["ready"] or plan["feeling"] or plan["item_ready"]
+        ):
             return (f"【跨天续聊】对方想接着聊“{topic}”。用一句简短的陈述句点出这个话题，"
                     "表示愿意听下去。不要提日期、猜进展或追问。")
         if explicit:

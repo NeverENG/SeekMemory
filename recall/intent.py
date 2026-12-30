@@ -12,6 +12,21 @@ _RETURN = re.compile(
     r"(?:我们|咱们)?(?:继续|接着)聊(?:聊)?(?:昨天|上次|之前|上周)?(?:的事|的话题)?)"
     r"(?:呀|啊|吧|啦)?[。！!～~]*"
 )
+# Keep polite questions confined to explicit requests about yesterday.
+_SPEAKERS = r"(?:我们|咱们|咱俩|我俩|我跟你|我和你|跟你|和你|我)"
+_YESTERDAY = (
+    r"昨天(?:的?(?:那件事儿?|那个话题|那事儿?|事儿?|话题)|"
+    rf"{_SPEAKERS}?(?:说过?|聊过?|聊到|提到|提过|没聊完|没说完|聊了一半|聊到一半)的"
+    r"(?:那件事儿?|那个话题|那事儿?|事儿?|话题|内容)?)"
+)
+_CONTINUE = (
+    r"(?:我们|咱们|咱俩|我俩|我)?(?:今天|现在)?(?:还想|想|可以|能不能|能|能否|可不可以)?"
+    r"再?(?:继续|接着)聊(?:聊|一下|一聊)?"
+)
+_YESTERDAY_RETURN = re.compile(
+    rf"(?:{_CONTINUE}{_YESTERDAY}|{_YESTERDAY}[，, ]?{_CONTINUE}(?:下去)?)"
+    r"(?:呀|啊|吧|啦|吗|么|[，,]?(?:好吗|好不好|可以吗|行吗|行不行|怎么样))?[。！!？?～~]*"
+)
 CLOCK = re.compile(
     r"^(今天|现在|此刻)?(几号|多少号|星期几|周几|几点|什么时候了|什么日子)", re.I
 )
@@ -69,7 +84,12 @@ def is_profile_recall(text: str) -> bool:
 
 def is_continuity_return(text: str) -> bool:
     """Recognize an unnamed return handled by evidence-based continuity."""
-    return bool(_RETURN.fullmatch(text))
+    if _RETURN.fullmatch(text):
+        return True
+    if not _YESTERDAY_RETURN.fullmatch(text):
+        return False
+    # Asking whether someone wants to resume is not a request to do so.
+    return not ("想" in text and re.search(r"[吗么?？]", text))
 
 
 def intent_of(text: str) -> str:

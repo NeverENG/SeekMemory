@@ -152,6 +152,44 @@ class ContinuityTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("搬家", prompt)
         self.assertNotIn("问候", prompt)
 
+    async def test_yesterday_resume_does_not_assume_todays_plan_has_started(self):
+        await fixture.FollowupTest.accept(self, "我明天有考试")
+        prompt = await self.return_prompt("继续聊昨天的事")
+        self.assertIn("考试", prompt)
+        self.assertIn("不要提日期、猜进展或追问", prompt)
+        self.assertNotIn("询问近况", prompt)
+
+    async def test_spoken_yesterday_resume_discloses_only_the_unique_topic(self):
+        for turn in ("接着聊昨天那件事吧", "我想继续聊昨天说的", "能不能接着聊昨天没聊完的话题？",
+                     "昨天我们聊到的那件事，今天继续聊吧", "昨天说的，咱们可以继续聊聊吗？",
+                     "我们接着聊昨天的事，好吗？"):
+            with self.subTest(turn=turn):
+                self.now += 4 * 86400
+                await fixture.FollowupTest.accept(self, "我明天上午九点半要面试")
+                prompt = await self.return_prompt(turn)
+                self.assertIn("面试", prompt)
+                self.assertIn("不要提日期、猜进展或追问", prompt)
+                self.assertNotIn("九点", prompt)
+
+    async def test_spoken_yesterday_resume_requires_an_unambiguous_request(self):
+        for turn in ("我还想接着聊昨天的事吗？", "还想继续聊昨天那件事吗？", "昨天那件事，我想继续聊？",
+                     "昨天那件事，再聊吧", "昨天那件事", "昨天说的，继续吧", "“继续聊昨天那件事”", "他说接着聊昨天说的",
+                     "继续聊昨天他提到的事", "昨天那件事，别继续聊了", "继续聊昨天那件事，算了",
+                     "继续聊昨天说的，帮我写个总结", "继续聊昨天说的地址", "你好？"):
+            with self.subTest(turn=turn):
+                self.now += 4 * 86400
+                await fixture.FollowupTest.accept(self, "我明天有面试")
+                self.assertNotIn("【跨天续聊】", await self.return_prompt(turn))
+
+    async def test_spoken_yesterday_resume_respects_prior_veto_and_competing_plans(self):
+        for other in ("这件事请保密", "我明天有考试", "请把刚才那条删了", "请当我没说"):
+            with self.subTest(other=other):
+                self.now += 4 * 86400
+                await fixture.FollowupTest.accept(self, "我明天有面试")
+                self.now += 300
+                await fixture.FollowupTest.accept(self, other)
+                self.assertNotIn("【跨天续聊】", await self.return_prompt("昨天那件事，继续聊吧"))
+
     async def test_forgotten_plan_cannot_reappear_from_immutable_evidence(self):
         await fixture.FollowupTest.accept(self, "我明天要答辩")
         db = self.plugin.store
