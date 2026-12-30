@@ -253,6 +253,39 @@ class ContinuityTest(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn("【跨天续聊】", prompt)
                 self.assertNotIn("面试", prompt)
 
+    async def test_listening_or_polite_pause_suppresses_the_next_plan_question(self):
+        for line in ("我想静静", "你听着就好", "今天先到这吧，晚安", "谢谢你，这件事，晚点再说。",
+                     "我想静静，谢谢你，晚安", "我只想吐槽一下，不用给我建议"):
+            with self.subTest(line=line):
+                self.now += 4 * 86400
+                await fixture.FollowupTest.accept(self, "我明天要面试")
+                self.now += 300
+                await fixture.FollowupTest.accept(self, line)
+                self.assertNotIn("【跨天续聊】", await self.return_prompt("早安"))
+
+    async def test_temporary_quiet_allows_an_explicit_resume(self):
+        await fixture.FollowupTest.accept(self, "我明天要面试")
+        self.now += 300
+        await fixture.FollowupTest.accept(self, "我想静静")
+        self.assertIn("面试", await self.return_prompt("继续聊昨天的事"))
+
+    async def test_declining_advice_allows_only_an_explicit_return_without_other_vetoes(self):
+        for days, resume in ((1, "继续聊昨天的事"), (7, "继续聊上周的面试")):
+            for extra in ("", "，别再问我了", "，这事保密", "，不要再提面试"):
+                with self.subTest(days=days, extra=extra):
+                    self.now += 15 * 86400
+                    await fixture.FollowupTest.accept(self, "我明天要面试")
+                    self.now += 300
+                    await fixture.FollowupTest.accept(self, "我只想吐槽一下，不用给我建议" + extra)
+                    prompt = await self.return_prompt(resume, seconds=days * 86400)
+                    self.assertEqual("【跨天续聊】" in prompt, not extra)
+
+    async def test_new_plan_after_temporary_quiet_can_still_surface(self):
+        await fixture.FollowupTest.accept(self, "我想静静")
+        self.now += 300
+        await fixture.FollowupTest.accept(self, "我明天要考试")
+        self.assertIn("考试", await self.return_prompt("早安"))
+
     async def test_temporary_pause_does_not_erase_a_plan_or_block_a_requested_return(self):
         await fixture.FollowupTest.accept(self, "我明天要考试")
         self.now += 300
@@ -261,7 +294,7 @@ class ContinuityTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_quoted_pause_or_unrelated_action_keeps_the_plan(self):
         for text in ("他说“今天先到这吧”", "我先到这一站", "咱们就先这样安排吧", "这本书先放一放",
-                     "下雨的事以后再说"):
+                     "下雨的事以后再说", "晚安", "朋友说“今天先到这吧，晚安”", "老板说我想静静"):
             with self.subTest(text=text):
                 self.now += 4 * 86400
                 await fixture.FollowupTest.accept(self, "我明天要搬家")

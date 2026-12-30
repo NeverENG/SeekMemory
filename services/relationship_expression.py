@@ -15,7 +15,7 @@ try:
     from ..core.domain.character.bot_behavior import trusted_self_persona
     from ..core.domain.memory.artifact import Artifact
     from ..core.domain.social.expression import Expression, Situation, preview_expression
-    from ..core.domain.social.turn_boundary import TEMPORARY_PAUSE
+    from ..core.domain.social.turn_boundary import wants_listening
     from ..core.domain.social.relationship import RelationshipSnapshot, relationship_id, snapshot_from_payload
     from ..core.domain.social.relationship_rules import RelationshipScoringPolicy, project_relationship
     from ..maintain.relationship import verified_event_from_row
@@ -24,7 +24,7 @@ except ImportError:
     from core.domain.character.bot_behavior import trusted_self_persona
     from core.domain.memory.artifact import Artifact
     from core.domain.social.expression import Expression, Situation, preview_expression
-    from core.domain.social.turn_boundary import TEMPORARY_PAUSE
+    from core.domain.social.turn_boundary import wants_listening
     from core.domain.social.relationship import RelationshipSnapshot, relationship_id, snapshot_from_payload
     from core.domain.social.relationship_rules import RelationshipScoringPolicy, project_relationship
     from maintain.relationship import verified_event_from_row
@@ -58,30 +58,7 @@ _FIXED = re.compile(r"固定语气|不(?:得|要|可)?(?:改变|调整|切换)�
 _NUMERIC = re.compile(r"[，,？?。！!；;] *(?:请)?(?:只|仅)(?:回答|输出|回复|给出)(?:阿拉伯)?数字[。！!]*$")
 
 
-# A mixed request, quotation or invitation must retain the normal conversation policy.
-_LISTEN_ONLY = re.compile(
-    r"(?:这件?事儿?|这个话题)?(?:"
-    r"(?:请)?你?(?:先)?(?:别|不要|不用|不必)再?追?问我?|"
-    r"(?:我想|让我)(?:自己)?(?:静静|安?静一?会儿?)|"
-    r"我不想再?(?:聊|说话)|"
-    r"(?:请)?你?(?:就|先)?(?:听着|听我(?:说说?|讲讲?))(?:就好|就行)?"
-    r")(?:了|啦|吧)?[。！!～~]*"
-)
 _LISTEN_CUE = "\n【本轮边界】对方只想安静或被倾听。顺着上文轻轻回应一句就停，不提问、不索要回应、不建议行动。"
-
-
-def _listening_turn(turn: str) -> bool:
-    """Require explicit listening intent and reject any clause with a different purpose."""
-    if len(turn) > 80:
-        return False
-    listening = False
-    for clause in re.split(r"[，,。！!；;]+", turn.strip().rstrip("。！!")):
-        text = clause.strip()
-        if _LISTEN_ONLY.fullmatch(text):
-            listening = True
-        elif not TEMPORARY_PAUSE.fullmatch(text):
-            return False
-    return listening
 
 
 def persona_chat_frame(art: Artifact | None, block: str, turn: str) -> str:
@@ -97,7 +74,7 @@ def persona_chat_frame(art: Artifact | None, block: str, turn: str) -> str:
         "\n\n【你的记忆】\n" + block + "\n\n【聊天方式】这是线上文字聊天。用语气体现性格。"
         "日常只发一两句，接住眼前这句话就好，不必反问。不虚构亲身经历或线下互动。"
         "用户要求创作、扮演或办事时按要求来。"
-        + (_LISTEN_CUE if _listening_turn(turn) else "")
+        + (_LISTEN_CUE if wants_listening(turn) else "")
     )
 
 

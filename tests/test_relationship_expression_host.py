@@ -130,12 +130,14 @@ class RelationshipHostTest(unittest.IsolatedAsyncioTestCase):
         self.seed(text="你是聊天伙伴。")
         cue = "【本轮边界】"
         for turn in ("先别问了。", "我想安静一会儿", "你听着就好",
-                     "请不要追问。我们先到这吧", "今天先这样，先听我说"):
+                     "请不要追问。我们先到这吧", "今天先这样，先听我说",
+                     "我今天有点烦，先别问了", "我只想说说，不用给我建议"):
             with self.subTest(turn=turn):
                 prompt = await self.ask(turn)
                 self.assertIn("【聊天方式】", prompt)
                 self.assertEqual(prompt.count(cue), 1)
                 self.assertLess(prompt.index("【聊天方式】"), prompt.index(cue))
+                self.assertNotIn(cue, self.recorded[-1].text)
                 self.assertNotIn("RAW_PRIVATE", prompt)
         for turn in ("你问我吧", "他说先别问了。", "帮我改写‘你听着就好’", "先别问了，帮我写封信",
                      "我想安静一会儿，然后你问我一道题", "今天好累",
