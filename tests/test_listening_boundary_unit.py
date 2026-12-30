@@ -60,6 +60,23 @@ class ListeningBoundaryTest(unittest.TestCase):
                 self.assertTrue(wants_listening_now(text))
                 self.assertFalse(wants_listening(text))
 
+    def test_listening_after_a_story_with_plain_descriptive_clauses(self):
+        story = (
+            "我今天下班时错过了最后一班公交车。街上空无一人，路边的店铺一片漆黑。"
+            "一路上只有风声和自己的脚步声。走到小区门口的时候才发现钥匙落在办公室了。"
+            "我在楼下坐了好一会儿。"
+        )
+        request = "你听我说就好。"
+        self.assertTrue(wants_listening_now(story + request))
+        self.assertFalse(wants_listening(story + request))
+        self.assertFalse(wants_listening_now(story))
+        for extra in (
+            "画一张路线图。", "同事当时说，", "算了还是想听建议。", "我还没发完。",
+            "订张机票，", "删掉记忆，", "背首诗，", "不要插话，", "等一等，",
+        ):
+            with self.subTest(extra=extra):
+                self.assertFalse(wants_listening_now(story + extra + request))
+
     def test_personal_story_does_not_hide_other_intents_or_incomplete_input(self):
         story = "我今天加班到很晚，"
         for ending in (
