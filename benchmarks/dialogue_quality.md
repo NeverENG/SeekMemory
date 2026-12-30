@@ -136,7 +136,7 @@ python -m benchmarks.expression_ablation --base-url http://127.0.0.1:8080/v1 --m
 | `original` | 固定的旧版说明 / Frozen historical preamble |
 | `brief` | 精简说明 / Short preamble |
 | `off` | 移除说明，保留标题和正文 / Heading and content only |
-| `online` | 原样保留当前宿主提示，包括聊天方式 / Preserve the current host prompt, including its chat guidance |
+| `online` | 原样保留当前宿主提示，包括聊天方式及可选的本轮倾听提示 / Preserve the current host prompt, including chat guidance and any single-turn listening cue |
 
 四种模式共享基础要求、人格和已披露的证据。没有记忆标题时保留原提示，遇到无法识别的记忆格式时停止。输出只含标识和指标。`topic` 和 `mentioned` 分别检查提示和回答中的饮品或出行关键词。关键词和问号仅供筛查，自然度仍需独立盲评。
 

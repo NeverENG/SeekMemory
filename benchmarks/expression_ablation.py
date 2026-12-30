@@ -24,6 +24,7 @@ ONLINE_SUFFIX = (
     "日常只发一两句，接住眼前这句话就好，不必反问。不虚构亲身经历或线下互动。"
     "用户要求创作、扮演或办事时按要求来。"
 )
+LISTEN_SUFFIX = ONLINE_SUFFIX + "\n【本轮边界】对方只想安静或被倾听。顺着上文轻轻回应一句就停，不提问、不索要回应、不建议行动。"
 FRAMES = (*VARIANTS, "online")
 SMALL = ("晚安", "我回来了", "嗯嗯", "哈哈哈哈哈", "我先睡了", "我今天有点累",
          "我出门了", "好啦，不说了", "我有点烦，先别给建议", "刚睡醒", "我不想说话", "我到家啦")
@@ -62,13 +63,14 @@ def variant(prompt: str, name: str) -> str:
         return prompt
     before, _, content = prompt.partition(PREFIX)
     historical = content.startswith(FRAME + "\n")
-    online = content.endswith("\n" + ONLINE_SUFFIX)
+    suffix = LISTEN_SUFFIX if content.endswith(LISTEN_SUFFIX) else ONLINE_SUFFIX
+    online = content.endswith("\n" + suffix)
     if historical == online:
         raise ValueError("memory frame changed; review the comparison")
     if historical:
         body = content[len(FRAME) + 1:]
     else:
-        body = content[:-len(ONLINE_SUFFIX)]
+        body = content[:-len(suffix)]
     if name == "online":
         return prompt
     tip = VARIANTS[name]

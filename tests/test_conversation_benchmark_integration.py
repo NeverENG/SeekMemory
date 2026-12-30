@@ -37,14 +37,15 @@ class ConversationBenchmarkTest(unittest.TestCase):
                 self.assertGreater(brief["injected"], off["injected"])
 
     def test_frame_controls_preserve_persona_and_evidence_verbatim(self):
-        from benchmarks.expression_ablation import FRAME, ONLINE_SUFFIX, PREFIX, variant
+        from benchmarks.expression_ablation import FRAME, LISTEN_SUFFIX, ONLINE_SUFFIX, PREFIX, variant
 
         header = "角色设定\n\n" + PREFIX
         body = "第一行人格\n第二行人格\n\n合成证据【聊天方式】\n"
         original = header + FRAME + "\n" + body
         online = header + body + ONLINE_SUFFIX
-        self.assertEqual(variant(online, "online"), online)
-        for prompt in (original, online):
+        listening = header + body + LISTEN_SUFFIX
+        for prompt in (original, online, listening):
+            self.assertEqual(variant(prompt, "online"), prompt)
             self.assertEqual(variant(prompt, "original"), original)
             self.assertEqual(variant(prompt, "off"), header + body)
             brief = variant(prompt, "brief")
@@ -53,7 +54,7 @@ class ConversationBenchmarkTest(unittest.TestCase):
             self.assertEqual(brief.count(body), 1)
         for mode in ("original", "brief", "off", "online"):
             self.assertEqual(variant("无记忆段", mode), "无记忆段")
-            for unknown in (online + "未知指令", original + ONLINE_SUFFIX):
+            for unknown in (online + "未知指令", listening + "未知指令", original + ONLINE_SUFFIX, original + LISTEN_SUFFIX):
                 with self.assertRaises(ValueError) as error:
                     variant(unknown, mode)
                 self.assertNotIn("合成证据", str(error.exception))

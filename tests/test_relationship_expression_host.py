@@ -126,11 +126,35 @@ class RelationshipHostTest(unittest.IsolatedAsyncioTestCase):
         self.config["relationship_mode"] = "off"
         self.assertNotIn("【聊天方式】", await self.ask("今天好累"))
 
+    async def test_listening_boundary_only_follows_a_standalone_private_request(self):
+        self.seed(text="你是聊天伙伴。")
+        cue = "【本轮边界】"
+        for turn in ("先别问了。", "我想安静一会儿", "你听着就好",
+                     "请不要追问。我们先到这吧", "今天先这样，先听我说"):
+            with self.subTest(turn=turn):
+                prompt = await self.ask(turn)
+                self.assertIn("【聊天方式】", prompt)
+                self.assertEqual(prompt.count(cue), 1)
+                self.assertLess(prompt.index("【聊天方式】"), prompt.index(cue))
+                self.assertNotIn("RAW_PRIVATE", prompt)
+        for turn in ("你问我吧", "他说先别问了。", "帮我改写‘你听着就好’", "先别问了，帮我写封信",
+                     "我想安静一会儿，然后你问我一道题", "今天好累",
+                     "先别问了，明早提醒我，今天先这样", "今天先这样"):
+            with self.subTest(turn=turn):
+                self.assertNotIn(cue, await self.ask(turn))
+        self.assertNotIn(cue, await self.ask("先别问了。", private=False))
+        self.config["relationship_mode"] = "off"
+        self.assertNotIn(cue, await self.ask("先别问了。"))
+        self.config.clear()
+        self.host.budget = Budget(injection_chars=10)
+        self.assertNotIn(cue, await self.ask("先别问了。"))
+
     async def test_fixed_persona_keeps_original_frame(self):
         self.seed(fixed=True, text="你是聊天伙伴。")
         prompt = await self.ask("我想安静一会儿")
         self.assertIn("自然带出来", prompt)
         self.assertNotIn("【聊天方式】", prompt)
+        self.assertNotIn("【本轮边界】", prompt)
 
     async def test_private_fact_questions_with_no_answer_keep_memory_empty(self):
         for text in ("我的职业是什么？", "我以前做什么工作？", "你还记得我的大学专业吗？"):
