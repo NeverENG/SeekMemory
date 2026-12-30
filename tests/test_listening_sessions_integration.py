@@ -18,10 +18,10 @@ class ListeningSessionsTest(unittest.IsolatedAsyncioTestCase):
 
         model = Probe("http://localhost", "", "probe")
         rows = await evaluate(model)
-        self.assertEqual(len(rows), 24)
-        self.assertEqual(len(calls), 72)
+        self.assertEqual(len(rows), 40)
+        self.assertEqual(len(calls), 120)
         self.assertTrue(all(row["matched"] for row in rows))
-        self.assertEqual(sum(row["cue"] for row in rows), 12)
+        self.assertEqual(sum(row["cue"] for row in rows), 20)
         for index, (_, history) in enumerate(calls):
             start = index - index % 3
             self.assertEqual(history, tuple((calls[j][0], f"synthetic-{j+1}") for j in range(start, index)))

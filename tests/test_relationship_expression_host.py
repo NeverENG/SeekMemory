@@ -151,6 +151,23 @@ class RelationshipHostTest(unittest.IsolatedAsyncioTestCase):
         self.host.budget = Budget(injection_chars=10)
         self.assertNotIn(cue, await self.ask("先别问了。"))
 
+    async def test_listening_after_a_personal_story_stays_in_the_current_private_prompt(self):
+        self.seed(text="你是聊天伙伴。")
+        story = (
+            "我今天在公司开了一整天的会，原本准备了好几天的方案又被临时搁置了。"
+            "我回家的路上一直在想这件事，到了家连晚饭也没顾上吃。"
+            "我坐在沙发上发了好一会儿呆，心里还是有点委屈。"
+        )
+        turn = story + "你听我说就好。"
+        cue = "【本轮边界】"
+        prompt = await self.ask(turn)
+        self.assertEqual(prompt.count(cue), 1)
+        self.assertNotIn("临时搁置", prompt)
+        self.assertNotIn(cue, self.recorded[-1].text)
+        self.assertNotIn(cue, await self.ask(story))
+        self.assertNotIn(cue, await self.ask(turn, private=False))
+        self.assertNotIn(cue, await self.ask(turn + "帮我写封邮件。"))
+
     async def test_fixed_persona_keeps_original_frame(self):
         self.seed(fixed=True, text="你是聊天伙伴。")
         prompt = await self.ask("我想安静一会儿")

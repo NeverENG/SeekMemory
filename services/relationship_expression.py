@@ -15,7 +15,7 @@ try:
     from ..core.domain.character.bot_behavior import trusted_self_persona
     from ..core.domain.memory.artifact import Artifact
     from ..core.domain.social.expression import Expression, Situation, preview_expression
-    from ..core.domain.social.turn_boundary import wants_listening
+    from ..core.domain.social.turn_boundary import wants_listening_now
     from ..core.domain.social.relationship import RelationshipSnapshot, relationship_id, snapshot_from_payload
     from ..core.domain.social.relationship_rules import RelationshipScoringPolicy, project_relationship
     from ..maintain.relationship import verified_event_from_row
@@ -24,7 +24,7 @@ except ImportError:
     from core.domain.character.bot_behavior import trusted_self_persona
     from core.domain.memory.artifact import Artifact
     from core.domain.social.expression import Expression, Situation, preview_expression
-    from core.domain.social.turn_boundary import wants_listening
+    from core.domain.social.turn_boundary import wants_listening_now
     from core.domain.social.relationship import RelationshipSnapshot, relationship_id, snapshot_from_payload
     from core.domain.social.relationship_rules import RelationshipScoringPolicy, project_relationship
     from maintain.relationship import verified_event_from_row
@@ -74,7 +74,7 @@ def persona_chat_frame(art: Artifact | None, block: str, turn: str) -> str:
         "\n\n【你的记忆】\n" + block + "\n\n【聊天方式】这是线上文字聊天。用语气体现性格。"
         "日常只发一两句，接住眼前这句话就好，不必反问。不虚构亲身经历或线下互动。"
         "用户要求创作、扮演或办事时按要求来。"
-        + (_LISTEN_CUE if wants_listening(turn) else "")
+        + (_LISTEN_CUE if wants_listening_now(turn) else "")
     )
 
 
