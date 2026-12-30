@@ -461,16 +461,25 @@ class FollowupTest(unittest.IsolatedAsyncioTestCase):
         self.assertGreater(self.plugin.services.runtime.store.get(self.session).proactive_due_at, self.now)
 
     async def test_earlier_ordinary_buffer_cannot_rearm_after_a_newer_pause(self):
+        await self.assert_late_buffer_stays_idle("暂停回复")
+
+    async def test_earlier_buffer_cannot_rearm_idle_chat_after_cancellation(self):
+        await self.assert_late_buffer_stays_idle("别回了")
+
+    async def assert_late_buffer_stays_idle(self, directive: str) -> None:
         earlier = Event(str(self.now))
         earlier.created_at = self.now
         earlier.unified_msg_origin = self.session
         earlier.message_str = "今天有点忙"
         await self.plugin.attention.attention_gate(earlier)
-        self.assertTrue(await self.gated_turn("暂停回复", buffer=False))
+        self.assertTrue(await self.gated_turn(directive, buffer=False))
         await self.plugin.hooks.buffer_message(earlier)
         state = self.plugin.services.runtime.store.get(self.session)
         self.assertEqual(state.proactive_due_at, 0)
-        await self.tick(3600)
+        answer = AsyncMock(return_value="嗯。")
+        with patch.object(self.plugin.services.runtime, "model_gateway", SimpleNamespace(complete=answer)):
+            await self.tick(3600)
+        answer.assert_not_awaited()
         self.assertEqual(self.sent, [])
 
     async def test_paused_input_preserves_requested_reminder(self):

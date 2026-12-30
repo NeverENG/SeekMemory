@@ -62,8 +62,6 @@ def apply_attention(state: SessionState, policy_decision: AttentionDecision,
         if decision.attention is AttentionLevel.PRIVATE:
             if decision.reason == "reply_cancelled":
                 state.wait_until = state.next_retry_at = 0.0
-                if not state.followup_due:
-                    state.proactive_due_at = 0.0
             elif decision.reason == "no_reply_requested" and not state.next_retry_at:
                 state.wait_until = 0.0
     # The host may stop here without ever buffering the input.

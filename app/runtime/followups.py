@@ -11,7 +11,7 @@ from .unread_context import UnreadSourceReader
 
 MAX_ITEMS = 10
 EXPIRY = 86400
-IDLE_HOLDS = frozenset({"reply_paused", "unfinished_turn"})
+IDLE_HOLDS = frozenset({"reply_cancelled", "reply_paused", "unfinished_turn"})
 
 
 def valid_queue(raw: object) -> bool:
