@@ -126,11 +126,35 @@ class RelationshipHostTest(unittest.IsolatedAsyncioTestCase):
         self.config["relationship_mode"] = "off"
         self.assertNotIn("【聊天方式】", await self.ask("今天好累"))
 
+    async def test_listening_boundary_only_follows_a_standalone_private_request(self):
+        self.seed(text="你是聊天伙伴。")
+        cue = "【本轮边界】"
+        for turn in ("先别问了。", "我想安静一会儿", "你听着就好",
+                     "请不要追问。我们先到这吧", "今天先这样，先听我说"):
+            with self.subTest(turn=turn):
+                prompt = await self.ask(turn)
+                self.assertIn("【聊天方式】", prompt)
+                self.assertEqual(prompt.count(cue), 1)
+                self.assertLess(prompt.index("【聊天方式】"), prompt.index(cue))
+                self.assertNotIn("RAW_PRIVATE", prompt)
+        for turn in ("你问我吧", "他说先别问了。", "帮我改写‘你听着就好’", "先别问了，帮我写封信",
+                     "我想安静一会儿，然后你问我一道题", "今天好累",
+                     "先别问了，明早提醒我，今天先这样", "今天先这样"):
+            with self.subTest(turn=turn):
+                self.assertNotIn(cue, await self.ask(turn))
+        self.assertNotIn(cue, await self.ask("先别问了。", private=False))
+        self.config["relationship_mode"] = "off"
+        self.assertNotIn(cue, await self.ask("先别问了。"))
+        self.config.clear()
+        self.host.budget = Budget(injection_chars=10)
+        self.assertNotIn(cue, await self.ask("先别问了。"))
+
     async def test_fixed_persona_keeps_original_frame(self):
         self.seed(fixed=True, text="你是聊天伙伴。")
         prompt = await self.ask("我想安静一会儿")
         self.assertIn("自然带出来", prompt)
         self.assertNotIn("【聊天方式】", prompt)
+        self.assertNotIn("【本轮边界】", prompt)
 
     async def test_private_fact_questions_with_no_answer_keep_memory_empty(self):
         for text in ("我的职业是什么？", "我以前做什么工作？", "你还记得我的大学专业吗？"):
@@ -245,10 +269,32 @@ class RelationshipHostTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("【本轮语气】", await self.ask("早安"))
         self.assertNotIn("【本轮语气】", await self.ask())
 
+    async def test_thanks_for_company_does_not_script_a_service_reply(self):
+        self.seed()
+        for text in ("谢谢你听我说", "谢谢你一直陪着我", "谢谢你陪我聊天", "辛苦你了"):
+            with self.subTest(text=text):
+                prompt = await self.ask(text)
+                self.assertIn("谢意", prompt)
+                self.assertIn("不追问", prompt)
+                self.assertNotIn("能帮上忙就好", prompt)
+                self.assertNotIn("RAW_PRIVATE", prompt)
+
+    async def test_farewell_cue_closes_without_dictating_the_reply(self):
+        self.seed()
+        for text in ("明天见", "拜拜！", "再见", "回头聊", "我先睡了，晚安"):
+            with self.subTest(text=text):
+                prompt = await self.ask(text)
+                self.assertIn("简短道别", prompt)
+                self.assertIn("不追问或另起话题", prompt)
+                self.assertNotIn("好，回见", prompt)
+                self.assertNotIn("RAW_PRIVATE", prompt)
+        for text in ("帮我把再见翻成英文", "明天见面之前要带什么？", "别说拜拜"):
+            self.assertNotIn("【本轮语气】", await self.ask(text))
+
     async def test_signoff_thanks_and_rest_do_not_restart_the_conversation(self):
         self.seed()
         for text, cue in (("晚安", "道别"), ("明天见", "道别"), ("谢谢你听我说", "谢意"),
-                          ("我下班啦", "歇歇"), ("我到家了", "歇歇")):
+                          ("我下班啦", "陈述句"), ("我到家了", "陈述句")):
             with self.subTest(text=text):
                 prompt = await self.ask(text)
                 self.assertIn(cue, prompt)
@@ -302,6 +348,10 @@ class RelationshipHostTest(unittest.IsolatedAsyncioTestCase):
     async def test_simple_homecoming_never_invites_more_questions(self):
         self.seed()
         for text in ("到家啦！", "我刚下班", "终于到家了", "我又下班了"):
-            self.assertIn("不追问", await self.ask(text))
+            with self.subTest(text=text):
+                prompt = await self.ask(text)
+                self.assertIn("不追问", prompt)
+                self.assertIn("陈述句", prompt)
+                self.assertNotIn("先歇歇吧", prompt)
         for text in ("我刚到家，请查下明天天气", "妈妈终于下班了", "我刚下班，真的很难过"):
             self.assertNotIn("【本轮语气】", await self.ask(text))

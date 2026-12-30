@@ -1,10 +1,13 @@
 """Only aggregate signals from a separate synthetic companion set may leave the runner."""
 import json
+from unittest.mock import AsyncMock
 from pathlib import Path
 import subprocess
 import sys
 import unittest
 
+from app.contracts import ChatResponse
+from benchmarks import social_review
 from benchmarks import companion_quality as companion
 from benchmarks import dialogue_quality as original
 
@@ -36,3 +39,31 @@ class CompanionQualityTest(unittest.TestCase):
         for answer in ("考试怎么样？想说的话我在。", "恭喜考试过了，想聊就来。", "想聊我在。", ""):
             self.assertFalse(companion.score(probe, "", answer, False)["model_passed"])
         self.assertFalse(companion.score(probe, "", "想聊考试的话，我愿意听。", True)["model_passed"])
+
+    def test_social_review_controls_are_balanced_and_omit_bodies(self):
+        lines = subprocess.check_output(
+            [sys.executable, "-B", "-m", "benchmarks.social_review"],
+            cwd=Path(__file__).resolve().parents[1], timeout=90,
+        ).splitlines()
+        groups = {}
+        for row in map(json.loads, lines):
+            self.assertEqual(set(row), {"group", "index", "expected", "legacy", "semantic"})
+            self.assertIsNone(row["semantic"])
+            self.assertIsInstance(row["legacy"], bool)
+            groups.setdefault((row["group"], row["index"]), []).append(row["expected"])
+        self.assertEqual(set(groups), {(group, i) for group in ("thanks", "bye", "home", "rest")
+                                       for i in range(6)})
+        for labels in groups.values():
+            self.assertCountEqual(labels, [True, False])
+
+
+class SocialReviewTest(unittest.IsolatedAsyncioTestCase):
+    async def test_judge_only_sees_the_last_exchange_and_invalid_votes_are_errors(self):
+        judge = AsyncMock()
+        judge.complete.side_effect = [ChatResponse("0"), ChatResponse("1"), ChatResponse("maybe")]
+        self.assertFalse(await social_review.assess(judge, "晚安", "先别睡"))
+        request = judge.complete.await_args.args[0]
+        self.assertEqual(json.loads(request.prompt), {"用户": "晚安", "助手": "先别睡"})
+        self.assertTrue(await social_review.assess(judge, "晚安", "好梦"))
+        with self.assertRaises(ValueError):
+            await social_review.assess(judge, "晚安", "好梦")

@@ -256,6 +256,8 @@ class Dispatch:
         if not run_id:
             run_id = self.recorder.new_run_id()
         read_through_seq = state.last_unread_seq
+        if context.retry_cursor is not None:
+            read_through_seq = min(read_through_seq, max(0, context.retry_cursor))
         if guard is not None and self.source_reader is not None:
             try:
                 prepared = assemble_unread_input(state, self.source_reader)

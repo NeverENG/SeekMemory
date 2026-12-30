@@ -7,6 +7,11 @@ from __future__ import annotations
 
 import re
 
+_RETURN = re.compile(
+    r"(?:我回来[了啦]|我又来了|早[上]?好|早安|晚上好|你好|好久不见|"
+    r"(?:我们|咱们)?(?:继续|接着)聊(?:聊)?(?:昨天|上次|之前|上周)?(?:的事|的话题)?)"
+    r"(?:呀|啊|吧|啦)?[。！!～~]*"
+)
 CLOCK = re.compile(
     r"^(今天|现在|此刻)?(几号|多少号|星期几|周几|几点|什么时候了|什么日子)", re.I
 )
@@ -22,6 +27,7 @@ RECALL = re.compile(
     r"(还记得|记不记得|上次|上回|之前|以前|那天|当时|我说过|我提过|我跟你说过|"
     r"我叫什么|我的名字|我是干什么的|我是哪里人|你最了解我|你觉得我这个人|群聊里|群里.*聊|聊了啥|聊过什么|说过什么|基础信息|你了解我|知道我是谁)"
 )
+NEGATIVE = ("累", "烦", "难过", "委屈", "生气", "难受", "哭", "焦虑", "压力", "孤单", "怕")
 MOOD = re.compile(
     r"(累|难过|崩溃|烦|焦虑|压力|委屈|想哭|不开心|心情|睡不好|失眠|难受|撑不住)"
 )
@@ -59,6 +65,11 @@ def is_topic_recall(text: str) -> bool:
 def is_profile_recall(text: str) -> bool:
     """Recognize an explicit personal-profile question / 识别明确的个人基础信息问题。"""
     return bool(PROFILE_RECALL.search(str(text or "")))
+
+
+def is_continuity_return(text: str) -> bool:
+    """Recognize an unnamed return handled by evidence-based continuity."""
+    return bool(_RETURN.fullmatch(text))
 
 
 def intent_of(text: str) -> str:

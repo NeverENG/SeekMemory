@@ -24,7 +24,7 @@ try:  # Plugin namespace / 插件命名空间。
     from ..recall.drift import should_drift
     from ..recall.gate import rank_pins
     from ..recall.history import trajectory
-    from ..recall.intent import asks_self_impression, intent_of, is_topic_recall
+    from ..recall.intent import asks_self_impression, intent_of, is_continuity_return, is_topic_recall
     from ..recall.retriever import GraphRetriever, HybridRetriever
     from ..recall.scope import visible
     from ..recall.temporal import filter_valid, in_window, query_window
@@ -47,7 +47,7 @@ except ImportError:  # Top-level package / 顶层包。
     from recall.drift import should_drift
     from recall.gate import rank_pins
     from recall.history import trajectory
-    from recall.intent import asks_self_impression, intent_of, is_topic_recall
+    from recall.intent import asks_self_impression, intent_of, is_continuity_return, is_topic_recall
     from recall.retriever import GraphRetriever, HybridRetriever
     from recall.scope import visible
     from recall.temporal import filter_valid, in_window, query_window
@@ -59,7 +59,7 @@ Conf = Callable[[str, Any], Any]
 
 
 from .conflicts import conflicting_ids
-from .profile import requested_fields
+from .profile import asks_personal_fact, requested_fields
 from .selection import (
     _conf_bool, is_profile_recall, profile_filter, profile_subjects, recent_context, subject_of,
 )
@@ -196,17 +196,24 @@ def query_block(
 
     # Preserve explicit recent-context fallback and optional spontaneous recall.
     # 保留明确近期上下文回退及可选偶然浮现。
+    # A pinned self-description can match “我叫” without answering the user's name.
+    # 人格仍会单独披露，不能让它挡住当前说话人的姓名回退。
+    persona_only = (private and fields == {"name"} and bool(picked) and asks_personal_fact(text)
+                    and all(a.header.family == "persona" and a in pinned_arts for a in picked))
     fallback = ""
-    if not picked:
+    if not picked or persona_only:
         fallback_subject = owner_id if subject == "owner" else subject
         if profile_query:
-            picked = recent_context(pool, fallback_subject, profile=True)
-            fallback = "recent_profile" if picked else ""
+            if recent := recent_context(pool, fallback_subject, profile=True):
+                picked = recent
+                fallback = "recent_profile"
         elif is_topic_recall(text):
             picked = recent_context(pool, fallback_subject)
             fallback = "recent_topic" if picked else ""
 
-    if not picked and should_drift(text, seed=text):
+    # Let continuity decide whether a private return has a pending topic.
+    # 私聊回访由续聊逻辑核对计划，避免另起一个随机话题。
+    if not picked and not (private and is_continuity_return(text.strip())) and should_drift(text, seed=text):
         one = drift_best(pool, seed=text)
         if one is not None:
             picked = [one]

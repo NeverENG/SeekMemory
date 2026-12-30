@@ -13,6 +13,13 @@ from .life_projects import Project, supersedes_project, unrelated_update
 from .life_threads import THREADS
 from .relationship_expression import Expression, TurnExpression
 
+if "." in __package__:  # AstrBot plugin namespace
+    from ..core.domain.social.turn_boundary import TEMPORARY_PAUSE
+    from ..recall.intent import is_continuity_return
+else:  # Standalone services package
+    from core.domain.social.turn_boundary import TEMPORARY_PAUSE
+    from recall.intent import is_continuity_return
+
 if TYPE_CHECKING:
     from ..core.domain.memory.source import Source
 
@@ -24,11 +31,6 @@ class ContinuityReader(Protocol):
     def evidence_entities(self, source_id: str) -> list[str]: ...
 
 
-_RETURN = re.compile(
-    r"(?:我回来[了啦]|我又来了|早[上]?好|早安|晚上好|你好|好久不见|"
-    r"(?:我们|咱们)?(?:继续|接着)聊(?:聊)?(?:昨天|上次|之前|上周)?(?:的事|的话题)?)"
-    r"(?:呀|啊|吧|啦)?[。！!～~]*"
-)
 _GREETINGS = {"早安": "早安", "早": "早上好", "晚上": "晚上好", "你好": "你好", "好久": "好久不见"}
 _QUESTIONS = {
     "面试": "面试那边还顺利吗？",
@@ -82,10 +84,27 @@ _STOP = re.compile(
     r"翻篇|到此为止|到这里|到这儿|先聊到这|就到这|就这样吧|换个话题|聊点别的|告一段落|尘埃落定|到此结束|打住|不谈|不方便说|"
     r"不提|别提|隐私|不再|不聊|不问|不说|结束|完了|已完成|搞定|通过了|没过|记错|更正|纠正"
 )
+# Only a single narrative clause can disambiguate a place from a sign-off.
+_ARRIVAL = re.compile(
+    r"[\u4e00-\u9fff0-9]{0,20}(?:走|跑|骑|赶|抵|搬|开|送)(?P<place>到这[里儿])"
+    r"(?:才|的时候|时|已经|以后|(?<=开到这[里儿])就停了|要[半一二三四五六七八九十0-9])"
+    r"[\u4e00-\u9fff0-9]{0,30}[。！!]?"
+)
 _RESULT = re.compile(r"(?:结果|成绩|分数)(?:已经|都)?(?:出来|公布|出了)|出分了|收到(?:了)?(?:录取|拒绝)通知|被录取了|落选了")
 _OTHER_CLOSED = re.compile(rf"(?:{_TOPICS})(?:的事)?(?:已经|已)?(?:结束|完成|搞定|翻篇)了?[。！!]*")
 _ASKED = re.compile(r"[?？]|怎么|如何|想聊|想说|想分享|愿意听|我在听")
 _OFFSETS = {"今天": 0, "明天": 1, "后天": 2}
+
+
+def _stops_return(line: str) -> bool:
+    stop = _STOP.search(line)
+    if not stop:
+        return False
+    arrival = _ARRIVAL.fullmatch(line)
+    # Ignore only the location itself. A separate veto anywhere still wins.
+    if not arrival or stop.span() != arrival.span("place"):
+        return True
+    return bool(_STOP.search(line, stop.end()) or TEMPORARY_PAUSE.search(line, stop.end()))
 
 
 def _time(source: Source, now: datetime) -> datetime:
@@ -228,13 +247,13 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
         return ""
     listen = _LISTEN.search(text)
     phrase = text[:listen.start()] if listen else text
-    named = None if _RETURN.fullmatch(phrase) else _NAMED.fullmatch(phrase)
+    named = None if is_continuity_return(phrase) else _NAMED.fullmatch(phrase)
     target = (named["after"] or named["before"]) if named else ""
     recap = _RECAP.fullmatch(phrase) if not target else None
     if recap and recap["topic"] not in _KNOWN:
         target = recap["topic"]
     explicit = "聊" in text
-    if not target and not _RETURN.fullmatch(text):
+    if not target and not is_continuity_return(text):
         return ""
     if not explicit and expression.tone == Expression.RESERVED:
         return ""
@@ -295,7 +314,9 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
         feeling = _FEELING.fullmatch(line)
         plan = _PLAN.fullmatch(line)
         if not plan and not feeling:
-            if _STOP.search(line) or _RESULT.search(line) or re.search(_TOPICS, line) or _RETURN.fullmatch(line):
+            if not explicit and TEMPORARY_PAUSE.fullmatch(line):
+                return ""
+            if _stops_return(line) or _RESULT.search(line) or re.search(_TOPICS, line) or is_continuity_return(line):
                 return ""
             latest = False
             continue

@@ -76,6 +76,24 @@ class DriftTest(unittest.TestCase):
     def test_best_of_empty(self):
         self.assertIsNone(best_of([], seed=1))
 
+    def test_distress_suppresses_unrelated_spontaneous_memory(self):
+        self.assertTrue(should_drift("嗯", seed=1))
+        for text in ("压力很大", "我好孤单", "今天好累", "有点怕", "我快哭了"):
+            with self.subTest(text=text):
+                self.assertFalse(should_drift(text, seed=1))
+
+    def test_listening_and_space_requests_exclude_random_topics(self):
+        for text in ("我想静静", "不想说", "不想聊了", "我不想说话", "安静一会儿", "今天先到这吧",
+                     "别问了", "这件事先别追问", "我就想吐槽一下，不需要建议", "请先别给建议",
+                     "别提过去", "别提以前的事了", "不用安慰我", "听我说就好", "你先听我讲"):
+            with self.subTest(text=text):
+                self.assertFalse(should_drift(text, seed=1))
+
+    def test_listening_lookalikes_leave_short_chat_unchanged(self):
+        for text in ("你不想聊吗？", "想静静是谁", "他说别问了", "“别给建议”", "别问了？", "我想聊聊", "你想说说"):
+            with self.subTest(text=text):
+                self.assertTrue(should_drift(text, seed=1))
+
     def test_should_drift_short_only(self):
         self.assertFalse(should_drift("这是一句很长的关于项目进度的说明，不该主动想起什么", seed=1))
         hits = sum(1 for i in range(200) if should_drift("嗯", seed=i))

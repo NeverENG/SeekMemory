@@ -15,6 +15,7 @@ try:
     from ..core.domain.character.bot_behavior import trusted_self_persona
     from ..core.domain.memory.artifact import Artifact
     from ..core.domain.social.expression import Expression, Situation, preview_expression
+    from ..core.domain.social.turn_boundary import TEMPORARY_PAUSE
     from ..core.domain.social.relationship import RelationshipSnapshot, relationship_id, snapshot_from_payload
     from ..core.domain.social.relationship_rules import RelationshipScoringPolicy, project_relationship
     from ..maintain.relationship import verified_event_from_row
@@ -23,6 +24,7 @@ except ImportError:
     from core.domain.character.bot_behavior import trusted_self_persona
     from core.domain.memory.artifact import Artifact
     from core.domain.social.expression import Expression, Situation, preview_expression
+    from core.domain.social.turn_boundary import TEMPORARY_PAUSE
     from core.domain.social.relationship import RelationshipSnapshot, relationship_id, snapshot_from_payload
     from core.domain.social.relationship_rules import RelationshipScoringPolicy, project_relationship
     from maintain.relationship import verified_event_from_row
@@ -56,7 +58,33 @@ _FIXED = re.compile(r"固定语气|不(?:得|要|可)?(?:改变|调整|切换)�
 _NUMERIC = re.compile(r"[，,？?。！!；;] *(?:请)?(?:只|仅)(?:回答|输出|回复|给出)(?:阿拉伯)?数字[。！!]*$")
 
 
-def persona_chat_frame(art: Artifact | None, block: str) -> str:
+# A mixed request, quotation or invitation must retain the normal conversation policy.
+_LISTEN_ONLY = re.compile(
+    r"(?:这件?事儿?|这个话题)?(?:"
+    r"(?:请)?你?(?:先)?(?:别|不要|不用|不必)再?追?问我?|"
+    r"(?:我想|让我)(?:自己)?(?:静静|安?静一?会儿?)|"
+    r"我不想再?(?:聊|说话)|"
+    r"(?:请)?你?(?:就|先)?(?:听着|听我(?:说说?|讲讲?))(?:就好|就行)?"
+    r")(?:了|啦|吧)?[。！!～~]*"
+)
+_LISTEN_CUE = "\n【本轮边界】对方只想安静或被倾听。顺着上文轻轻回应一句就停，不提问、不索要回应、不建议行动。"
+
+
+def _listening_turn(turn: str) -> bool:
+    """Require explicit listening intent and reject any clause with a different purpose."""
+    if len(turn) > 80:
+        return False
+    listening = False
+    for clause in re.split(r"[，,。！!；;]+", turn.strip().rstrip("。！!")):
+        text = clause.strip()
+        if _LISTEN_ONLY.fullmatch(text):
+            listening = True
+        elif not TEMPORARY_PAUSE.fullmatch(text):
+            return False
+    return listening
+
+
+def persona_chat_frame(art: Artifact | None, block: str, turn: str) -> str:
     """Use a chat cue only for an unaccompanied, flexible, authored persona."""
     if not art or not trusted_self_persona(art) or art.payload.get("origin") != "seed":
         return ""
@@ -69,6 +97,7 @@ def persona_chat_frame(art: Artifact | None, block: str) -> str:
         "\n\n【你的记忆】\n" + block + "\n\n【聊天方式】这是线上文字聊天。用语气体现性格。"
         "日常只发一两句，接住眼前这句话就好，不必反问。不虚构亲身经历或线下互动。"
         "用户要求创作、扮演或办事时按要求来。"
+        + (_LISTEN_CUE if _listening_turn(turn) else "")
     )
 
 
@@ -137,12 +166,10 @@ class RelationshipExpressionService:
         scene = ""
         if re.search(r"晚安|明天见|再见|拜拜|回头聊", turn):
             scene = "简短道别，不追问或另起话题。"
-            if "晚安" not in turn:
-                scene += "例如“好，回见！”"
         elif turn.startswith(("谢谢", "辛苦")):
-            scene = "简短回应对方的谢意，不追问。例如“不客气，能帮上忙就好。”"
+            scene = "简短回应对方的谢意，不追问。"
         elif re.search(r"到家|下班", turn):
-            scene = "用一句陈述句收尾，不追问。例如“辛苦啦，先歇歇吧。”"
+            scene = "用一句陈述句收尾，不追问。"
         elif re.fullmatch(rf"{_GREETING}[啊呀哇]?[。！!？?～~]*", turn) or turn.startswith(("我回来", "我又回来", "我又来了")):
             scene = ("简短回应招呼，不主动重提过去的话题。" if tone == Expression.RESERVED
                      else "自然接一句招呼，省去自我介绍和客服套话。")

@@ -62,10 +62,12 @@ def apply_attention(state: SessionState, policy_decision: AttentionDecision,
         if decision.attention is AttentionLevel.PRIVATE:
             if decision.reason == "reply_cancelled":
                 state.wait_until = state.next_retry_at = 0.0
-                if not state.followup_due:
-                    state.proactive_due_at = 0.0
             elif decision.reason == "no_reply_requested" and not state.next_retry_at:
                 state.wait_until = 0.0
+    # The host may stop here without ever buffering the input.
+    if (decision.attention is AttentionLevel.PRIVATE and decision.reason in followups.IDLE_HOLDS
+            and not state.followup_due):
+        state.proactive_due_at = 0.0
     if decision.reason == "reply_paused" and decision.attention is AttentionLevel.PRIVATE:
         # An explicit pause has no auto-send deadline / 主动暂停不安排自动发送。
         state.wait_until = state.next_retry_at = 0.0
@@ -155,7 +157,11 @@ def schedule_retry(state: SessionState, now: float, attempts: int,
                     max(0.1, float(base_seconds)) * (2 ** (tries - 1)))
         state.wait_until = float(now) + delay
         state.next_retry_at = state.wait_until
-        state.last_reason = "dispatch_retry"
+        # A newer input keeps its reason. Only unchanged retries can reuse the claimed Source.
+        # 新输入保留自己的原因，只有游标未变化的重试可复用原消息。
+        if claimed is None or (state.last_unread_seq == claimed.last_unread_seq
+                               and claimed.last_reason != "no_reply_requested"):
+            state.last_reason = "dispatch_retry"
     state.last_action = "wait"
     return state
 
@@ -174,9 +180,13 @@ def mark_delivered(state: SessionState, moment: float, *,
         state.unread_sources = {seq: source_id for seq, source_id in state.unread_sources.items()
                                 if int(seq) > state.read_through_seq}
         current_claim = claimed is not None and not pending_changed(state, claimed)
-        if cursor >= state.last_unread_seq and (
+        # A silent input keeps the retry alive but is never part of its acknowledgment.
+        # 免回复输入保留旧重试，旧重试完成时只清期限，不越过原游标。
+        silent_retry = (current_claim and state.next_retry_at > 0
+                        and state.last_reason == "no_reply_requested")
+        if silent_retry or (cursor >= state.last_unread_seq and (
             current_claim or (claimed is None and advanced)
-        ):
+        )):
             state.wait_until = 0.0
             state.next_retry_at = 0.0
             state.dispatch_attempts = 0

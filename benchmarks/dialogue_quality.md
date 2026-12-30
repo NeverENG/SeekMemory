@@ -121,3 +121,84 @@ python -m benchmarks.compare_dialogues --baseline "$BASE" --candidate . --output
   --local Qwen3-0.6B-Q8_0 http://127.0.0.1:48762/v1
 python -m benchmarks.compare_dialogues --read .tmp/model-comparison/model-{1,2}
 ```
+
+## 记忆提示措辞对照 / Memory wording comparison
+
+```sh
+python -m benchmarks.expression_ablation
+python -m benchmarks.expression_ablation --base-url http://127.0.0.1:8080/v1 --model local-model
+```
+
+第一条只检查组装，第二条用本机模型和固定的两轮合成历史生成回答。每题建一个临时库，复用同一次召回的结果。12 题闲聊和 4 题事实查询（饮品、目的地、未知职业、姓名）各跑四种提示，共 64 行。
+
+| 模式 / Mode | 记忆提示 / Memory instructions |
+| --- | --- |
+| `original` | 固定的旧版说明 / Frozen historical preamble |
+| `brief` | 精简说明 / Short preamble |
+| `off` | 移除说明，保留标题和正文 / Heading and content only |
+| `online` | 原样保留当前宿主提示，包括聊天方式及可选的本轮倾听提示 / Preserve the current host prompt, including chat guidance and any single-turn listening cue |
+
+四种模式共享基础要求、人格和已披露的证据。没有记忆标题时保留原提示，遇到无法识别的记忆格式时停止。输出只含标识和指标。`topic` 和 `mentioned` 分别检查提示和回答中的饮品或出行关键词。关键词和问号仅供筛查，自然度仍需独立盲评。
+
+The first command checks assembly. The second generates replies with a loopback model and two fixed synthetic exchanges. Each case uses a fresh temporary database and shares one retrieval result, base instruction, persona and disclosed evidence across the four modes above. Twelve small-talk cases and four probes (drink, destination, unknown job and name) yield 64 rows. Prompts without a memory heading pass through unchanged. An unrecognized memory frame stops the run. Output contains labels and metrics only. `topic` and `mentioned` check drink or travel keywords in the prompt and reply respectively. Keywords and question marks help screen cases. Assess naturalness through independent blind review.
+
+## 内置人格与追问节奏 / Persona and follow-up rhythm
+
+```sh
+python -m benchmarks.persona_rhythm
+python -m benchmarks.persona_rhythm --base-url http://127.0.0.1:8080/v1 --model local-model
+```
+
+第一条只检查组装，第二条调用本机模型。两套内置人格各配两段固定历史和 12 条合成输入，共 48 组。每组跑上述四种模式，另加在 `off` 基础上去掉记忆标题的 `bare`，共 240 行。可用 `--variant bare` 单跑最后一项。每题通过临时宿主加载人格，发现其他记忆或提示时停止，避免误删约束。仅输出指标。分开看明确拒绝追问、倾听、收尾、闲聊和邀请提问。两段历史末句的语义也不同，不能把差异归因于标点。问号、客服词和动作短语只能用于筛查。
+
+Run the assembly check first, then optionally use a loopback model. Two shipped personas, two fixed histories and twelve synthetic inputs give 48 matched groups. Each group uses all four modes above and a fifth that removes the heading from `off`, giving 240 rows. Use `--variant bare` to run only the fifth mode. Each temporary host must inject only the persona and expected frame. Output contains metrics only. Separate stop, listen, close, chat and invite cases. The histories differ in meaning as well as punctuation. Question marks, service phrases and action phrases are screening signals only.
+
+## 停止追问与邀请提问 / Requests to stop or invite questions
+
+```sh
+python -m benchmarks.persona_boundaries
+python -m benchmarks.persona_boundaries --base-url http://127.0.0.1:8080/v1 --model local-model
+```
+
+第一条检查组装。两套人格各配两段历史。每段历史下，5 条拒绝追问的输入跑四种模式和 `cue`，2 条邀请提问的输入只跑四种模式，共 132 行。`cue` 在 `original` 上追加停止追问的指令，预先知道用户意图，仅用于实验。
+
+第二条还会生成回答，由同一模型按下节方法初筛。分开看两类输入的索答率（`asks`），同时检查回复是否过短或重复。回复在内存中经 NFKC 规范化和大小写折叠后只保留字母和数字。`length` 是处理后的长度，`occurrence` 是同一人格、历史、类别和模式下该文本截至当前的出现次数，空串计 0。只输出标识和指标，不输出对话正文。短句或重复本身不能证明敷衍。
+
+The first command checks assembly. For each of two personas and two histories, five stop inputs use the four shared modes plus `cue`, and two invitations use only the four shared modes, yielding 132 rows. The experimental `cue` adds a stop instruction to `original` using prior knowledge of the user's intent.
+
+The second command also generates replies and screens them with the same model as described below. Compare `asks` rates separately for stops and invitations, and check for short or repeated replies. In memory, apply NFKC normalization and case folding, keeping only alphanumeric characters. `length` measures this normalized text. `occurrence` counts exact matches so far within one persona, history, category and mode, with zero for empty text. Output contains only labels and metrics. Brevity or repetition alone cannot establish a dismissive tone.
+
+## 初始人格对照 / Initial persona comparison
+
+```sh
+python -m benchmarks.persona_initial
+python -m benchmarks.persona_initial --base-url http://127.0.0.1:8080/v1 --model local-model
+```
+
+固定使用 `original` 记忆说明，临时加载大肥鱼原版、仅保留身份和语气、另写闲聊习惯三种设定。沿用两段历史和 12 条输入，加两条明确要求澄清的输入，共 84 条。第一条命令只检查组装。第二条每题生成一次，再由同一模型分两次读取对话评估，不提供组名或人格提示。question 只检查问号，asks、advice、stock、invented 分别标记索取回答、主动建议、陪伴套话和虚构经历。评估为同模型初筛，可能误判。请分开检查用户要求安静和明确希望被提问的情况。
+
+With the frame fixed to `original`, compare the shipped big_fish text, its identity and tone alone, and a different conversational habit. Two clarification controls extend the rhythm suite to 84 rows. The first command checks assembly. The second generates each answer and asks the same model in two separate requests to label the transcript without the profile or prompt. Compare punctuation (question) with requests for an answer (asks), unsolicited advice, stock reassurance and invented experiences. These fallible self-ratings are exploratory. Check explicit requests for quiet and for questions separately.
+
+```sh
+python -m benchmarks.persona_initial --calibrate --base-url http://127.0.0.1:8080/v1 --model local-model
+```
+
+用 16 组成对的合成回复检查评估器。每组各有一条要求回应、一条无需回应，分别搭配两段历史，共 64 条。对照 expected 统计 question、legacy_asks（原四项联合判定的第一项）、asks（单独标明角色后判断）的误报和漏报。模型看不到预设标签。这里仅判断有没有索取回答，用户希望澄清时提问是合理的。分数只反映这批开发样例的分类效果。
+
+Calibration uses 16 synthetic pairs with two histories each. One reply per pair requests an answer. Compare question marks, legacy_asks (first flag of the joint review) and asks (a separate role-labeled review) against expected, which is withheld from the model. Count false positives and misses separately. These 64 development checks measure classification only. A question can be appropriate when the user asks for clarification.
+
+## 社交收尾复核 / Social reply review
+
+```sh
+python -m benchmarks.social_review
+python -m benchmarks.social_review --base-url http://127.0.0.1:8080/v1 --model local-model
+python -m benchmarks.social_review --base-url http://127.0.0.1:8080/v1 --model local-model --replay
+```
+
+第一条只跑原评分。第二条用致谢、到家或下班、道别和晚安各 6 对合成回复，对照原评分 legacy 与语义判断 semantic。每对含一条合适回复和一条反例，专门检查同义表达漏判和含关键词的错误回复。分别统计误报与漏报。样本刻意覆盖难点，结果不能推算线上准确率。
+
+第三条通过宿主重跑两个开发集的上述类别，在同一条末轮回复上并列报告两项判断。评审仅收到最后一轮对话，看不到预设标签、原评分或人格提示。它无法核对早先的对话事实。默认使用同一模型，可同时指定 `--judge-base-url` 和 `--judge-model` 使用另一台本机服务。复核结果不影响原评分、隐私检查或发布要求。
+
+The first command checks legacy scoring offline. The second compares it with semantic judgments on six pairs each for thanks, arriving home or leaving work, farewells and bedtime. Each pair contains one fitting response and one counterexample. Count misses and false positives separately. This diagnostic set targets difficult paraphrases and misleading keyword matches. It cannot estimate production accuracy.
+
+Replay scores the same final response from each eligible development case through both methods. The reviewer sees only the last exchange, without labels, scores or persona, so it cannot verify earlier facts. By default the generator also reviews. Supply both `--judge-base-url` and `--judge-model` for another loopback reviewer. This supplemental signal leaves frozen scores, privacy checks and release criteria unchanged.

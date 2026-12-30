@@ -25,6 +25,23 @@ class PrivateTurns:
     def __init__(self):
         self.generation = object()
         self.pending: dict[tuple[str, str], tuple[float, str]] = {}
+        self._captured_waits: dict[tuple[str, int], str] = {}
+
+    def capture_wait(self, session: str, cursor: int | None, source_id: str) -> None:
+        """Only a successful buffer callback binds an unfinished turn to its cursor."""
+        if source_id and cursor is not None:
+            self._captured_waits[session, cursor] = source_id
+            if len(self._captured_waits) > 512:
+                self._captured_waits.pop(next(iter(self._captured_waits)))
+
+    def wait_source(self, session: str, cursor: int) -> str:
+        """Arrival timestamps alone cannot distinguish two inputs in the same second."""
+        return self._captured_waits.get((session, cursor), "")
+
+    def wait_cursor(self, session: str, source_id: str) -> int:
+        """Bound retry acknowledgments to a confirmed fragment, or zero after eviction."""
+        return min((cursor for (owner, cursor), key in self._captured_waits.items()
+                    if owner == session and key == source_id), default=0)
 
     def prepare(self, turn: RuntimeInput, now: float) -> RuntimeInput:
         """Classify without consuming a pause for stale input / 分类时不让迟到输入消耗暂停。"""

@@ -7,13 +7,18 @@ from __future__ import annotations
 
 import math
 import random
+import re
+
+from .intent import MOOD, NEGATIVE
 
 try:  # Plugin namespace / 插件命名空间。
     from ..app.ports import ArtifactCache
     from ..core.domain.memory.artifact import Artifact
+    from ..core.domain.social.turn_boundary import TEMPORARY_PAUSE
 except ImportError:  # Top-level package / 顶层包。
     from app.ports import ArtifactCache
     from core.domain.memory.artifact import Artifact
+    from core.domain.social.turn_boundary import TEMPORARY_PAUSE
 
 LEVELS = ("fact", "scene", "detail")
 FAMILY = "memory"
@@ -21,6 +26,16 @@ BASE_DAYS = 30.0
 EMOTION_BONUS = 1.5
 MIN_CHANCE = 0.06
 MAX_CHANCE = 0.22
+
+# Only suppress spontaneous topics. A direct lookup still runs before this fallback.
+# 仅阻止随机引入话题，明确的记忆查询仍先走正常召回。
+_LISTEN = re.compile(
+    r"(?:^|[，,。！!；;])\s*(?:这件事|这个话题)?(?:"
+    r"(?:我)?(?:不想(?:说话?|聊)|(?:就|只|只是)?想静静|(?:就|只|只是)想(?:说说|吐槽(?:一下)?))|"
+    r"(?:我想)?安静一会儿?|(?:请)?(?:你)?(?:先)?(?:听我(?:说说?|讲讲?)(?:就好)?|听着就好|"
+    r"(?:不用|不必|不要|不需要|别)再?(?:追?问我?|给我?建议|建议|安慰我|提(?:过去|以前|旧事)(?:的事)?)))"
+    r"(?:了|啦|吧)?(?=[，,。！!；;～~]|$)"
+)
 
 
 def _age_days(created: str, now_days: float) -> float:
@@ -114,8 +129,8 @@ def pick(cache: ArtifactCache, seed: int | str | None = None,
 def should_drift(text: str, seed: int | str | None = None) -> bool:
     """Apply the existing short-chat probability with a seeded random source / 以有种子随机源应用既有短聊天浮现概率。"""
     line = str(text or "").strip()
-    rng = random.Random(seed)
-    if len(line) > 24:
+    if (len(line) > 24 or MOOD.search(line) or any(word in line for word in NEGATIVE)
+            or TEMPORARY_PAUSE.fullmatch(line) or _LISTEN.search(line)):
         return False
     chance = MAX_CHANCE if len(line) <= 8 else MIN_CHANCE
-    return rng.random() < chance
+    return random.Random(seed).random() < chance

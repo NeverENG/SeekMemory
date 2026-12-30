@@ -143,14 +143,14 @@ class AstrBotHooks:
         except Exception:  # A missing host capability never interrupts ordinary recall.
             return TurnExpression()
 
-    def _persona_prompt(self, ids: tuple[str, ...], block: str, base: str) -> str:
+    def _persona_prompt(self, ids: tuple[str, ...], block: str, base: str, text: str) -> str:
         """Keep the original frame if an optional chat cue cannot be verified or fitted."""
         host = self._bindings
         try:
             if (len(ids) != 1 or host.services.capacity_service.degrade_recall
                     or str(host._c("relationship_mode", "observe")).strip().lower() not in ("observe", "enforce")):
                 return ""
-            frame = persona_chat_frame(host.cache.get(ids[0]), block)
+            frame = persona_chat_frame(host.cache.get(ids[0]), block, text)
             if (frame and len(frame) <= host.budget.injection_chars
                     and len(base) + len(frame) <= host.budget.system_chars):
                 return base + frame
@@ -313,7 +313,7 @@ class AstrBotHooks:
             elif block and runtime_input.private and not status and not cue and not expression.text:
                 # Preserve higher-priority instructions and the original disclosed block.
                 # 保留高优先级指令和已披露的原文。
-                prompt = self._persona_prompt(info.get("final_ids", ()), block, base)
+                prompt = self._persona_prompt(info.get("final_ids", ()), block, base, text)
                 if prompt:
                     req.system_prompt = prompt
             trace_info, trace_status = info, "ok"
@@ -430,6 +430,8 @@ class AstrBotHooks:
             AstrBotRuntimeAdapter.bind_user(event, receipt)
             AstrBotRuntimeAdapter.apply_decision(event, receipt.decision)
             if receipt.source_id and receipt.decision.reason not in ("stale_event", "replayed_event"):
+                if runtime_input.private and receipt.decision.reason == "unfinished_turn":
+                    self.turns.capture_wait(umo, receipt.read_through_seq, receipt.source_id)
                 if AstrBotRuntimeAdapter.event_id(event):
                     self._accepted_inputs[receipt.source_id] = None
                     if len(self._accepted_inputs) > 512:
