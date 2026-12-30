@@ -230,6 +230,21 @@ class ContinuityTest(unittest.IsolatedAsyncioTestCase):
                     await fixture.FollowupTest.accept(self, veto)
                     self.assertNotIn("【跨天续聊】", await self.return_prompt("继续聊昨天的事"))
 
+    async def test_colloquial_withdrawals_block_the_next_explicit_return(self):
+        for veto in ("请把刚才那条删了", "请把刚才的话作废", "刚刚那条请当我没说"):
+            with self.subTest(veto=veto):
+                self.now += 4 * 86400
+                await fixture.FollowupTest.accept(self, "我明天去面试，有点紧张")
+                self.now += 300
+                await fixture.FollowupTest.accept(self, veto)
+                self.assertNotIn("【跨天续聊】", await self.return_prompt("继续聊昨天的事"))
+
+    async def test_deleting_an_unrelated_item_is_not_a_plan_retraction(self):
+        await fixture.FollowupTest.accept(self, "我明天去考试")
+        self.now += 360
+        await fixture.FollowupTest.accept(self, "我把旧游戏删了")
+        self.assertIn("考试", await self.return_prompt("继续聊昨天的事"))
+
     async def test_unrelated_lapse_is_not_a_request_to_forget(self):
         await fixture.FollowupTest.accept(self, "我明天去考试")
         self.now += 360
