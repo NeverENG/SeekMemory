@@ -65,6 +65,74 @@ class ContinuityTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("上午准备参加", prompt)
         self.assertNotIn("【跨天续聊】", await self.return_prompt())
 
+    async def test_plan_context_surfaces_only_the_topic(self):
+        for plan, topic, detail in (
+            ("我明天上午九点半要面试", "面试", "九点"),
+            ("我明天要考试，14:30开始", "考试", "14:30"),
+            ("我明天要答辩，材料都准备好了", "答辩", "材料"),
+            ("我明天搬家，行李都收拾好了", "搬家", "行李"),
+        ):
+            with self.subTest(plan=plan):
+                self.now += 4 * 86400
+                await fixture.FollowupTest.accept(self, plan)
+                prompt = await self.return_prompt("继续聊昨天的事")
+                self.assertIn("【跨天续聊】", prompt)
+                self.assertIn(topic, prompt)
+                self.assertNotIn(detail, prompt)
+                self.assertIn("不要提日期、猜进展或追问", prompt)
+
+    async def test_plan_context_does_not_prompt_at_an_unknown_stage_of_a_timed_event(self):
+        for plan in ("我明天上午九点半要面试", "我明天要考试，14:30开始"):
+            with self.subTest(plan=plan):
+                self.now += 4 * 86400
+                await fixture.FollowupTest.accept(self, plan)
+                self.assertNotIn("【跨天续聊】", await self.return_prompt("早安"))
+
+    async def test_plan_context_respects_pause_and_explicit_resume(self):
+        for pause, turn, expected in (
+            ("晚安", "早安", True),
+            ("我想静静", "早安", False),
+            ("我想静静", "继续聊昨天的事", True),
+            ("这件事保密", "继续聊昨天的事", False),
+        ):
+            with self.subTest(pause=pause, turn=turn):
+                self.now += 4 * 86400
+                await fixture.FollowupTest.accept(self, "我明天要答辩，材料都准备好了")
+                self.now += 300
+                await fixture.FollowupTest.accept(self, pause)
+                prompt = await self.return_prompt(turn)
+                self.assertEqual("答辩" in prompt, expected)
+                self.assertNotIn("材料", prompt)
+
+    async def test_plan_context_rejects_invalid_private_or_ambiguous_input(self):
+        for plan in ("我明天上午23:00要面试", "我明天九点要考试，十点开始",
+                     "我明天要考试，25:30开始", "我明天要考试，14:60开始", "我明天上午九点要面试，别提了",
+                     "我明天搬家，行李都收拾好了，地址保密", "我明天要答辩，材料都准备好了，不过延期了",
+                     "我明天要考试，14:30开始，晚上还有演出", "我朋友明天上午九点要面试"):
+            with self.subTest(plan=plan):
+                self.now += 4 * 86400
+                await fixture.FollowupTest.accept(self, plan)
+                self.assertNotIn("【跨天续聊】", await self.return_prompt("继续聊昨天的事"))
+
+    async def test_plan_context_cannot_disambiguate_two_due_topics(self):
+        for other in ("我明天要考试，14:30开始", "我明天要考试"):
+            with self.subTest(other=other):
+                self.now += 4 * 86400
+                await fixture.FollowupTest.accept(self, "我明天上午九点半要面试")
+                self.now += 300
+                await fixture.FollowupTest.accept(self, other)
+                self.assertNotIn("【跨天续聊】", await self.return_prompt("继续聊昨天的事"))
+
+    async def test_plan_context_named_weekly_resume_excludes_private_details(self):
+        for extra in ("", "，这件事保密", "，地点是星湖公寓，别提地址"):
+            with self.subTest(extra=extra):
+                self.now += 15 * 86400
+                await fixture.FollowupTest.accept(self, "我明天上午九点半要面试" + extra)
+                prompt = await self.return_prompt("接着聊上周的面试吧", seconds=7 * 86400)
+                self.assertEqual("【跨天续聊】" in prompt, not extra)
+                self.assertNotIn("九点", prompt)
+                self.assertNotIn("星湖公寓", prompt)
+
     async def test_evening_greeting_keeps_the_plan_without_assuming_an_outcome(self):
         await fixture.FollowupTest.accept(self, "我明天上午要搬家")
         prompt = await self.return_prompt("晚上好呀！")
