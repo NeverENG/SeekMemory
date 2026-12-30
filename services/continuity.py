@@ -64,9 +64,21 @@ _LISTEN = re.compile(
     r"|(?P<share>我想(?:分享一下|说说看))|我(?:现在)?(?:有点|有些|有一点)(?:紧张|忐忑))"
     r"(?:[，,](?:先)?(?:不用|不要|别)(?:给建议|追问|问我))?[。！!～~]*$"
 )
+# Accept only bounded scheduling and preparation details. Never interpolate them into cues.
+_DAYPART = r"(?:上午|下午|晚上|早上)"
+_HOUR = r"(?:[01]?[0-9]|2[0-3])"
+_SHORT_HOUR = r"(?:0?[1-9]|1[0-2])"
+_HAN_HOUR = r"(?:[零一二两三四五六七八九]|十[一二三四五六七八九]?|二十[一二三]?)"
+_CLOCK = (
+    rf"(?:{_DAYPART}(?:{_SHORT_HOUR}[:：][0-5][0-9]|(?:{_SHORT_HOUR}|[一二两三四五六七八九]|十[一二]?)点半?)|"
+    rf"{_HOUR}[:：][0-5][0-9]|(?:{_HOUR}|{_HAN_HOUR})点半?)"
+)
+_READY = r"(?:(?:材料|资料|东西|行李)?(?:都)?(?:已经)?准备好了|(?:行李|东西)(?:都)?(?:已经)?收拾好了)"
 _PLAN = re.compile(
-    r"我(?P<day>今天|明天|后天|下周)(?:上午|下午|晚上|早上)?(?:有一场|有个|有|要去|要参加|要|去|准备参加|参加|得去)?"
+    rf"我(?P<day>今天|明天|后天|下周)(?:(?P<clock>{_CLOCK})|(?P<period>{_DAYPART}))?"
+    r"(?:有一场|有个|有|要去|要参加|要|去|准备参加|参加|得去)?"
     rf"(?P<topic>{_TOPICS})(?:了|啦)?"
+    rf"(?:[，,](?:(?P<start>{_CLOCK})(?:开始|开场|开考)?|(?P<ready>{_READY})))?"
     r"(?:[，,](?:我)?(?:心里)?(?:有一点|有点|有些|挺|很|特别)(?P<feeling>紧张|担心|忐忑|期待)(?:的)?)?[。！!]*"
 )
 _FEELING = re.compile(
@@ -94,6 +106,13 @@ _RESULT = re.compile(r"(?:结果|成绩|分数)(?:已经|都)?(?:出来|公布|�
 _OTHER_CLOSED = re.compile(rf"(?:{_TOPICS})(?:的事)?(?:已经|已)?(?:结束|完成|搞定|翻篇)了?[。！!]*")
 _ASKED = re.compile(r"[?？]|怎么|如何|想聊|想说|想分享|愿意听|我在听")
 _OFFSETS = {"今天": 0, "明天": 1, "后天": 2}
+
+
+def _match_plan(line: str) -> re.Match[str] | None:
+    plan = _PLAN.fullmatch(line)
+    if plan and plan["start"] and (plan["period"] or plan["clock"]):
+        return None  # Do not reconcile multiple time references.
+    return plan
 
 
 def _pauses_greeting(line: str) -> bool:
@@ -213,7 +232,7 @@ def _named_hint(reader: ContinuityReader, *, session: str, speaker: str, source_
             if stage := progress_stage(line, target):
                 stages.append(stage)
                 continue
-            plan = _PLAN.fullmatch(line)
+            plan = _match_plan(line)
             if (not plan or plan["topic"] != target or when >= until or now - when < timedelta(hours=8)
                     or not _due(plan["day"], when, now)):
                 return ""
@@ -312,7 +331,7 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
         return ""
     # Do not pick one arbitrarily, even when the two plans share a deadline.
     plans = {plan["topic"] for row in rows[1:] if row.role == "user"
-             and (plan := _PLAN.fullmatch(row.text.strip()))}
+             and (plan := _match_plan(row.text.strip()))}
     if len(plans) > 1:
         return ""
     last_contact: dict[str, datetime] = {}
@@ -331,7 +350,7 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
             return ""
         line = row.text.strip()
         feeling = _FEELING.fullmatch(line)
-        plan = _PLAN.fullmatch(line)
+        plan = _match_plan(line)
         if not plan and not feeling:
             if not explicit and _pauses_greeting(line):
                 return ""
@@ -360,6 +379,9 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
             return ""
         if "昨天" in text and days != 1:
             return ""
+        # A due date does not establish that a scheduled event has started.
+        if not explicit and (plan["clock"] or plan["start"]):
+            return ""
         topic = plan["topic"]
         contact = last_contact.get(topic)
         if contact and (contact.date() > when.date() or contact - when >= timedelta(hours=8)):
@@ -371,6 +393,9 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
                      else f"想聊{topic}的话，我在听。")
             return (f"【跨天续聊】问候后只用一句陈述句提到“{topic}”，让对方决定是否聊。"
                     f"不追问、不猜心情或结果。例如“{greeting}！{offer}”")
+        if explicit and (plan["clock"] or plan["start"] or plan["ready"]):
+            return (f"【跨天续聊】对方想接着聊“{topic}”。用一句简短的陈述句点出这个话题，"
+                    "表示愿意听下去。不要提日期、猜进展或追问。")
         if explicit:
             return f"【跨天续聊】本轮只问一个问题。请在问句中明确说出“{topic}”并询问近况，不猜测结果。"
         if expression.tone == Expression.WARM:
