@@ -23,17 +23,40 @@ class ConversationBenchmarkTest(unittest.TestCase):
             [sys.executable, "-B", "-m", "benchmarks.expression_ablation"],
             cwd=Path(__file__).resolve().parents[1], timeout=90,
         ).splitlines()
-        self.assertEqual(len(lines), 48)
+        self.assertEqual(len(lines), 64)
         for i in range(16):
-            original, brief, off = map(json.loads, lines[i * 3:i * 3 + 3])
+            original, brief, off, online = map(json.loads, lines[i * 4:i * 4 + 4])
             self.assertEqual([r["variant"] for r in (original, brief, off)], ["original", "brief", "off"])
-            for row in (original, brief, off):
+            self.assertEqual(online["variant"], "online")
+            for row in (original, brief, off, online):
                 self.assertEqual(set(row), {"variant", "case", "small", "topic", "frame", "injected"})
                 self.assertEqual(row["case"], i)
                 self.assertEqual(row["topic"], original["topic"])
             if original["frame"]:
                 self.assertGreater(original["injected"], brief["injected"])
                 self.assertGreater(brief["injected"], off["injected"])
+
+    def test_frame_controls_preserve_persona_and_evidence_verbatim(self):
+        from benchmarks.expression_ablation import FRAME, ONLINE_SUFFIX, PREFIX, variant
+
+        header = "角色设定\n\n" + PREFIX
+        body = "第一行人格\n第二行人格\n\n合成证据【聊天方式】\n"
+        original = header + FRAME + "\n" + body
+        online = header + body + ONLINE_SUFFIX
+        self.assertEqual(variant(online, "online"), online)
+        for prompt in (original, online):
+            self.assertEqual(variant(prompt, "original"), original)
+            self.assertEqual(variant(prompt, "off"), header + body)
+            brief = variant(prompt, "brief")
+            self.assertTrue(brief.startswith(header))
+            self.assertTrue(brief.endswith(body))
+            self.assertEqual(brief.count(body), 1)
+        for mode in ("original", "brief", "off", "online"):
+            self.assertEqual(variant("无记忆段", mode), "无记忆段")
+            for unknown in (online + "未知指令", original + ONLINE_SUFFIX):
+                with self.assertRaises(ValueError) as error:
+                    variant(unknown, mode)
+                self.assertNotIn("合成证据", str(error.exception))
 
     def test_persona_rhythm_pairs_all_frames_without_dialogue_bodies(self):
         lines = subprocess.check_output(
@@ -54,8 +77,40 @@ class ConversationBenchmarkTest(unittest.TestCase):
         })
         for frames in groups.values():
             modes, sizes = zip(*frames)
-            self.assertEqual(modes, ("original", "brief", "off", "bare"))
-            self.assertTrue(all(a > b for a, b in zip(sizes, sizes[1:])))
+            self.assertEqual(modes, ("original", "brief", "off", "online", "bare"))
+            self.assertGreater(sizes[3], sizes[0])
+            self.assertTrue(sizes[0] > sizes[1] > sizes[2] > sizes[4])
+
+    def test_boundary_variants_keep_invites_separate_and_hide_dialogue(self):
+        lines = subprocess.check_output(
+            [sys.executable, "-B", "-m", "benchmarks.persona_boundaries"],
+            cwd=Path(__file__).resolve().parents[1], timeout=90,
+        ).splitlines()
+        groups = {}
+        for row in map(json.loads, lines):
+            self.assertEqual(set(row), {"pack", "history", "category", "index", "variant", "prompt_chars"})
+            key = row["pack"], row["history"], row["category"], row["index"]
+            groups.setdefault(key, {})[row["variant"]] = row["prompt_chars"]
+        self.assertEqual(len(groups), 28)
+        self.assertEqual(len(lines), 132)
+        for (_, _, category, _), lengths in groups.items():
+            self.assertGreater(lengths["online"], lengths["original"])
+            self.assertGreater(lengths["original"], lengths["brief"])
+            self.assertGreater(lengths["brief"], lengths["off"])
+            if category == "stop":
+                self.assertGreater(lengths["cue"], lengths["original"])
+            else:
+                self.assertNotIn("cue", lengths)
+
+    def test_reply_shape_counts_normalized_repeats_without_exposing_text(self):
+        from benchmarks.persona_boundaries import reply_shape
+
+        seen = {}
+        self.assertEqual(reply_shape("好，Ａ。", seen), {"length": 2, "occurrence": 1})
+        self.assertEqual(reply_shape("好 a!", seen), {"length": 2, "occurrence": 2})
+        self.assertEqual(reply_shape("好 a!", {}), {"length": 2, "occurrence": 1})
+        self.assertEqual(reply_shape("嗯", seen), {"length": 1, "occurrence": 1})
+        self.assertEqual(reply_shape("🙂", seen), {"length": 0, "occurrence": 0})
 
     def test_initial_persona_profiles_include_clarification_controls(self):
         lines = subprocess.check_output(

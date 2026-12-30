@@ -75,8 +75,8 @@ class RelationshipHostTest(unittest.IsolatedAsyncioTestCase):
         )
         self.hooks = Hooks(self.host)
 
-    def seed(self, *, other_session=False, fixed=False):
-        persona = make("persona", {"origin": "seed", "seed_id": "demo", "text": "交流自然。",
+    def seed(self, *, other_session=False, fixed=False, text="交流自然。"):
+        persona = make("persona", {"origin": "seed", "seed_id": "demo", "text": text,
                                   "boundaries": ["不得改变语气"] if fixed else []},
                        subject_id="bot:self", scope="shared", shareable="public", said_by="seed")
         self.db.artifacts.commit(persona, expected_revision=0, op="create", source_ids=())
@@ -107,6 +107,30 @@ class RelationshipHostTest(unittest.IsolatedAsyncioTestCase):
         await self.hooks.inject_memory(event, request)
         self.assertEqual(self.trace[-1][1], "ok")
         return request.system_prompt
+
+    async def test_private_persona_only_keeps_disclosed_text_and_skips_unrelated_recall_advice(self):
+        self.seed(text="你是聊天伙伴。")
+        prompt = await self.ask("我想安静一会儿")
+        self.assertIn("【聊天方式】", prompt)
+        self.assertNotIn("自然带出来", prompt)
+        self.assertTrue(prompt.startswith("base\n\n【你的记忆】\n" + self.recorded[-1].text + "\n"))
+        self.assertNotIn("RAW_PRIVATE", prompt)
+        self.assertNotIn("【聊天方式】", await self.ask("你好"))
+        self.assertNotIn("【聊天方式】", await self.ask("我的职业是什么？"))
+        self.assertNotIn("【聊天方式】", await self.ask("今天好累", private=False))
+        self.host.budget = Budget(injection_chars=10)
+        self.assertNotIn("【聊天方式】", await self.ask("今天好累"))
+        self.host.budget = Budget()
+        self.config["relationship_mode"] = " Observe "
+        self.assertIn("【聊天方式】", await self.ask("我想安静一会儿"))
+        self.config["relationship_mode"] = "off"
+        self.assertNotIn("【聊天方式】", await self.ask("今天好累"))
+
+    async def test_fixed_persona_keeps_original_frame(self):
+        self.seed(fixed=True, text="你是聊天伙伴。")
+        prompt = await self.ask("我想安静一会儿")
+        self.assertIn("自然带出来", prompt)
+        self.assertNotIn("【聊天方式】", prompt)
 
     async def test_private_fact_questions_with_no_answer_keep_memory_empty(self):
         for text in ("我的职业是什么？", "我以前做什么工作？", "你还记得我的大学专业吗？"):

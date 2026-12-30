@@ -13,6 +13,7 @@ from .ports import ArtifactStore, SourceStore
 try:
     from ..app.ports import RelationshipEventStore
     from ..core.domain.character.bot_behavior import trusted_self_persona
+    from ..core.domain.memory.artifact import Artifact
     from ..core.domain.social.expression import Expression, Situation, preview_expression
     from ..core.domain.social.relationship import RelationshipSnapshot, relationship_id, snapshot_from_payload
     from ..core.domain.social.relationship_rules import RelationshipScoringPolicy, project_relationship
@@ -20,6 +21,7 @@ try:
 except ImportError:
     from app.ports import RelationshipEventStore
     from core.domain.character.bot_behavior import trusted_self_persona
+    from core.domain.memory.artifact import Artifact
     from core.domain.social.expression import Expression, Situation, preview_expression
     from core.domain.social.relationship import RelationshipSnapshot, relationship_id, snapshot_from_payload
     from core.domain.social.relationship_rules import RelationshipScoringPolicy, project_relationship
@@ -52,6 +54,22 @@ _STYLE = {
 }
 _FIXED = re.compile(r"固定语气|不(?:得|要|可)?(?:改变|调整|切换)语气|始终保持正式|严禁改变口吻")
 _NUMERIC = re.compile(r"[，,？?。！!；;] *(?:请)?(?:只|仅)(?:回答|输出|回复|给出)(?:阿拉伯)?数字[。！!]*$")
+
+
+def persona_chat_frame(art: Artifact | None, block: str) -> str:
+    """Use a chat cue only for an unaccompanied, flexible, authored persona."""
+    if not art or not trusted_self_persona(art) or art.payload.get("origin") != "seed":
+        return ""
+    persona = art.payload
+    if block.strip() != persona.get("text") or any(
+        _FIXED.search(str(persona.get(k, ""))) for k in ("text", "style", "boundaries")
+    ):
+        return ""
+    return (
+        "\n\n【你的记忆】\n" + block + "\n\n【聊天方式】这是线上文字聊天。用语气体现性格。"
+        "日常只发一两句，接住眼前这句话就好，不必反问。不虚构亲身经历或线下互动。"
+        "用户要求创作、扮演或办事时按要求来。"
+    )
 
 
 def task_format_hint(text: str) -> str:

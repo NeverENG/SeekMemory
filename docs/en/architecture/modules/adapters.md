@@ -12,6 +12,8 @@ On start, AstrBotPlugin builds Store, Cache, TreeService, Graph, HybridRetriever
 
 main.py defines the plugin entry point and delegates lifecycle; composition and wiring live in adapters/astrbot/plugin.py. AstrBotPlugin explicitly owns hooks and attention components instead of sharing host state through multiple inheritance. AstrBotHooks in adapters/astrbot/hooks.py maps host hooks to service calls: access decisions, input acceptance, memory injection, assistant-reply capture, post-send delivery recording, and runtime/tool observation. It does not implement extraction, capacity, or maintenance algorithms.
 
+For private chat with only one complete, flexible seed persona, AstrBot places a short style cue after the persona to discourage invented physical interactions and habitual follow-up questions. Explicit creative, roleplay and task requests retain priority. Corrections, factual lookups, continuity and other expression cues keep their existing framing, as do disabled relationship mode, degraded recall and tight budgets. Stored personas and disclosure rules are unchanged.
+
 Start and stop share a lifecycle lock. Partial initialization releases resources already created. Shutdown waits for background and management tasks before saving buffers, flushing checkpoints, and closing storage, then clears services, workers, caches, and host references. Cancellation waits for cleanup before propagating, allowing a safe restart.
 
 ## Port adapters

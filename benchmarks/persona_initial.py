@@ -10,6 +10,7 @@ import sys
 
 from app.contracts import ChatRequest
 from .dialogue_model import LocalChat
+from .expression_ablation import variant
 from .persona_rhythm import HISTORIES, TURNS, prepare
 from .run import ROOT
 
@@ -95,6 +96,7 @@ async def run(client: LocalChat | None) -> None:
         for index, turn in enumerate(turns):
             for profile, persona in profiles.items():
                 request = await prepare(fixture, {**seed, "persona": persona}, turn)
+                request = replace(request, system_prompt=variant(request.system_prompt, "original"))
                 for history, pairs in HISTORIES.items():
                     row = dict(category=category, index=index, profile=profile, history=history,
                                prompt_chars=len(request.system_prompt))

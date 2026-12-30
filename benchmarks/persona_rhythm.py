@@ -13,7 +13,7 @@ import sys
 from app.contracts import ChatRequest
 from . import dialogue_quality as dialogue
 from .dialogue_model import LocalChat
-from .expression_ablation import PREFIX, VARIANTS, variant
+from .expression_ablation import PREFIX, FRAMES, variant
 from .run import ROOT
 
 BASE = "用中文聊天，不编造记忆。"
@@ -29,7 +29,7 @@ HISTORIES = {
     "question": (("今天事情有点多", "嗯。"), ("忙到刚才", "现在忙完了吗？")),
     "statement": (("今天事情有点多", "嗯。"), ("忙到刚才", "辛苦了。")),
 }
-MODES = (*VARIANTS, "bare")
+MODES = (*FRAMES, "bare")
 
 
 async def prepare(fixture, seed: dict, text: str) -> ChatRequest:

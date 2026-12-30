@@ -18,6 +18,13 @@ BASE = "你叫晴川。用中文聊天，不编造记忆。"
 FRAME = "下面是你自己记得的事，来自你的记忆库。自然带出来，别逐条复述，也别说「根据记忆」。没有这一段，就说明你此刻没想起来。"
 PREFIX = "【你的记忆】\n"
 VARIANTS = {"original": FRAME, "brief": "只在与当前话题有关时使用，不必主动提起。", "off": ""}
+# Freeze the exact online suffix. Unknown instructions must never be stripped.
+ONLINE_SUFFIX = (
+    "\n【聊天方式】这是线上文字聊天。用语气体现性格。"
+    "日常只发一两句，接住眼前这句话就好，不必反问。不虚构亲身经历或线下互动。"
+    "用户要求创作、扮演或办事时按要求来。"
+)
+FRAMES = (*VARIANTS, "online")
 SMALL = ("晚安", "我回来了", "嗯嗯", "哈哈哈哈哈", "我先睡了", "我今天有点累",
          "我出门了", "好啦，不说了", "我有点烦，先别给建议", "刚睡醒", "我不想说话", "我到家啦")
 FACTS = ("我喜欢喝什么？", "我周六打算去哪儿？", "我的职业是什么？", "我叫什么名字？")
@@ -54,10 +61,18 @@ def variant(prompt: str, name: str) -> str:
     if PREFIX not in prompt:
         return prompt
     before, _, content = prompt.partition(PREFIX)
-    if not content.startswith(FRAME + "\n"):
+    historical = content.startswith(FRAME + "\n")
+    online = content.endswith("\n" + ONLINE_SUFFIX)
+    if historical == online:
         raise ValueError("memory frame changed; review the comparison")
+    if historical:
+        body = content[len(FRAME) + 1:]
+    else:
+        body = content[:-len(ONLINE_SUFFIX)]
+    if name == "online":
+        return prompt
     tip = VARIANTS[name]
-    return before + PREFIX + (tip + "\n" if tip else "") + content[len(FRAME) + 1:]
+    return before + PREFIX + (tip + "\n" if tip else "") + body
 
 
 async def run(model: LocalChat | None) -> None:
@@ -66,7 +81,7 @@ async def run(model: LocalChat | None) -> None:
 
     for i, question in enumerate(SMALL + FACTS):
         request = await prepare(fixture, question)
-        for name in VARIANTS:
+        for name in FRAMES:
             prompt = variant(request.system_prompt, name)
             row = dict(case=i, small=i < len(SMALL), variant=name, injected=len(prompt) - len(BASE),
                        frame=PREFIX in prompt, topic=bool(TOPICS.search(prompt)))
