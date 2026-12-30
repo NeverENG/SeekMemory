@@ -179,6 +179,17 @@ python -m benchmarks.listening_sessions --base-url http://127.0.0.1:8080/v1 --mo
 
 For each of two shipped personas, fourteen pairs share the same two opening user turns. The last turn requests listening or gives a different instruction. The first command checks cue selection in 56 final prompts. The second generates 168 replies through a local model, with separate generated histories per conversation. Each turn loads the same persona in a fresh host, without persistent memory across turns. Only labels and metrics are reported. Question marks do not establish whether an answer was solicited. Separate continuity tests cover next-day plans.
 
+## 五轮倾听与任务对照 / Five-turn listening and task controls
+
+```bash
+python -m benchmarks.listening_sessions --five-turn
+python -m benchmarks.listening_sessions --five-turn --base-url http://127.0.0.1:8080/v1 --model local-model
+```
+
+显式加上 `--five-turn` 可切换到独立的六对合成对话，覆盖多日经历、从求助转为倾诉、重新请求建议和引语翻译。第一条命令检查两套人格共 24 个末轮提示。第二条命令对每套人格的每一对只生成一次前四轮回复，再把完全相同的四轮问答分别交给倾听和任务结尾，共生成 72 条回复。多日经历由用户讲述，不模拟时间推进或跨会话记忆。沿用三轮模式的末轮指标，不输出对话正文。
+
+With `--five-turn`, six new pairs cover events spanning several days, changing preferences between advice and listening, and translation of a quoted request. The first command checks 24 final cues across two personas. The second generates the first four replies once per pair and persona. Both endings receive the same four exchanges, for 72 replies in total. The user narrates elapsed days. The benchmark does not advance a clock or test persistent recall. It reports the same final-turn metrics as the default suite and omits conversation text.
+
 ## 初始人格对照 / Initial persona comparison
 
 ```sh
