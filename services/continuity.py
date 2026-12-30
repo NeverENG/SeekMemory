@@ -14,10 +14,10 @@ from .life_threads import THREADS
 from .relationship_expression import Expression, TurnExpression
 
 if "." in __package__:  # AstrBot plugin namespace
-    from ..core.domain.social.turn_boundary import TEMPORARY_PAUSE
+    from ..core.domain.social.turn_boundary import DECLINED_ADVICE, TEMPORARY_PAUSE, wants_listening
     from ..recall.intent import is_continuity_return
 else:  # Standalone services package
-    from core.domain.social.turn_boundary import TEMPORARY_PAUSE
+    from core.domain.social.turn_boundary import DECLINED_ADVICE, TEMPORARY_PAUSE, wants_listening
     from recall.intent import is_continuity_return
 
 if TYPE_CHECKING:
@@ -96,6 +96,25 @@ _ASKED = re.compile(r"[?？]|怎么|如何|想聊|想说|想分享|愿意听|我
 _OFFSETS = {"今天": 0, "明天": 1, "后天": 2}
 
 
+def _pauses_greeting(line: str) -> bool:
+    """Allow conversational courtesies around a pause, never arbitrary reported speech."""
+    if len(line) <= 80:
+        line = re.sub(r"^(?:嗯+|好[的吧啦]?|谢谢你?|谢啦)[，,。！!]+ *", "", line)
+        while True:
+            shorter = re.sub(r"[，,。！!]+ *(?:晚安|明天见|回头聊|谢谢你?|谢啦)[。！!～~]*$", "", line)
+            if shorter == line:
+                break
+            line = shorter
+    return bool(TEMPORARY_PAUSE.fullmatch(line)) or wants_listening(line)
+
+
+def _resume_boundary(line: str) -> str:
+    """A refusal of advice alone does not veto an explicit request to resume."""
+    if not wants_listening(line):
+        return line
+    return DECLINED_ADVICE.sub("", line)
+
+
 def _stops_return(line: str) -> bool:
     stop = _STOP.search(line)
     if not stop:
@@ -160,7 +179,7 @@ def _named_hint(reader: ContinuityReader, *, session: str, speaker: str, source_
             if target not in line and not (thread and thread.mentions.search(line)):
                 if not found and isinstance(thread, Project) and supersedes_project(line):
                     return ""
-                if (not found and (_STOP.search(line) or _RESULT.search(line))
+                if (not found and (_STOP.search(_resume_boundary(line)) or _RESULT.search(line))
                         and not _OTHER_CLOSED.fullmatch(line)):
                     return ""
                 continue
@@ -314,9 +333,10 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
         feeling = _FEELING.fullmatch(line)
         plan = _PLAN.fullmatch(line)
         if not plan and not feeling:
-            if not explicit and TEMPORARY_PAUSE.fullmatch(line):
+            if not explicit and _pauses_greeting(line):
                 return ""
-            if _stops_return(line) or _RESULT.search(line) or re.search(_TOPICS, line) or is_continuity_return(line):
+            boundary = _resume_boundary(line) if explicit else line
+            if _stops_return(boundary) or _RESULT.search(line) or re.search(_TOPICS, line) or is_continuity_return(line):
                 return ""
             latest = False
             continue
