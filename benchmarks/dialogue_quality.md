@@ -175,9 +175,9 @@ python -m benchmarks.listening_sessions
 python -m benchmarks.listening_sessions --base-url http://127.0.0.1:8080/v1 --model local-model
 ```
 
-两套内置人格各有六对合成对话，每对共用两条开场用户输入，第三轮分别表达倾听意愿或交代其他任务。第一条命令检查 24 个末轮提示是否按预期触发。第二条命令让本机模型生成 72 条回复，每段独立携带自己的历史。每轮通过临时宿主加载相同人格，不保留跨轮记忆写入。输出仅含标签和指标，问号不能代替对实际追问的人工判断。跨天计划另由续聊集成测试覆盖。
+两套内置人格各有十对合成对话，覆盖短句和带经历的倾诉，每对共用两条开场用户输入，第三轮分别表达倾听意愿或交代其他任务。第一条命令检查 40 个末轮提示是否按预期触发。第二条命令让本机模型生成 120 条回复，每段独立携带自己的历史。每轮通过临时宿主加载相同人格，不保留跨轮记忆写入。输出仅含标签和指标，问号不能代替对实际追问的人工判断。跨天计划另由续聊集成测试覆盖。
 
-For each of two shipped personas, six pairs share the same two opening user turns. The last turn requests listening or gives a different instruction. The first command checks cue selection in 24 final prompts. The second generates 72 replies through a local model, with separate generated histories per conversation. Each turn loads the same persona in a fresh host, without persistent memory across turns. Only labels and metrics are reported. Question marks do not establish whether an answer was solicited. Separate continuity tests cover next-day plans.
+For each of two shipped personas, ten pairs share the same two opening user turns. The last turn requests listening or gives a different instruction. The first command checks cue selection in 40 final prompts. The second generates 120 replies through a local model, with separate generated histories per conversation. Each turn loads the same persona in a fresh host, without persistent memory across turns. Only labels and metrics are reported. Question marks do not establish whether an answer was solicited. Separate continuity tests cover next-day plans.
 
 ## 初始人格对照 / Initial persona comparison
 
