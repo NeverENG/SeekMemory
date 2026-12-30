@@ -74,11 +74,18 @@ _CLOCK = (
     rf"{_HOUR}[:：][0-5][0-9]|(?:{_HOUR}|{_HAN_HOUR})点半?)"
 )
 _READY = r"(?:(?:材料|资料|东西|行李)?(?:都)?(?:已经)?准备好了|(?:行李|东西)(?:都)?(?:已经)?收拾好了)"
+# Bounded, complete preparation clauses only. A free suffix could contain
+# a different speaker, a cancellation or a request for privacy.
+_ITEM = r"(?:材料|资料|证件|简历|准考证|文具|行李|东西|箱子|衣服|道具|设备|文件|背包)"
+_ITEM_READY = (
+    rf"{_ITEM}(?:[、和跟]{_ITEM}){{0,2}}(?:都已经|已经都|已经|都|也都|也)?"
+    r"(?:整理好|打包好|收拾好|装好|备好|备齐|准备好|准备齐|带齐|放进包里|装进包里)了"
+)
 _PLAN = re.compile(
     rf"我(?P<day>今天|明天|后天|下周)(?:(?P<clock>{_CLOCK})|(?P<period>{_DAYPART}))?"
     r"(?:有一场|有个|有|要去|要参加|要|去|准备参加|参加|得去)?"
     rf"(?P<topic>{_TOPICS})(?:了|啦)?"
-    rf"(?:[，,](?:(?P<start>{_CLOCK})(?:开始|开场|开考)?|(?P<ready>{_READY})))?"
+    rf"(?:[，,](?:(?P<start>{_CLOCK})(?:开始|开场|开考)?|(?P<ready>{_READY})|(?P<item_ready>{_ITEM_READY})))?"
     r"(?:[，,](?:我)?(?:心里)?(?:有一点|有点|有些|挺|很|特别)(?P<feeling>紧张|担心|忐忑|期待)(?:的)?)?[。！!]*"
 )
 _FEELING = re.compile(
@@ -93,6 +100,8 @@ _STOP = re.compile(
     r"(?:清空|清除|抹去|抹掉|移除|擦除|清理).{0,24}(?:记忆|记录|消息|内容|话题|对话|聊天|这件事|刚才|刚刚|前面|上次|以上)|"
     r"(?:记忆|记录|对话|话题|这件事|刚才|刚刚|前面|上次|以上).{0,24}(?:清空|清除|抹去|抹掉|移除|擦除)|"
     r"(?<![特区分识类])别|别再|不许|不必|不希望|不用|不要|无需|不想|取消|撤销|改期|延期|推迟|提前|忘掉|忘记|遗忘|删除|删掉|算了|保密|"
+    r"撤回|收回|忘了吧|(?:请|你|麻烦|把[^，,。！!？?；;\n]{1,24})忘了|"
+    r"忘了(?:刚才|刚刚|前面|这件事|那件事|这段|那段)|"
     r"翻篇|到此为止|到这里|到这儿|先聊到这|就到这|就这样吧|换个话题|聊点别的|告一段落|尘埃落定|到此结束|打住|不谈|不方便说|"
     r"不提|别提|隐私|不再|不聊|不问|不说|结束|完了|已完成|搞定|通过了|没过|记错|更正|纠正"
 )
@@ -108,8 +117,10 @@ _ASKED = re.compile(r"[?？]|怎么|如何|想聊|想说|想分享|愿意听|我
 _OFFSETS = {"今天": 0, "明天": 1, "后天": 2}
 
 
-def _match_plan(line: str) -> re.Match[str] | None:
+def _match_plan(line: str, *, explicit: bool = False) -> re.Match[str] | None:
     plan = _PLAN.fullmatch(line)
+    if plan and plan["item_ready"] and not explicit:
+        return None
     if plan and plan["start"] and (plan["period"] or plan["clock"]):
         return None  # Do not reconcile multiple time references.
     return plan
@@ -331,7 +342,7 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
         return ""
     # Do not pick one arbitrarily, even when the two plans share a deadline.
     plans = {plan["topic"] for row in rows[1:] if row.role == "user"
-             and (plan := _match_plan(row.text.strip()))}
+             and (plan := _match_plan(row.text.strip(), explicit=explicit))}
     if len(plans) > 1:
         return ""
     last_contact: dict[str, datetime] = {}
@@ -350,7 +361,7 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
             return ""
         line = row.text.strip()
         feeling = _FEELING.fullmatch(line)
-        plan = _match_plan(line)
+        plan = _match_plan(line, explicit=explicit)
         if not plan and not feeling:
             if not explicit and _pauses_greeting(line):
                 return ""
@@ -386,14 +397,17 @@ def continuity_hint(reader: ContinuityReader, *, session: str, speaker: str, sou
         contact = last_contact.get(topic)
         if contact and (contact.date() > when.date() or contact - when >= timedelta(hours=8)):
             return ""
-        if plan["feeling"]:
-            if not latest or explicit or age > timedelta(hours=72):
+        if explicit and (plan["feeling"] or plan["item_ready"]):
+            if "昨天" not in text or plan["day"] != "明天":
+                return ""
+        elif plan["feeling"]:
+            if not latest or age > timedelta(hours=72):
                 return ""
             offer = (f"想分享{topic}的事，随时跟我说。" if plan["feeling"] == "期待"
                      else f"想聊{topic}的话，我在听。")
             return (f"【跨天续聊】问候后只用一句陈述句提到“{topic}”，让对方决定是否聊。"
                     f"不追问、不猜心情或结果。例如“{greeting}！{offer}”")
-        if explicit and (plan["clock"] or plan["start"] or plan["ready"]):
+        if explicit and (plan["clock"] or plan["start"] or plan["ready"] or plan["feeling"] or plan["item_ready"]):
             return (f"【跨天续聊】对方想接着聊“{topic}”。用一句简短的陈述句点出这个话题，"
                     "表示愿意听下去。不要提日期、猜进展或追问。")
         if explicit:
